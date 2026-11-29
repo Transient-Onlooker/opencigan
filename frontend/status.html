@@ -8,13 +8,15 @@
 </head>
 <body>
   <main>
-    <header><a href="/">← OpenCigan으로 돌아가기</a><h1>서비스 상태</h1></header>
+    <header><a id="home" href="/">← OpenCigan으로 돌아가기</a><h1 id="title">서비스 상태</h1></header>
+    <label for="locale">이 페이지 언어 / Page language</label>
+    <select id="locale"><option value="ko">한국어</option><option value="en">English</option></select>
     <section aria-labelledby="backend-heading">
       <h2 id="backend-heading">백엔드 응답</h2>
       <p id="status" role="status" aria-live="polite">확인 중입니다.</p>
       <p id="checked"></p>
       <button id="refresh" type="button">다시 확인</button>
-      <p>백엔드 프로세스의 응답을 확인합니다. 시간표 원본과 급식 제공처의 상태는 포함되지 않습니다.</p>
+      <p id="scope">백엔드 프로세스의 응답을 확인합니다. 시간표 원본과 급식 제공처의 상태는 포함되지 않습니다.</p>
     </section>
   </main>
   <script type="module" src="/src/status.ts"></script>
