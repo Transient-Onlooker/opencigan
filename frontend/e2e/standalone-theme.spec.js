@@ -4,6 +4,7 @@ test('standalone navigation links retain their target and keyboard focus', async
   await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ok' } }));
   for (const [path, targets] of [
     ['/status.html', ['/']],
+    ['/admin/', ['/']],
     ['/analytics.html', ['./', './access-logs.html']],
     ['/access-logs.html', ['./', './analytics.html']],
   ]) {
