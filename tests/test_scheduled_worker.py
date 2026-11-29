@@ -1,8 +1,10 @@
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, time, timedelta, timezone
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -110,6 +112,44 @@ class ScheduledWorkerTests(unittest.TestCase):
         self.assertEqual(run_once(self.schedules, cache, fetch, self.now, enabled=True), 0)
         self.assertTrue(self.schedules.already_handled(sub["id"], "subject_prep", self.day.isoformat()))
 
+    def test_custom_template_applies_to_scheduled_notification_safely(self):
+        sub = self.subscribe("subject_prep", subject="체육")
+        self.webhooks.update_template(sub["id"], sub["token"], "{type}: {after} {period} <@all> https://example.com", True)
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        body = json.loads(self.webhooks.claim(now=self.now.timestamp())["body"])
+        self.assertEqual(body["allowed_mentions"], {"parse": []})
+        self.assertIn("체육 · 1교시, 3교시", body["embeds"][0]["description"])
+        self.assertIn("＜@all＞", body["embeds"][0]["description"])
+        self.assertNotIn("https://example.com", body["embeds"][0]["description"])
+
+    def test_template_change_during_fetch_does_not_queue_old_template(self):
+        sub = self.subscribe("subject_prep", subject="체육")
+        self.webhooks.update_template(sub["id"], sub["token"], "Old {after}")
+        def fetch(*_):
+            self.webhooks.update_template(sub["id"], sub["token"], "New {after}")
+            return self.timetable()
+        cache = Cache()
+        self.assertEqual(run_once(self.schedules, cache, fetch, self.now, enabled=True), 0)
+        self.assertEqual(self.webhooks.deliveries(sub["id"], sub["token"]), [])
+        self.assertEqual(run_once(self.schedules, cache, fetch, self.now, enabled=True), 1)
+        self.assertIn("New", json.loads(self.webhooks.claim(now=self.now.timestamp())["body"])["content"])
+
+    def test_invalid_template_falls_back_to_default(self):
+        sub = self.subscribe("subject_prep", subject="체육")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("UPDATE webhook_subscriptions SET template_json=? WHERE id=?", ('{invalid', sub['id']))
+            db.commit()
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        self.assertIn("체육 · 1교시, 3교시", json.loads(self.webhooks.claim(now=self.now.timestamp())["body"])["content"])
+
+    def test_legacy_database_without_template_column_uses_default(self):
+        self.subscribe("subject_prep", subject="체육")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("ALTER TABLE webhook_subscriptions DROP COLUMN template_json")
+            db.commit()
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        self.assertIn("체육", json.loads(self.webhooks.claim(now=self.now.timestamp())["body"])["content"])
+
     def test_no_matching_lesson_is_recorded_without_queueing(self):
         sub = self.subscribe("subject_prep", subject="Music")
         cache = Cache()
@@ -130,6 +170,19 @@ class ScheduledWorkerTests(unittest.TestCase):
         self.assertIn("Math", json.loads(delivery["body"])["content"])
         self.assertIn("Science", json.loads(delivery["body"])["content"])
         self.assertEqual(len(self.webhooks.deliveries(sub["id"], sub["token"])), 1)
+
+    def test_summary_uses_google_chat_template(self):
+        sub = self.webhooks.create("2:Example School", 2, 3, "https://chat.googleapis.com/v1/spaces/ABC/messages?key=key&token=token")
+        self.schedules.set_schedule(sub["id"], sub["token"], "daily_summary", "07:30", None)
+        self.webhooks.update_template(sub["id"], sub["token"], "{type}: {after}")
+        lesson = {"date": self.day.isoformat(), "grade": 2, "class": 3, "period": 1, "subject": "Math", "teacher": "Kim"}
+        with patch.dict("os.environ", {"OPENCIGAN_SCHEDULER_ENABLED": "1"}):
+            self.history.observe("2:Example School", self.week, [lesson], self.now - timedelta(minutes=40))
+            self.history.observe("2:Example School", self.week, [{**lesson, "subject": "Science"}], self.now - timedelta(minutes=35))
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 1)
+        body = json.loads(self.webhooks.claim(now=self.now.timestamp())["body"])
+        self.assertIn("하루 변경 요약", body["text"])
+        self.assertIn("Math", body["text"])
 
     def test_summary_does_not_include_changes_observed_after_due_time(self):
         sub = self.subscribe("daily_summary")

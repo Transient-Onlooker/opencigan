@@ -95,10 +95,18 @@ def run_once(store, cache, fetch_timetable, now, *, enabled=False):
                     store.mark_noop(schedule["subscription_id"], schedule["revision"], day.isoformat(), expected_filters=schedule["filters_json"])
                     continue
                 values = {"school": schedule["school"].split(":", 1)[-1], "grade": schedule["grade"],
-                          "classroom": schedule["classroom"], "date": day.isoformat(), "after": "\n".join(lines)}
-                payload = render_template(schedule["provider"], "{school} {grade}학년 {classroom}반 · {date}\n{after}", values)
+                          "classroom": schedule["classroom"], "date": day.isoformat(), "after": "\n".join(lines),
+                          "period": ", ".join(map(str, periods)) if schedule["mode"] == "subject_prep" else "",
+                          "type": "수업 준비" if schedule["mode"] == "subject_prep" else "하루 변경 요약", "before": ""}
+                default = "{school} {grade}학년 {classroom}반 · {date}\n{after}"
+                try:
+                    template = json.loads(schedule["template_json"]) if schedule["template_json"] else None
+                    payload = render_template(schedule["provider"], template["template"], values,
+                                              discord_embed=template["discordEmbed"]) if template else render_template(schedule["provider"], default, values)
+                except (ValueError, TypeError, KeyError):
+                    payload = render_template(schedule["provider"], default, values)
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                if store.enqueue_due(schedule["subscription_id"], schedule["revision"], day.isoformat(), body, due.timestamp(), expected_filters=schedule["filters_json"]):
+                if store.enqueue_due(schedule["subscription_id"], schedule["revision"], day.isoformat(), body, due.timestamp(), expected_filters=schedule["filters_json"], expected_template=schedule["template_json"]):
                     queued += 1
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, sqlite3.Error):
             logger.warning("scheduled notification skipped due to unavailable or invalid data")

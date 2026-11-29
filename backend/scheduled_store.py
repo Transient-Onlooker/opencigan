@@ -180,8 +180,10 @@ class ScheduledStore:
         with closing(self._connect()) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_settings'").fetchone():
                 return []
-            rows = db.execute("""SELECT s.subscription_id, s.mode, s.time_kst, s.subject, s.revision,
-                                  w.school, w.grade, w.classroom, w.provider, w.filters_json
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(webhook_subscriptions)")}
+            template_column = "w.template_json" if "template_json" in columns else "NULL"
+            rows = db.execute(f"""SELECT s.subscription_id, s.mode, s.time_kst, s.subject, s.revision,
+                                  w.school, w.grade, w.classroom, w.provider, w.filters_json, {template_column} AS template_json
                                   FROM scheduled_settings s JOIN webhook_subscriptions w ON w.id=s.subscription_id
                                   WHERE s.active=1 AND s.mode!='immediate'""").fetchall()
         return [dict(row) for row in rows]
@@ -233,7 +235,7 @@ class ScheduledStore:
                              (subscription_id, mode, scheduled_date)).fetchone()
         return bool(row and row["state"] != "canceled")
 
-    def enqueue_due(self, subscription_id, expected_revision, scheduled_date, body, due_at, *, expected_filters="{}"):
+    def enqueue_due(self, subscription_id, expected_revision, scheduled_date, body, due_at, *, expected_filters="{}", expected_template=None):
         """Atomically enqueue a prepared occurrence from the trusted scheduler."""
         try:
             parsed_date = date.fromisoformat(scheduled_date)
@@ -257,10 +259,12 @@ class ScheduledStore:
             db.execute("BEGIN IMMEDIATE")
             try:
                 self._ensure_schema(db)
+                columns = {row["name"] for row in db.execute("PRAGMA table_info(webhook_subscriptions)")}
+                template_column = "w.template_json" if "template_json" in columns else "NULL"
                 setting = db.execute("SELECT s.revision, s.mode FROM scheduled_settings s "
                                      "JOIN webhook_subscriptions w ON w.id=s.subscription_id "
-                                     "WHERE s.subscription_id=? AND s.active=1 AND s.revision=? AND w.filters_json=?",
-                                     (subscription_id, expected_revision, expected_filters)).fetchone()
+                                     f"WHERE s.subscription_id=? AND s.active=1 AND s.revision=? AND w.filters_json=? AND {template_column} IS ?",
+                                     (subscription_id, expected_revision, expected_filters, expected_template)).fetchone()
                 if setting is None or setting["mode"] == "immediate":
                     db.execute("COMMIT")
                     return False
