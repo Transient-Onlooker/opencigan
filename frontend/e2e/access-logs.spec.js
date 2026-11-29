@@ -35,6 +35,22 @@ const log = {
   user_agent: '<img src=x onerror=alert(1)>',
 };
 
+test('access log displays cached school names alongside IDs and handles older responses', async ({ page }) => {
+  await page.route('**/api/v1/admin/access-logs**', route => route.fulfill({ json: {
+    items: [{ ...log, school_name: '<학교>' }, { ...log, id: 43, school_id: 'B10:7654321' }],
+    next_cursor: null, limit: 50, has_more: false,
+  } }));
+  await page.goto('/access-logs.html');
+  await page.getByLabel('관리자 토큰').fill('example-admin-token');
+  await page.getByRole('button', { name: '조회', exact: true }).click();
+  const rows = page.locator('#logs-body tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('<학교>');
+  await expect(rows.nth(0)).toContainText(log.school_id);
+  await expect(rows.nth(0).locator('학교')).toHaveCount(0);
+  await expect(rows.nth(1).locator('td').nth(4)).toHaveText('-');
+});
+
 test('editing the token cancels an in-flight log query and clears previous rows', async ({ page }) => {
   await observeAccessLogAbort(page);
   let release, started, count = 0;

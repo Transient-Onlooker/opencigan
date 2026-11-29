@@ -206,8 +206,8 @@ def _access_log_store():
         return _access_log_instance
 
 
-def _access_log_admin(method, query_string, request_headers, headers):
-    return access_log_admin(method, query_string, request_headers, headers, _access_log_store, _access_log_recorder)
+def _access_log_admin(method, query_string, request_headers, headers, current_cache=None):
+    return access_log_admin(method, query_string, request_headers, headers, _access_log_store, _access_log_recorder, current_cache)
 
 
 def _rate_allowed(client):
@@ -315,7 +315,7 @@ def _dispatch_request(method, path, query_string, cache_instance=None, client=No
             return json_response(429, headers, {"error": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.", "code": "rate_limited"})
 
     if path == '/api/v1/admin/access-logs':
-        status, response_headers, body = _access_log_admin(method, query_string, request_headers, headers)
+        status, response_headers, body = _access_log_admin(method, query_string, request_headers, headers, current_cache)
         response_headers['Content-Length'] = str(len(body))
         return status, response_headers, body
     if path == '/api/v1/admin/school-usage':

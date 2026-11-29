@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 from backend.http_core import json_response
 
 
-def access_log_admin(method, query_string, request_headers, headers, access_log_store, recorder):
+def access_log_admin(method, query_string, request_headers, headers, access_log_store, recorder, current_cache=None):
     if method not in ('GET', 'HEAD'):
         return json_response(405, headers, {"error": "지원하지 않는 메서드입니다", "code": "method_not_allowed"})
     token = os.environ.get('OPENCIGAN_ADMIN_TOKEN', '')
@@ -49,6 +49,14 @@ def access_log_admin(method, query_string, request_headers, headers, access_log_
             headers['Content-Disposition'] = 'attachment; filename="opencigan-access.csv"'
             return 200, headers, ('\ufeff' + store.export_csv(filters, limit=5000)).encode()
         result = store.query(filters, cursor=cursor, limit=limit)
+        if current_cache is not None:
+            identifiers = {}
+            for item in result['items']:
+                if item.get('datatype') in ('timetable', 'meals') and item.get('school_id'):
+                    identifiers.setdefault(item['datatype'], set()).add(item['school_id'])
+            names = current_cache.school_names(identifiers)
+            for item in result['items']:
+                item['school_name'] = names.get((item.get('datatype'), item.get('school_id')))
         result['dropped'] = recorder.dropped
         return 200, headers, json.dumps(result, ensure_ascii=False).encode()
     except (ValueError, TypeError):
