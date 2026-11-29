@@ -7,7 +7,7 @@
 ## 1. 개요 및 구조
 
 - **`frontend/embed.html`**: 외부 iframe 삽입용 컴팩트 읽기 전용 시간표 위젯 페이지입니다.
-- **`frontend/embed-builder.html`**: 관리자나 웹마스터가 실제 학교를 검색하고 학년/반/주간/테마를 선택하여 위젯을 실시간으로 미리보고 iframe 코드를 복사할 수 있는 도구입니다.
+- **`frontend/embed-builder.html`**: 관리자나 웹마스터가 실제 학교를 검색하고 학년/반/주간/테마/위젯 언어를 선택하여 위젯을 실시간으로 미리보고 iframe 코드를 복사할 수 있는 도구입니다.
 - **독립적인 번들**: 메인 앱(`index.html`)과 분리되어 가벼운 읽기 전용 렌더링을 제공하며, 불필요한 설정 저장소나 개인화 로직 없이 순수 API 데이터만 안전하게 표 형태로 표시합니다.
 
 ---
@@ -17,7 +17,7 @@
 위젯 설정은 **URL fragment (`#`)** 에 들어가며 페이지 요청에는 전송되지 않습니다. 시간표를 불러올 때 학교·학년·반 정보는 API 서버에 전달됩니다.
 
 ### 파라미터 형식
-`embed.html#school={id}&grade={grade}&class={class}&name={name}&region={region}&week={current|next}&theme={auto|light|dark}`
+`embed.html#school={id}&grade={grade}&class={class}&name={name}&region={region}&week={current|next}&theme={auto|light|dark}&lang={en}`
 
 | 매개변수 | 필수 여부 | 형식 / 유효 범위 | 설명 |
 |---|---|---|---|
@@ -28,6 +28,7 @@
 | `region` | 선택 | 문자열 (최대 100자) | 관할 교육청/지역명 |
 | `week` | 선택 | `current` 또는 `next` (기본값: `current`) | `current`: 현재 주차 (월요일 기준 자동 롤링), `next`: 다음 주차 |
 | `theme` | 선택 | `auto`, `light`, `dark` (기본값: `auto`) | `auto`: 시스템 prefers-color-scheme 감지 |
+| `lang` | 선택 | `en` | 위젯 인터페이스를 영어로 표시. 생략하거나 지원하지 않는 값이면 기존 한국어 표시. 학교·과목·교사 원본 데이터는 번역하지 않음 |
 
 ---
 

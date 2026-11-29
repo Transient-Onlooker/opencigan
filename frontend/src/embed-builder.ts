@@ -26,7 +26,8 @@ export function buildEmbedUrl(
   grade: number,
   classroom: number,
   week: 'current' | 'next' = 'current',
-  theme: 'auto' | 'light' | 'dark' = 'auto'
+  theme: 'auto' | 'light' | 'dark' = 'auto',
+  language: 'ko' | 'en' = 'ko'
 ): string {
   const url = new URL(baseUrl);
   url.search = '';
@@ -38,6 +39,7 @@ export function buildEmbedUrl(
   params.set('class', String(classroom));
   if (week !== 'current') params.set('week', week);
   if (theme !== 'auto') params.set('theme', theme);
+  if (language === 'en') params.set('lang', language);
   url.hash = params.toString();
   return url.href;
 }
@@ -78,6 +80,7 @@ function updateCodeAndPreview() {
   const classSelect = document.querySelector<HTMLSelectElement>('#class-select')!;
   const weekSelect = document.querySelector<HTMLSelectElement>('#week-select')!;
   const themeSelect = document.querySelector<HTMLSelectElement>('#theme-select')!;
+  const languageSelect = document.querySelector<HTMLSelectElement>('#language-select')!;
   const widthInput = document.querySelector<HTMLInputElement>('#width-input')!;
   const heightInput = document.querySelector<HTMLInputElement>('#height-input')!;
   const previewIframe = document.querySelector<HTMLIFrameElement>('#preview-iframe')!;
@@ -102,8 +105,9 @@ function updateCodeAndPreview() {
 
   const week = (weekSelect.value as 'current' | 'next') || 'current';
   const theme = (themeSelect.value as 'auto' | 'light' | 'dark') || 'auto';
-  const embedUrl = buildEmbedUrl(currentUrl.href, selectedSchool, grade, classroom, week, theme);
-  const title = selectedSchool.name + ' ' + grade + '학년 ' + classroom + '반 시간표';
+  const language = languageSelect.value === 'en' ? 'en' : 'ko';
+  const embedUrl = buildEmbedUrl(currentUrl.href, selectedSchool, grade, classroom, week, theme, language);
+  const title = language === 'en' ? `${selectedSchool.name} Grade ${grade} Class ${classroom} timetable` : selectedSchool.name + ' ' + grade + '학년 ' + classroom + '반 시간표';
   const snippet = buildIframeSnippet(embedUrl, title, widthInput.value, heightInput.value);
 
   previewIframe.src = embedUrl;
@@ -270,6 +274,7 @@ function setupEventListeners() {
   classSelect.addEventListener('change', updateCodeAndPreview);
   weekSelect.addEventListener('change', updateCodeAndPreview);
   themeSelect.addEventListener('change', updateCodeAndPreview);
+  document.querySelector<HTMLSelectElement>('#language-select')!.addEventListener('change', updateCodeAndPreview);
   widthInput.addEventListener('input', updateCodeAndPreview);
   heightInput.addEventListener('input', updateCodeAndPreview);
 

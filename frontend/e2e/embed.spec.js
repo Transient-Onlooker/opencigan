@@ -87,6 +87,43 @@ test('embed rejects malformed fragments without requesting timetable data', asyn
   expect(timetableRequests).toBe(0);
 });
 
+test('English widget localizes labels without changing source lessons', async ({ page }) => {
+  await mockApi(page);
+  const fragment = new URLSearchParams({ school: school.id, name: school.name, region: school.region, grade: '2', class: '3', lang: 'en' });
+  await page.goto(`/embed.html#${fragment}`);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('table', { name: 'Weekly timetable' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Mon' })).toBeVisible();
+  await expect(page.locator('#widget-title')).toContainText('Grade 2, Class 3');
+  await expect(page.locator('#widget-table-body')).toContainText(maliciousSubject);
+});
+
+test('widget ignores a late response after its fragment changes', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(`${week}T03:00:00Z`));
+  let releaseFirst, firstStarted, firstFinished;
+  const firstPending = new Promise((resolve) => { releaseFirst = resolve; });
+  const firstRequested = new Promise((resolve) => { firstStarted = resolve; });
+  const firstDone = new Promise((resolve) => { firstFinished = resolve; });
+  await page.route('**/api/v1/timetable**', async (route) => {
+    const requestedWeek = new URL(route.request().url()).searchParams.get('week');
+    if (requestedWeek === week) { firstStarted(); await firstPending; }
+    try {
+      await route.fulfill({ json: { schoolId: school.id, weekStart: requestedWeek, fetchedAt: `${week}T03:00:00Z`, stale: false,
+        records: [{ grade: 2, class: 3, date: requestedWeek, period: 1, subject: requestedWeek === week ? 'Old lesson' : 'New lesson', teacher: null, isChanged: false }] } });
+    } catch { /* The earlier request can be aborted. */ }
+    finally { if (requestedWeek === week) firstFinished(); }
+  });
+  const fragment = new URLSearchParams({ school: school.id, name: school.name, region: school.region, grade: '2', class: '3', lang: 'en' });
+  await page.goto(`/embed.html#${fragment}`);
+  await firstRequested;
+  fragment.set('week', 'next');
+  await page.evaluate((hash) => { location.hash = hash; }, fragment.toString());
+  await expect(page.locator('#widget-table-body')).toContainText('New lesson');
+  releaseFirst();
+  await firstDone;
+  await expect(page.locator('#widget-table-body')).not.toContainText('Old lesson');
+});
+
 test('builder generates a dimensioned iframe and URL for the selected school grade and class', async ({ page }) => {
   await mockApi(page);
   await page.goto('/embed-builder.html');
@@ -125,6 +162,12 @@ test('builder generates a dimensioned iframe and URL for the selected school gra
   expect(params.get('week')).toBe('next');
   expect(params.get('theme')).toBe('dark');
   await expect(page.locator('#preview-iframe')).toHaveAttribute('src', generated.href);
+  expect(params.has('lang')).toBe(false);
+  await page.locator('#language-select').selectOption('en');
+  await expect(page.locator('#preview-iframe')).toHaveAttribute('src', /lang=en/);
+  await expect(page.frameLocator('#preview-iframe').locator('html')).toHaveAttribute('lang', 'en');
+  await page.locator('#language-select').selectOption('ko');
+  await expect(page.frameLocator('#preview-iframe').locator('html')).toHaveAttribute('lang', 'ko');
 });
 
 test('builder disables grade and class when the selected school has no timetable records', async ({ page }) => {

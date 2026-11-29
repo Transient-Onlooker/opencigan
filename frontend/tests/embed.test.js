@@ -46,6 +46,18 @@ test('parseEmbedFragment parses valid fragments and default values', () => {
   assert.equal(parsed.theme, 'dark');
 });
 
+test('optional English widget language preserves legacy fragment behavior', () => {
+  const base = '#school=123%3ASchool&grade=2&class=5';
+  assert.equal(embed.parseEmbedFragment(base).language, undefined);
+  assert.equal(embed.parseEmbedFragment(base + '&lang=en').language, 'en');
+  assert.equal(embed.parseEmbedFragment(base + '&lang=unknown').language, undefined);
+  assert.equal(embed.parseEmbedFragment(base + '&lang=en&lang=en').language, undefined);
+  const school = { id: '123:School', name: 'School', region: 'Seoul' };
+  const url = builder.buildEmbedUrl('https://example.org/embed.html', school, 2, 5, 'current', 'auto', 'en');
+  assert.equal(new URLSearchParams(new URL(url).hash.slice(1)).get('lang'), 'en');
+  assert.equal(new URLSearchParams(new URL(builder.buildEmbedUrl('https://example.org/embed.html', school, 2, 5)).hash.slice(1)).has('lang'), false);
+});
+
 test('parseEmbedFragment rejects duplicate parameters (both required and optional)', () => {
   const base = 'school=123%3ASchool&grade=2&class=5';
   assert.equal(embed.parseEmbedFragment('#' + base + '&grade=3'), null);
