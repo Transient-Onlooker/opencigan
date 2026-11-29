@@ -18,9 +18,9 @@
 - [ ] 로그인 없이 비밀 관리 링크로 Webhook 구독 생성·수정·삭제하기 — 관리 링크 교체·응답 유실 복구는 [#179](https://github.com/Transient-Onlooker/opencigan/pull/179)에서 구현·검증; 전체 보안 요구와 운영 검증은 ST-07에 남김.
 - [x] **Webhook 사용자 지정 메시지 템플릿·미리보기 (격리 구현)** — 허용 변수, Discord Embed·Google Chat 포맷, 미리보기·초기화·입력 검증 및 개발자 메뉴 통합을 [#180](https://github.com/Transient-Onlooker/opencigan/pull/180)에서 구현·검증했다. 원래 변경 유형별 문구·테스트 발송 등 세부 요구와 실제 채널 발송/운영 검증은 ST-07/08에서 구분해 관리한다. 기본 OFF 유지.
 - [ ] Discord·Google Chat Webhook 알림
-- [ ] 학급·변경 수업 필터, 방해 금지 시간, RSS/Atom 피드 (학급별 RSS·Webhook 필터·KST 방해 금지 시간 로컬 구현; 설정 화면·운영 검증 남음)
+- [ ] 학급·변경 수업 필터, 방해 금지 시간, RSS/Atom 피드 (학급별 RSS·Webhook 필터·KST 방해 금지 시간과 설정 화면을 로컬 구현하고 필터 저장을 모의 검증했다. 실제 발송·운영 검증은 남음)
 - [ ] Webhook 설정에서 테스트 알림 보내기와 최근 성공·실패·재전송 이력을 확인하는 기능 (인증된 전송 상태·테스트 큐 API 및 설정 화면 로컬 구현. 운영 검증 남음)
-- [ ] 특정 과목·교사·요일·교시·변경 유형을 조합하여 필요한 시간표 변경만 알림받는 기능 (RSS·Webhook 필터 API 로컬 구현. 설정 화면·운영 검증 남음)
+- [ ] 특정 과목·교사·요일·교시·변경 유형을 조합하여 필요한 시간표 변경만 알림받는 기능 (RSS·Webhook 필터 API와 설정 화면 로컬 구현. 조합 필터 저장을 모의 검증했으며 실제 발송·운영 검증은 남음)
 - [ ] 같은 날 변경이 여러 번 발생하면 한 번의 요약 알림으로 묶어 보는 기능 (RSS 날짜별 요약 로컬 구현. Webhook 예약 하루 요약은 [#182](https://github.com/Transient-Onlooker/opencigan/pull/182)에서 격리 구현·검증; 실제 전송 미활성)
 - [x] 관리자 이상조회 검토 API: IP별 요청량·오류 비율·학교 수, 보존 기간·수신 시각·미확인 IP 제외를 [#198](https://github.com/Transient-Onlooker/opencigan/pull/198)·[#200](https://github.com/Transient-Onlooker/opencigan/pull/200)에서 구현·검증. 읽기 전용이며 자동 차단/알림 없음.
 - [ ] 동일 IP의 과도한 조회, 반복적인 404·429·5xx, 비정상적인 학교 순회 조회를 감지하고 관리자에게 알림 — 상태별 탐지·게이트웨이/관리 UI는 [#235](https://github.com/Transient-Onlooker/opencigan/pull/235)·[#236](https://github.com/Transient-Onlooker/opencigan/pull/236) 기본 OFF로 구현·검증, 운영 임계치/알림 잔여.
