@@ -864,13 +864,8 @@
   function updateSubscriptionUrl() {
     if (!school) return;
     if (subscriptionMode === 'timed' && !subscriptionTimesConsent) { subscriptionUrl = ''; return; }
-    if (subscriptionMode === 'timed' && Object.keys(weekdayLessonTimes).length) {
-      subscriptionUrl = '';
-      subscriptionState = '요일별 시각을 반영하는 구독 링크는 서버 업데이트 후 사용할 수 있어요.';
-      return;
-    }
     subscriptionState = '';
-    subscriptionUrl = timetableSubscriptionUrl(school.id, Number(grade), Number(classroom), subscriptionMode, lessonTimes);
+    subscriptionUrl = timetableSubscriptionUrl(school.id, Number(grade), Number(classroom), subscriptionMode, lessonTimes, weekdayLessonTimes);
   }
 
   function changeSubscriptionMode(event: Event) {

@@ -5,6 +5,31 @@ test.use({ serviceWorkers: 'block' });
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
 });
+test('timed subscription includes saved weekday times only after consent', async ({ page }) => {
+  const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+  await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
+  await page.addInitScript((value) => {
+    localStorage.setItem('opensigan-school', JSON.stringify(value));
+    localStorage.setItem('opensigan-lesson-times:' + value.id, JSON.stringify({ 1: { start: '09:00', end: '09:50' } }));
+    localStorage.setItem('opensigan-weekday-lesson-times:' + value.id, JSON.stringify({ 2: { 1: { start: '10:00', end: '10:50' } } }));
+  }, school);
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/timetable') return route.fulfill({ json: {
+      schoolId: school.id, weekStart: '2026-11-09', fetchedAt: new Date().toISOString(), sourceUpdatedAt: null, stale: false,
+      records: [{ grade: 1, class: 1, date: '2026-11-09', period: 1, subject: '수학', teacher: null, isChanged: false }],
+    } });
+    return route.fulfill({ json: { schools: [], meals: [], stale: false } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '캘린더 구독 링크' }).click();
+  await page.getByRole('combobox', { name: /일정 표시 방식/ }).selectOption('timed');
+  await expect(page.getByLabel(/시간표 구독 URL/)).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /교시 시각을 구독 URL에 포함/ }).check();
+  const url = new URL(await page.getByLabel(/시간표 구독 URL/).inputValue());
+  expect(url.searchParams.get('times')).toBe('1:0900-0950');
+  expect(url.searchParams.get('weekday_times')).toBe('2.1:1000-1050');
+});
 test('image action offers download after cancelling share', async ({ page }) => {
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
