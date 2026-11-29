@@ -34,7 +34,7 @@ function setup({ fallback = savedSchool, shared = sharedSchool, sharedGrade = 1 
   let search;
   const app = runInNewContext(source, {
     ...personalizationVm, ...lessonTimesVm, ...selectionExports,
-    onMount(callback) { mount = callback; },
+    restoreMainLocale() {}, onMount(callback) { mount = callback; },
     inspectSharedClass: () => ({ status: 'valid', value: { school: shared, grade: sharedGrade, classroom: 7 } }),
     readSharedClass: () => ({ school: shared, grade: sharedGrade, classroom: 7 }),
     currentKoreaDate: () => '2026-11-09', monday: () => '2026-11-09',

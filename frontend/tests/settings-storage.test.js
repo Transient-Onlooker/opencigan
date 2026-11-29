@@ -20,7 +20,7 @@ for (const failure of ['property access', 'storage methods']) {
       ...personalizationVm,
       ...lessonTimesVm,
       inspectSharedClass: () => ({ status: 'absent' }),
-      onMount: (callback) => { mount = callback; },
+      restoreMainLocale() {}, onMount: (callback) => { mount = callback; },
       isAnalyticsEnabled: () => false,
       currentKoreaDate: () => '2026-11-10', monday: () => '2026-11-09',
       addDays: () => '2026-11-15', clampWeek: (week) => week,
