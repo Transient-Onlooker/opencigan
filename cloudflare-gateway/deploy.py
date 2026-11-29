@@ -96,6 +96,28 @@ def healthy():
     check_http('/api/v1/admin/school-usage', 401)
 
 
+def wait_active(target):
+    for attempt in range(12):
+        try:
+            if active_version() == target:
+                return
+        except (subprocess.SubprocessError, ValueError, KeyError):
+            pass
+        if attempt < 11:
+            time.sleep(5)
+    raise RuntimeError('deployment state did not converge to expected version')
+
+
+def active_with_retry():
+    for attempt in range(3):
+        try:
+            return active_version()
+        except (subprocess.SubprocessError, ValueError, KeyError):
+            if attempt == 2:
+                raise RuntimeError('cannot safely determine active version for rollback')
+            time.sleep(5)
+
+
 def deploy(sha, tree, run_id):
     if not SHA.fullmatch(sha) or not SHA.fullmatch(tree) or not re.fullmatch(r'[0-9]+-[0-9]+', run_id):
         raise ValueError('invalid deployment identity')
@@ -129,20 +151,14 @@ def deploy(sha, tree, run_id):
         return
     try:
         run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha)
-        for attempt in range(12):
-            if active_version() == candidate:
-                healthy()
-                if active_version() != candidate:
-                    raise ValueError('active deployment changed during verification')
-                break
-            time.sleep(5)
-        else:
-            raise ValueError('new deployment did not become active')
+        wait_active(candidate)
+        healthy()
+        if active_version() != candidate:
+            raise ValueError('active deployment changed during verification')
     except Exception:
-        if active_version() == candidate:
+        if active_with_retry() == candidate:
             run('versions', 'deploy', previous + '@100', '--name', WORKER, '--yes', '--message', 'rollback git=' + sha)
-            if active_version() != previous:
-                raise RuntimeError('rollback did not become active')
+            wait_active(previous)
             check_http('/api/v1/status', 200)
             print('rolled back to', previous)
         raise

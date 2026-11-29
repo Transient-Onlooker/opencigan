@@ -96,6 +96,20 @@ class GatewayDeployTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gateway.active_version()
 
+    def test_rollback_observation_retries_and_waits_for_propagation(self):
+        with patch.object(gateway, 'active_version', side_effect=[ValueError('temporary'), NEW]), \
+             patch.object(gateway.time, 'sleep'):
+            self.assertEqual(gateway.active_with_retry(), NEW)
+        with patch.object(gateway, 'active_version', side_effect=[NEW, OLD]), \
+             patch.object(gateway.time, 'sleep'):
+            gateway.wait_active(OLD)
+
+    def test_rollback_does_not_blindly_overwrite_unknown_state(self):
+        with patch.object(gateway, 'active_version', side_effect=ValueError('unknown')), \
+             patch.object(gateway.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'cannot safely determine'):
+                gateway.active_with_retry()
+
     def test_success_records_expected_version_and_checks_health(self):
         with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
              patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
