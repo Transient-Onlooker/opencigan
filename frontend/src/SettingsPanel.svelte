@@ -296,7 +296,7 @@
                    <strong>계산 미리보기</strong>
                    <p>학교에서 확인한 시간과 비교해 주세요. 적용하면 아래 입력값이 교체되며 저장 전에는 반영되지 않아요.</p>
                    <ol>{#each lessonTimePeriods as period}<li>{period}교시 {rulePreview[period].start}–{rulePreview[period].end}</li>{/each}</ol>
-                   <button class="secondary-button" type="button" onclick={() => { if (rulePreview) { timeError = null; applyLessonTimeRules(rulePreview); } }}>계산값 입력란에 적용</button>
+                   <button class="secondary-button" type="button" onclick={() => { if (rulePreview) { timeError = null; applyLessonTimeRules(rulePreview); } }}><Icon name="save" /> 계산값 입력란에 적용</button>
                  </div>
                {:else if ruleStart || ruleDuration || ruleBreak || ruleLunchAfter || ruleLunch}
                  <p class="state-inline" role="status">시작 시각과 수업·쉬는 시간을 입력하고, 선택한 점심시간과 하루 범위를 확인해 주세요.</p>
@@ -310,9 +310,9 @@
                      <strong>{period}교시</strong>
                      <label>시작 <input type="time" aria-label={`${period}교시 시작`} aria-invalid={timeError?.day === 0 && timeError.period === period} aria-describedby={timeError?.day === 0 && timeError.period === period ? 'lesson-time-error' : undefined} value={lessonTimeDrafts[period]?.start ?? ''} oninput={(event) => { timeError = null; editLessonTime(period, 'start', event.currentTarget.value); }} /></label>
                      <label>종료 <input type="time" aria-label={`${period}교시 종료`} aria-invalid={timeError?.day === 0 && timeError.period === period} aria-describedby={timeError?.day === 0 && timeError.period === period ? 'lesson-time-error' : undefined} value={lessonTimeDrafts[period]?.end ?? ''} oninput={(event) => { timeError = null; editLessonTime(period, 'end', event.currentTarget.value); }} /></label>
-                     {#if sourceLessonStarts?.[String(period)] && lessonTimeDrafts[period]?.start !== sourceLessonStarts[String(period)]}<button class="text-button lesson-time-revert" type="button" aria-label={`${period}교시 원본 시작 시각으로 되돌리기`} onclick={() => { timeError = null; useSourceStart(period); }}>원본 시작 시각 사용</button>{/if}
+                     {#if sourceLessonStarts?.[String(period)] && lessonTimeDrafts[period]?.start !== sourceLessonStarts[String(period)]}<button class="text-button lesson-time-revert" type="button" aria-label={`${period}교시 원본 시작 시각으로 되돌리기`} onclick={() => { timeError = null; useSourceStart(period); }}><Icon name="refresh" /> 원본 시작 시각 사용</button>{/if}
                      {#if timeError?.day === 0 && timeError.period === period}<p id="lesson-time-error" class="lesson-validation" role="alert">{timeError.message}</p>{/if}
-                     {#if rulePreview}<button class="text-button lesson-time-revert" type="button" aria-label={`${period}교시 계산값으로 되돌리기`} onclick={() => { if (rulePreview) { timeError = null; editLessonTime(period, 'start', rulePreview[period].start); editLessonTime(period, 'end', rulePreview[period].end); } }}>계산값 복귀</button>{/if}
+                     {#if rulePreview}<button class="text-button lesson-time-revert" type="button" aria-label={`${period}교시 계산값으로 되돌리기`} onclick={() => { if (rulePreview) { timeError = null; editLessonTime(period, 'start', rulePreview[period].start); editLessonTime(period, 'end', rulePreview[period].end); } }}><Icon name="refresh" /> 계산값 복귀</button>{/if}
                    </div>
                  {/each}
                </div>
@@ -327,7 +327,7 @@
                      <label>시작 <input type="time" aria-label={`요일별 ${period}교시 시작`} aria-invalid={timeError?.day === weekdaySelection && timeError.period === period} aria-describedby={timeError?.day === weekdaySelection && timeError.period === period ? 'lesson-time-error' : undefined} value={weekdayTimeDrafts[weekdaySelection]?.[period]?.start ?? ''} oninput={(event) => { timeError = null; editWeekdayTime(weekdaySelection, period, 'start', event.currentTarget.value); }} /></label>
                      <label>종료 <input type="time" aria-label={`요일별 ${period}교시 종료`} aria-invalid={timeError?.day === weekdaySelection && timeError.period === period} aria-describedby={timeError?.day === weekdaySelection && timeError.period === period ? 'lesson-time-error' : undefined} value={weekdayTimeDrafts[weekdaySelection]?.[period]?.end ?? ''} oninput={(event) => { timeError = null; editWeekdayTime(weekdaySelection, period, 'end', event.currentTarget.value); }} /></label>
                      {#if timeError?.day === weekdaySelection && timeError.period === period}<p id="lesson-time-error" class="lesson-validation" role="alert">{timeError.message}</p>{/if}
-                     {#if weekdayTimeDrafts[weekdaySelection]?.[period]}<button class="text-button lesson-time-revert" type="button" aria-label={`요일별 ${period}교시 공통 시각으로 되돌리기`} onclick={() => { timeError = null; clearWeekdayTime(weekdaySelection, period); }}>공통 시각 사용</button>{/if}
+                     {#if weekdayTimeDrafts[weekdaySelection]?.[period]}<button class="text-button lesson-time-revert" type="button" aria-label={`요일별 ${period}교시 공통 시각으로 되돌리기`} onclick={() => { timeError = null; clearWeekdayTime(weekdaySelection, period); }}><Icon name="refresh" /> 공통 시각 사용</button>{/if}
                    </div>
                  {/each}</div>
                </details>
