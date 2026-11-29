@@ -1773,11 +1773,14 @@ components:
         schools:
           type: array
           items:
-            allOf:
-              - { $ref: '#/components/schemas/School' }
-              - type: object
-                required: [address]
-                properties: { address: { type: string } }
+            type: object
+            required: [id, name, region, address]
+            properties:
+              id: { type: string, description: NEIS office and school code pair. }
+              name: { type: string }
+              region: { type: [string, 'null'] }
+              address: { type: [string, 'null'] }
+            additionalProperties: false
         stale: { type: boolean }
       additionalProperties: false
     TimetableRecord:

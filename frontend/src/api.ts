@@ -1,7 +1,7 @@
 import { apiError } from './api-error';
 
 export interface School { id: string; name: string; region: string }
-export interface NeisSchool extends School { address: string }
+export interface NeisSchool { id: string; name: string; region: string | null; address: string | null }
 export interface TimetableRecord { grade: number; class: number | string; date: string; period: number; subject: string; teacher: string | null; isChanged: boolean }
 export interface TimetableResponse { schoolId: string; weekStart: string; records: TimetableRecord[]; sourceUpdatedAt: string | null; fetchedAt: string; stale: boolean; sourceLessonStarts?: Record<string, string> }
 export interface Meal { date: string; type: string; dishes: string[]; calories?: string | null; nutrition?: string | null; origin?: string | null }
@@ -12,6 +12,22 @@ export interface TimetableHistoryResponse { changes: TimetableChange[]; nextCurs
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 export const apiNotConfigured = !base && location.hostname.endsWith('.github.io');
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const lesson = (value: unknown) => object(value) && typeof value.subject === 'string' && (value.teacher === null || typeof value.teacher === 'string');
+const classValue = (value: unknown) => typeof value === 'string' || (typeof value === 'number' && Number.isInteger(value));
+function validItem(collection: 'schools' | 'records' | 'meals' | 'changes', item: unknown, neis: boolean): boolean {
+  if (!object(item)) return false;
+  if (collection === 'schools') return typeof item.id === 'string' && typeof item.name === 'string' &&
+    (typeof item.region === 'string' || (neis && item.region === null)) &&
+    (!neis || typeof item.address === 'string' || item.address === null);
+  if (collection === 'meals') return typeof item.date === 'string' && typeof item.type === 'string' && Array.isArray(item.dishes) && item.dishes.every((dish: unknown) => typeof dish === 'string') &&
+    ['calories', 'nutrition', 'origin'].every((key) => item[key] === undefined || item[key] === null || typeof item[key] === 'string');
+  if (typeof item.grade !== 'number' || !Number.isInteger(item.grade) || !classValue(item.class) ||
+      typeof item.date !== 'string' || typeof item.period !== 'number' || !Number.isInteger(item.period) || item.period < 1) return false;
+  if (collection === 'records') return lesson(item) && typeof item.isChanged === 'boolean';
+  return typeof item.observedAt === 'string' && ['added', 'changed', 'deleted'].includes(String(item.type)) &&
+    (item.before === null || lesson(item.before)) && (item.after === null || lesson(item.after));
+}
 async function get<T>(path: string, collection: 'schools' | 'records' | 'meals' | 'changes', signal?: AbortSignal): Promise<T> {
   if (apiNotConfigured) throw new Error('API 서버 주소가 설정되지 않았어요. 빌드 시 VITE_API_BASE_URL을 지정해 주세요.');
   const timeout = AbortSignal.timeout(path.startsWith('/api/v1/timetable?') || path.startsWith('/api/v1/schools?') ? 45_000 : 15_000);
@@ -25,7 +41,7 @@ async function get<T>(path: string, collection: 'schools' | 'records' | 'meals' 
     }
     try {
       const value: unknown = await response.json();
-      if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Record<string, unknown>)[collection])) {
+      if (!object(value) || !Array.isArray(value[collection]) || !value[collection].every((item: unknown) => validItem(collection, item, path.startsWith('/api/v1/neis/schools?')))) {
         throw new Error('서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.');
       }
       return value as T;
