@@ -146,6 +146,18 @@ a{color:inherit}
   padding-bottom:12px;
   margin-bottom:24px;
 }
+.builder-header>a{
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  padding:8px 12px;
+  margin-bottom:12px;
+  border:1px solid var(--line);
+  color:var(--ink);
+  text-decoration:none;
+  font-weight:600;
+}
+.builder-header>a:hover{background:var(--soft);border-color:var(--ink)}
 .builder-header h1{font-size:24px;line-height:1.3;margin:0 0 6px}
 .builder-header p{color:var(--muted);margin:0;font-size:14px}
 .builder-grid{

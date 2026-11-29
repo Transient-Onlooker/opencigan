@@ -41,6 +41,16 @@ async function mockApi(page, timetableRecords = records) {
   });
 }
 
+test('builder home link retains navigation and visible keyboard focus', async ({ page }) => {
+  await page.goto('/embed-builder.html');
+  const link = page.locator('.builder-header > a');
+  await expect(link).toHaveAttribute('href', './');
+  await link.focus();
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS('text-decoration-line', 'none');
+  expect(await link.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+});
+
 test('builder page language persists independently of widget language', async ({ page }) => {
   await mockApi(page);
   await page.goto('/embed-builder.html');
