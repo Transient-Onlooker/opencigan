@@ -3,14 +3,15 @@ import { expect, test } from '@playwright/test';
 const id = 'a'.repeat(24);
 const token = 'b'.repeat(43);
 
-async function mockSubscription(page, enabled, calls) {
+async function mockSubscription(page, enabled, calls, schedule = null, rejectPut = null) {
   await page.route('**/api/v1/webhooks/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/schedule')) {
       calls.push({ method: request.method(), body: request.postDataJSON(), authorization: request.headers().authorization });
       if (!enabled) return route.fulfill({ status: 503, json: { code: 'scheduler_disabled' } });
-      if (request.method() === 'GET') return route.fulfill({ json: { schedule: null } });
+      if (request.method() === 'GET') return route.fulfill({ json: { schedule } });
+      if (request.method() === 'PUT' && rejectPut) return route.fulfill({ status: rejectPut.status, json: { error: rejectPut.error } });
       if (request.method() === 'PUT') return route.fulfill({ json: { schedule: request.postDataJSON() } });
       return route.fulfill({ json: { deleted: true } });
     }
@@ -37,7 +38,7 @@ test('schedule can be saved and canceled with the management token', async ({ pa
   await expect(page.locator('#schedule-explanation')).toContainText('원본 과목명과 정확히 일치');
   await expect(page.locator('#schedule-timing')).toContainText('다음 날로 미뤄지면 보내지 않습니다');
   await page.getByLabel('예약 시각').fill('07:20');
-  await page.getByLabel('준비할 과목').fill('체육');
+  await page.locator('#schedule-subjects').fill('체육');
   await page.getByRole('button', { name: '일정 저장' }).click();
   await expect(page.locator('#state')).toContainText('저장');
   expect(calls.find(call => call.method === 'PUT')).toEqual({
@@ -47,6 +48,67 @@ test('schedule can be saved and canceled with the management token', async ({ pa
   await expect(page.locator('#state')).toContainText('껐어요');
   expect(calls.some(call => call.method === 'DELETE' && call.authorization === `Bearer ${token}`)).toBeTruthy();
   await expect(page.getByLabel('예약 시각')).toBeHidden();
+});
+
+test('plural subjects are trimmed and sent with the legacy primary subject', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls);
+  await page.getByLabel('알림 방식').selectOption('subject_prep');
+  await page.locator('#schedule-subjects').fill('체육\n 수학 ');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  await expect(page.locator('#state')).toContainText('저장');
+  expect(calls.find(call => call.method === 'PUT').body).toEqual({
+    mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'],
+  });
+});
+
+test('existing plural schedule sends subjects null when changing mode', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] });
+  await expect(page.locator('#schedule-subjects')).toHaveValue('체육\n수학');
+  await page.getByLabel('알림 방식').selectOption('daily_summary');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  expect(calls.find(call => call.method === 'PUT').body).toEqual({
+    mode: 'daily_summary', time: '07:30', subject: null, subjects: null,
+  });
+});
+
+test('saving one subject ends plural-contract mode for later saves', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] });
+  await page.locator('#schedule-subjects').fill('체육');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  await expect(page.locator('#state')).toContainText('저장');
+  expect(calls.filter(call => call.method === 'PUT')[0].body.subjects).toEqual(['체육']);
+  await page.getByLabel('알림 방식').selectOption('daily_summary');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  expect(calls.filter(call => call.method === 'PUT')[1].body).toEqual({
+    mode: 'daily_summary', time: '07:30', subject: null,
+  });
+});
+
+test('rejected plural schedule shows common status guidance and preserves entered subjects', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls, null, { status: 400, error: 'subjects field is unsupported' });
+  await page.getByLabel('알림 방식').selectOption('subject_prep');
+  await page.locator('#schedule-subjects').fill('체육\n수학');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  await expect(page.locator('#state')).toContainText('(400)');
+  await expect(page.locator('#schedule-subjects')).toHaveValue('체육\n수학');
+});
+
+test('ambiguous legacy subject containing a newline is not editable', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육\n수학' });
+  await expect(page.locator('#schedule-editor')).toBeHidden();
+  expect(calls.some(call => call.method === 'PUT')).toBeFalsy();
+});
+
+test('inconsistent plural schedule response is not editable', async ({ page }) => {
+  const calls = [];
+  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['수학', '체육'] });
+  await expect(page.locator('#schedule-editor')).toBeHidden();
+  expect(calls.some(call => call.method === 'PUT')).toBeFalsy();
 });
 
 test('late schedule response is not shown after changing subscriptions', async ({ page }) => {

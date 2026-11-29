@@ -83,11 +83,22 @@ def run_once(store, cache, fetch_timetable, now, *, enabled=False):
                     week = (day - timedelta(days=day.weekday())).isoformat()
                     key = ("timetable", schedule["school"], week)
                     response = cache.get(key, lambda: fetch_timetable(schedule["school"], week))
-                    periods = preparation_periods(response, schedule["school"], schedule["grade"], schedule["classroom"],
-                                                  schedule["subject"], now, timedelta(minutes=30), filters)
-                    if periods is None:
+                    subjects = json.loads(schedule['subjects_json']) if schedule.get('subjects_json') else [schedule['subject']]
+                    subjects = store._validate_subjects('subject_prep', schedule['subject'], subjects)
+                    lines, all_periods = [], set()
+                    for subject in subjects:
+                        matched = preparation_periods(response, schedule["school"], schedule["grade"], schedule["classroom"],
+                                                      subject, now, timedelta(minutes=30), filters)
+                        if matched is None:
+                            break
+                        if matched:
+                            lines.append(f"{subject} · {', '.join(str(period) + '교시' for period in matched)}")
+                            all_periods.update(matched)
+                    else:
+                        matched = True
+                    if matched is None:
                         continue
-                    lines = [f"{schedule['subject']} · {', '.join(str(period) + '교시' for period in periods)}"] if periods else []
+                    periods = sorted(all_periods)
                 else:
                     lines = _history_summary(store, schedule, day, due, filters)
                     if lines is None:
