@@ -11,6 +11,7 @@ export interface EmbedParams {
   classroom: number;
   weekOffset: number;
   theme: 'light' | 'dark' | 'auto';
+  language?: 'en';
 }
 
 export function parseEmbedFragment(hash: string): EmbedParams | null {
@@ -54,6 +55,7 @@ export function parseEmbedFragment(hash: string): EmbedParams | null {
     classroom: Number(classText),
     weekOffset,
     theme,
+    ...(params.getAll('lang').length === 1 && params.get('lang') === 'en' ? { language: 'en' as const } : {}),
   };
 }
 
@@ -128,6 +130,9 @@ export function renderWidgetTable(
   }
 }
 
+let widgetGeneration = 0;
+let widgetController: AbortController | null = null;
+
 async function init() {
   const root = document.querySelector<HTMLElement>('#widget-root');
   const title = document.querySelector<HTMLElement>('#widget-title');
@@ -139,24 +144,50 @@ async function init() {
   const link = document.querySelector<HTMLAnchorElement>('#widget-link');
 
   if (!root || !title || !meta || !msg || !tableWrap || !tbody || !updated || !link) return;
+  const generation = ++widgetGeneration;
+  widgetController?.abort();
+  const controller = new AbortController();
+  widgetController = controller;
+  tableWrap.hidden = true;
+  tbody.replaceChildren();
+  updated.textContent = '';
+  meta.textContent = '';
+  msg.hidden = false;
+  msg.classList.remove('status-error');
+  link.href = './';
+  document.querySelectorAll('#widget-table-head .day-today').forEach((element) => element.classList.remove('day-today'));
 
   const params = parseEmbedFragment(location.hash);
+  const languageValues = location.hash.length <= 4096 ? new URLSearchParams(location.hash.replace(/^#/, '')).getAll('lang') : [];
+  const english = languageValues.length === 1 && languageValues[0] === 'en';
+  document.documentElement.lang = english ? 'en' : 'ko';
+  document.title = english ? 'Timetable widget · OpenCigan' : '시간표 위젯 · Opencigan';
+  root.setAttribute('aria-label', english ? 'Timetable widget' : '시간표 위젯');
+  title.textContent = english ? 'Timetable widget' : '시간표 위젯';
+  link.title = english ? 'View on OpenCigan' : 'Opencigan 원본 페이지에서 보기';
+  document.querySelector('#widget-table-wrap table')?.setAttribute('aria-label', english ? 'Weekly timetable' : '주간 시간표');
+  const periodHeading = document.querySelector('#widget-table-head .col-period');
+  if (periodHeading) periodHeading.textContent = english ? 'Period' : '교시';
+  (english ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] : ['월', '화', '수', '목', '금']).forEach((day, index) => {
+    const heading = document.querySelector(`#widget-table-head th[data-day="${index + 1}"]`);
+    if (heading) heading.textContent = day;
+  });
   if (!params) {
-    msg.textContent = '올바르지 않은 위젯 설정입니다. URL 해시를 확인해 주세요.';
+    msg.textContent = english ? 'Invalid widget settings. Check the URL fragment.' : '올바르지 않은 위젯 설정입니다. URL 해시를 확인해 주세요.';
     msg.classList.add('status-error');
     return;
   }
 
   applyWidgetTheme(root, params.theme);
 
-  title.textContent = params.name + ' ' + params.grade + '학년 ' + params.classroom + '반';
+  title.textContent = english ? `${params.name} · Grade ${params.grade}, Class ${params.classroom}` : params.name + ' ' + params.grade + '학년 ' + params.classroom + '반';
 
   const now = new Date();
   const today = currentKoreaDate(now);
   const currentMonday = monday(today);
   const targetMonday = params.weekOffset === 1 ? addDays(currentMonday, 7) : currentMonday;
   const weekEndFriday = addDays(targetMonday, 4);
-  meta.textContent = targetMonday + ' ~ ' + weekEndFriday + ' (' + (params.weekOffset === 1 ? '다음 주' : '이번 주') + ')';
+  meta.textContent = targetMonday + ' ~ ' + weekEndFriday + ' (' + (english ? (params.weekOffset === 1 ? 'Next week' : 'This week') : (params.weekOffset === 1 ? '다음 주' : '이번 주')) + ')';
 
   const parentUrl = new URL(location.href);
   parentUrl.pathname = parentUrl.pathname.replace(/embed\.html$/, '') || './';
@@ -177,14 +208,15 @@ async function init() {
   }
 
   try {
-    msg.textContent = '시간표를 불러오는 중…';
-    const data = await getTimetable(params.school, targetMonday);
+    msg.textContent = english ? 'Loading timetable…' : '시간표를 불러오는 중…';
+    const data = await getTimetable(params.school, targetMonday, controller.signal);
+    if (generation !== widgetGeneration) return;
 
     const classRecords = filterClassRecords(data.records, params.grade, params.classroom);
     if (classRecords.length === 0) {
       tbody.replaceChildren();
       tableWrap.hidden = true;
-      msg.textContent = data.stale
+      msg.textContent = english ? (data.stale ? 'No timetable for this class. (Saved or outdated data)' : 'No timetable for this class.') : data.stale
         ? '요청한 학년·반의 시간표가 없습니다. (오프라인/이전 데이터)'
         : '요청한 학년·반의 시간표가 없습니다.';
       msg.hidden = false;
@@ -194,7 +226,7 @@ async function init() {
     renderWidgetTable(tbody, classRecords, targetMonday, today, params.classroom);
 
     if (data.stale) {
-      msg.textContent = '네트워크 연결이 원활하지 않아 이전에 저장된 시간표를 표시합니다.';
+      msg.textContent = english ? 'Showing a previously saved timetable because the network is unavailable.' : '네트워크 연결이 원활하지 않아 이전에 저장된 시간표를 표시합니다.';
       msg.hidden = false;
     } else {
       msg.hidden = true;
@@ -202,16 +234,18 @@ async function init() {
     tableWrap.hidden = false;
 
     if (data.sourceUpdatedAt) {
-      updated.textContent = '기준: ' + data.sourceUpdatedAt;
+      updated.textContent = (english ? 'Source updated: ' : '기준: ') + data.sourceUpdatedAt;
     } else {
-      updated.textContent = '조회: ' + today;
+      updated.textContent = (english ? 'Retrieved: ' : '조회: ') + today;
     }
   } catch (err) {
-    msg.textContent = err instanceof Error ? err.message : '시간표를 불러오지 못했습니다.';
+    if (generation !== widgetGeneration) return;
+    msg.textContent = english ? 'Could not load the timetable.' : err instanceof Error ? err.message : '시간표를 불러오지 못했습니다.';
     msg.classList.add('status-error');
   }
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('DOMContentLoaded', init);
+  window.addEventListener('hashchange', init);
 }
