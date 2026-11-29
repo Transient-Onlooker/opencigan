@@ -538,10 +538,19 @@ paths:
                           mode: { type: string, enum: [immediate, daily_summary, subject_prep] }
                           time: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
                           subject: { type: [string, 'null'], maxLength: 50 }
+                          subjects:
+                            description: Optional subject list for a multi-subject reminder. The first item must match subject after trimming; values must be nonempty, unique after trimming, and contain no line breaks. Existing single-subject requests remain supported. Updating an existing multi-subject schedule requires explicitly sending subjects (or null when changing modes).
+                            oneOf:
+                              - { type: 'null' }
+                              - type: array
+                                minItems: 1
+                                maxItems: 10
+                                uniqueItems: true
+                                items: { type: string, minLength: 1, maxLength: 50, pattern: '^[^\r\n]*\S[^\r\n]*$' }
                         allOf:
                           - if: { properties: { mode: { const: subject_prep } } }
-                            then: { properties: { subject: { type: string, minLength: 1, pattern: '\S' } } }
-                            else: { properties: { subject: { type: 'null' } } }
+                            then: { properties: { subject: { type: string, minLength: 1, pattern: '\S' }, subjects: { type: array } } }
+                            else: { properties: { subject: { type: 'null' }, subjects: { type: 'null' } } }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/WebhookUnavailable' }

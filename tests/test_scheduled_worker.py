@@ -119,6 +119,33 @@ class ScheduledWorkerTests(unittest.TestCase):
         delivery = self.webhooks.claim(now=self.now.timestamp())
         self.assertIn("1교시, 3교시", json.loads(delivery["body"])["content"])
 
+    def test_multiple_subjects_share_one_fetch_and_one_delivery(self):
+        sub = self.subscribe('subject_prep', subject='체육')
+        self.schedules.set_schedule(sub['id'], sub['token'], 'subject_prep', '07:30', '체육', subjects=['체육', '음악'])
+        data = self.timetable()
+        data['records'].extend([{**data['records'][0], 'subject': '음악'}, {**data['records'][0], 'subject': '음악'}])
+        calls = []
+        def fetch(*args):
+            calls.append(args)
+            return data
+        cache = Cache()
+        self.assertEqual(run_once(self.schedules, cache, fetch, self.now, enabled=True), 1)
+        self.assertEqual(run_once(self.schedules, cache, fetch, self.now, enabled=True), 0)
+        self.assertEqual(len(calls), 1)
+        body = json.loads(self.webhooks.claim(now=self.now.timestamp())['body'])['content']
+        self.assertIn('체육 · 1교시, 3교시', body)
+        self.assertIn('음악 · 1교시', body)
+        self.assertEqual(body.count('음악 · 1교시'), 1)
+
+    def test_worker_reads_legacy_schedule_before_new_table_exists(self):
+        sub = self.subscribe('subject_prep', subject='체육')
+        with closing(self.schedules._connect()) as db:
+            db.execute('DROP TABLE scheduled_subject_sets')
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        body = json.loads(self.webhooks.claim(now=self.now.timestamp())['body'])['content']
+        self.assertIn('체육 · 1교시, 3교시', body)
+        self.assertEqual(len(self.webhooks.deliveries(sub['id'], sub['token'])), 1)
+
     def test_stale_or_failed_data_never_queues_and_can_recover(self):
         sub = self.subscribe("subject_prep", subject="체육")
         stale = {**self.timetable(), "stale": True}

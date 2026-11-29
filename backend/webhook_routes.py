@@ -47,15 +47,23 @@ def webhook_api(method, path, body, request_headers, client, headers, rate_allow
                 return respond(401, {"error": "인증이 필요합니다", "code": "unauthorized"})
             from backend.scheduled_store import ScheduledStore
             schedules = ScheduledStore(store.path)
+            def schedule_response(saved):
+                if not saved:
+                    return None
+                result = {"mode": saved["mode"], "time": saved["time_kst"], "subject": saved["subject"]}
+                if 'subjects' in saved:
+                    result['subjects'] = saved['subjects']
+                return result
             if method in ("GET", "HEAD"):
                 saved = schedules.get_schedule(identifier, token)
-                result = {"schedule": {"mode": saved["mode"], "time": saved["time_kst"], "subject": saved["subject"]} if saved else None}
+                result = {"schedule": schedule_response(saved)}
             elif method == "PUT":
                 payload = json.loads(body or b"{}")
-                if not isinstance(payload, dict) or set(payload) != {"mode", "time", "subject"}:
+                if not isinstance(payload, dict) or set(payload) not in ({"mode", "time", "subject"}, {"mode", "time", "subject", "subjects"}):
                     raise ValueError("invalid schedule payload")
-                saved = schedules.set_schedule(identifier, token, payload["mode"], payload["time"], payload["subject"])
-                result = {"schedule": {"mode": saved["mode"], "time": saved["time_kst"], "subject": saved["subject"]}} if saved else None
+                kwargs = {'subjects': payload['subjects']} if 'subjects' in payload else {}
+                saved = schedules.set_schedule(identifier, token, payload["mode"], payload["time"], payload["subject"], **kwargs)
+                result = {"schedule": schedule_response(saved)} if saved else None
             else:
                 result = {"deleted": schedules.cancel_schedule(identifier, token)}
         elif match.group(2) == "/template/preview":

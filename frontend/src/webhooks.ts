@@ -4,6 +4,7 @@ import './standalone-theme';
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 const input = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
+const scheduleSubjects = () => document.querySelector<HTMLTextAreaElement>('#schedule-subjects')!;
 const select = (id: string) => document.querySelector<HTMLSelectElement>(`#${id}`)!;
 const state = document.querySelector<HTMLElement>('#state')!;
 const manage = document.querySelector<HTMLElement>('#manage')!;
@@ -23,6 +24,7 @@ let previewRevision = 0;
 let controller = new AbortController();
 let rotationToken = '';
 let actionRunning = false;
+let scheduleSubjectsContract = false;
 
 async function call(path: string, method = 'GET', payload?: unknown, authenticated = true) {
   const active = controller;
@@ -67,6 +69,7 @@ function reset() {
   templatePreview.dataset.format = 'text'; templatePreview.dataset.invalid = 'false'; templatePreviewFormat.textContent = '';
   document.querySelector<HTMLElement>('#schedule-editor')!.hidden = true;
   document.querySelector<HTMLFormElement>('#schedule-form')!.reset();
+  scheduleSubjectsContract = false;
   updateScheduleFields();
   buttons.forEach((button) => { button.disabled = false; });
 }
@@ -148,10 +151,20 @@ async function loadSchedule(path: string, token: string, active: AbortController
     if (response.schedule !== null && (typeof response.schedule !== 'object' ||
         !['immediate', 'daily_summary', 'subject_prep'].includes(response.schedule.mode) ||
         typeof response.schedule.time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(response.schedule.time) ||
-        (response.schedule.subject !== null && typeof response.schedule.subject !== 'string'))) throw new Error('invalid schedule');
+        (response.schedule.subject !== null && typeof response.schedule.subject !== 'string') ||
+        (typeof response.schedule.subject === 'string' && /[\r\n]/.test(response.schedule.subject)))) throw new Error('invalid schedule');
     select('schedule-mode').value = response.schedule?.mode ?? 'immediate';
     input('schedule-time').value = response.schedule?.time ?? '07:30';
-    input('schedule-subject').value = response.schedule?.subject ?? '체육';
+    const configuredSubjects = response.schedule?.subjects;
+    if (configuredSubjects !== undefined && configuredSubjects !== null &&
+        (!Array.isArray(configuredSubjects) || configuredSubjects.length < 1 || configuredSubjects.length > 10 ||
+         configuredSubjects.some((value: unknown) => typeof value !== 'string' || !value.trim() || value.trim().length > 50 || /[\r\n]/.test(value)) ||
+         new Set(configuredSubjects.map((value: string) => value.trim())).size !== configuredSubjects.length ||
+         response.schedule?.subject !== configuredSubjects[0])) throw new Error('invalid schedule');
+    scheduleSubjectsContract = Array.isArray(configuredSubjects);
+    scheduleSubjects().value = scheduleSubjectsContract
+      ? configuredSubjects.map((value: string) => value.trim()).join('\n')
+      : response.schedule?.subject ?? '체육';
     updateScheduleFields();
     document.querySelector<HTMLElement>('#schedule-editor')!.hidden = false;
   } catch {
@@ -170,7 +183,16 @@ function updateScheduleFields() {
   document.querySelector<HTMLElement>('#schedule-time-label')!.hidden = mode === 'immediate';
   input('schedule-time').required = mode !== 'immediate';
   document.querySelector<HTMLElement>('#schedule-subject-label')!.hidden = !subject;
-  input('schedule-subject').required = subject;
+  scheduleSubjects().required = subject;
+}
+
+function parseScheduleSubjects() {
+  const subjects = scheduleSubjects().value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+  if (!subjects.length) throw new Error('준비할 과목을 한 개 이상 입력해 주세요.');
+  if (subjects.length > 10) throw new Error('준비할 과목은 최대 10개까지 입력할 수 있어요.');
+  if (subjects.some((value) => value.length > 50)) throw new Error('과목명은 각각 50자 이내로 입력해 주세요.');
+  if (new Set(subjects).size !== subjects.length) throw new Error('중복된 과목을 제거해 주세요.');
+  return subjects;
 }
 
 select('schedule-mode').addEventListener('change', updateScheduleFields);
@@ -179,11 +201,15 @@ document.querySelector('#schedule-form')!.addEventListener('submit', (event) => 
   void run(async () => {
     const path = subscriptionPath(), token = input('token').value, active = controller;
     const mode = select('schedule-mode').value;
-    await call(`${path}/schedule`, 'PUT', {
+    const subjects = mode === 'subject_prep' ? parseScheduleSubjects() : null;
+    const payload: Record<string, unknown> = {
       mode, time: input('schedule-time').value || '07:30',
-      subject: mode === 'subject_prep' ? input('schedule-subject').value.trim() : null,
-    });
+      subject: subjects ? subjects[0] : null,
+    };
+    if (scheduleSubjectsContract || (subjects && subjects.length > 1)) payload.subjects = subjects;
+    await call(`${path}/schedule`, 'PUT', payload);
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
+    scheduleSubjectsContract = Boolean(subjects && subjects.length > 1);
     state.textContent = '알림 일정을 저장했어요.';
   });
 });
@@ -193,7 +219,7 @@ document.querySelector('#schedule-reset')!.addEventListener('click', () => {
     await call(`${path}/schedule`, 'DELETE');
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
     select('schedule-mode').value = 'immediate'; input('schedule-time').value = '07:30';
-    input('schedule-subject').value = '체육'; updateScheduleFields();
+    scheduleSubjectsContract = false; scheduleSubjects().value = '체육'; updateScheduleFields();
     state.textContent = '예약 알림을 껐어요.';
   });
 });

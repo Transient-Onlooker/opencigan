@@ -49,10 +49,13 @@ class ScheduledContractTests(unittest.TestCase):
             payload = {"mode": "subject_prep", "time": "07:30", "subject": "체육"}
             request_schema = spec["paths"][path_template]["put"]["requestBody"]["content"]["application/json"]["schema"]
             Draft202012Validator(request_schema).validate(payload)
+            multi = {**payload, 'subjects': ['체육', '음악']}
+            Draft202012Validator(request_schema).validate(multi)
             self.assertFalse(Draft202012Validator(request_schema).is_valid({**payload, "subject": None}))
             self.assertFalse(Draft202012Validator(request_schema).is_valid({**payload, "subject": "   "}))
+            self.assertFalse(Draft202012Validator(request_schema).is_valid({**payload, 'subjects': None}))
             with patch("backend.app._webhook_store", return_value=store), patch.dict(os.environ, {"OPENCIGAN_SCHEDULER_ENABLED": "1"}):
-                for method, request in (("GET", None), ("PUT", payload), ("GET", None), ("DELETE", None)):
+                for method, request in (("GET", None), ("PUT", payload), ("GET", None), ("PUT", multi), ("GET", None), ("DELETE", None)):
                     body = json.dumps(request).encode() if request is not None else None
                     status, _, response = dispatch_request(method, path, "", request_body=body, request_headers=headers,
                                                            shutter_instance=Mock(check=Mock(return_value=(True, 0))))

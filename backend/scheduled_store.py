@@ -21,6 +21,7 @@ from backend.webhook_store import (
 _MODES = {"immediate", "daily_summary", "subject_prep"}
 _TIME_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+_LEGACY = object()
 
 
 class ScheduledStore:
@@ -54,6 +55,23 @@ class ScheduledStore:
         return None
 
     @staticmethod
+    def _validate_subjects(mode, subject, subjects):
+        if subjects is _LEGACY:
+            return [subject] if mode == 'subject_prep' else []
+        if mode != 'subject_prep':
+            if subjects is not None:
+                raise ValueError('subjects only valid for subject_prep')
+            return []
+        if not isinstance(subjects, list) or not 1 <= len(subjects) <= 10:
+            raise ValueError('invalid subjects')
+        if any(not isinstance(value, str) or not value.strip() or len(value) > 50 or '\n' in value or '\r' in value for value in subjects):
+            raise ValueError('invalid subjects')
+        normalized = [value.strip() for value in subjects]
+        if len(set(normalized)) != len(normalized) or normalized[0] != subject:
+            raise ValueError('invalid subjects')
+        return normalized
+
+    @staticmethod
     def _ensure_schema(db):
         db.execute("""
             CREATE TABLE IF NOT EXISTS scheduled_settings (
@@ -81,6 +99,10 @@ class ScheduledStore:
         db.execute("CREATE INDEX IF NOT EXISTS scheduled_occurrences_subscription_state "
                    "ON scheduled_occurrences(subscription_id, state)")
         db.execute("CREATE INDEX IF NOT EXISTS scheduled_occurrences_date ON scheduled_occurrences(scheduled_date)")
+        db.execute("""CREATE TABLE IF NOT EXISTS scheduled_subject_sets (
+            subscription_id TEXT PRIMARY KEY REFERENCES scheduled_settings(subscription_id) ON DELETE CASCADE,
+            subjects_json TEXT NOT NULL
+        )""")
 
     @staticmethod
     def _authorized(db, subscription_id, token_hash):
@@ -110,8 +132,9 @@ class ScheduledStore:
                 db.execute("UPDATE scheduled_occurrences SET state='retired' WHERE subscription_id=? AND event_id=?",
                            (subscription_id, row["event_id"]))
 
-    def set_schedule(self, subscription_id, token, mode, time_kst, subject=None):
+    def set_schedule(self, subscription_id, token, mode, time_kst, subject=None, subjects=_LEGACY):
         subject = self._validate_schedule(mode, time_kst, subject)
+        selected = self._validate_subjects(mode, subject, subjects)
         token_hash = self._token_hash(token)
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -124,9 +147,15 @@ class ScheduledStore:
                     "SELECT mode, time_kst, subject, revision, active FROM scheduled_settings WHERE subscription_id=?",
                     (subscription_id,),
                 ).fetchone()
-                if previous and previous["active"] and (previous["mode"], previous["time_kst"], previous["subject"]) == (mode, time_kst, subject):
+                existing = db.execute('SELECT subjects_json FROM scheduled_subject_sets WHERE subscription_id=?', (subscription_id,)).fetchone()
+                if existing and subjects is _LEGACY:
+                    raise ValueError('multi-subject schedule requires explicit subjects')
+                previous_subjects = json.loads(existing['subjects_json']) if existing else ([previous['subject']] if previous and previous['mode'] == 'subject_prep' else [])
+                if previous and previous["active"] and (previous["mode"], previous["time_kst"], previous["subject"], previous_subjects) == (mode, time_kst, subject, selected):
                     db.execute("COMMIT")
-                    return {"mode": mode, "time_kst": time_kst, "subject": subject, "revision": previous["revision"]}
+                    result = {"mode": mode, "time_kst": time_kst, "subject": subject, "revision": previous["revision"]}
+                    if len(selected) > 1: result['subjects'] = selected
+                    return result
                 self._cancel_occurrences(db, subscription_id)
                 revision = previous["revision"] + 1 if previous else 1
                 db.execute(
@@ -136,8 +165,14 @@ class ScheduledStore:
                     "revision=excluded.revision, active=1",
                     (subscription_id, mode, time_kst, subject, revision),
                 )
+                db.execute('DELETE FROM scheduled_subject_sets WHERE subscription_id=?', (subscription_id,))
+                if len(selected) > 1:
+                    db.execute('INSERT INTO scheduled_subject_sets(subscription_id, subjects_json) VALUES (?, ?)',
+                               (subscription_id, json.dumps(selected, ensure_ascii=False)))
                 db.execute("COMMIT")
-                return {"mode": mode, "time_kst": time_kst, "subject": subject, "revision": revision}
+                result = {"mode": mode, "time_kst": time_kst, "subject": subject, "revision": revision}
+                if len(selected) > 1: result['subjects'] = selected
+                return result
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
@@ -153,7 +188,10 @@ class ScheduledStore:
                 "WHERE subscription_id=? AND active=1",
                 (subscription_id,),
             ).fetchone()
-        return dict(row) if row else None
+            extra = db.execute('SELECT subjects_json FROM scheduled_subject_sets WHERE subscription_id=?', (subscription_id,)).fetchone()
+        result = dict(row) if row else None
+        if result and extra: result['subjects'] = json.loads(extra['subjects_json'])
+        return result
 
     def cancel_schedule(self, subscription_id, token):
         token_hash = self._token_hash(token)
@@ -169,6 +207,8 @@ class ScheduledStore:
                     "UPDATE scheduled_settings SET active=0 WHERE subscription_id=? AND active=1",
                     (subscription_id,),
                 ).rowcount == 1
+                if changed:
+                    db.execute('DELETE FROM scheduled_subject_sets WHERE subscription_id=?', (subscription_id,))
                 db.execute("COMMIT")
                 return changed
             except BaseException:
@@ -182,8 +222,10 @@ class ScheduledStore:
                 return []
             columns = {row["name"] for row in db.execute("PRAGMA table_info(webhook_subscriptions)")}
             template_column = "w.template_json" if "template_json" in columns else "NULL"
+            has_subject_sets = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_subject_sets'").fetchone()
+            subjects_column = '(SELECT subjects_json FROM scheduled_subject_sets WHERE subscription_id=s.subscription_id)' if has_subject_sets else 'NULL'
             rows = db.execute(f"""SELECT s.subscription_id, s.mode, s.time_kst, s.subject, s.revision,
-                                  w.school, w.grade, w.classroom, w.provider, w.filters_json, {template_column} AS template_json
+                                  w.school, w.grade, w.classroom, w.provider, w.filters_json, {template_column} AS template_json, {subjects_column} AS subjects_json
                                   FROM scheduled_settings s JOIN webhook_subscriptions w ON w.id=s.subscription_id
                                   WHERE s.active=1 AND s.mode!='immediate'""").fetchall()
         return [dict(row) for row in rows]
