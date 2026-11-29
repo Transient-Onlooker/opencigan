@@ -21,9 +21,10 @@ logger = logging.getLogger("opensigan.scheduler")
 def _lesson(value):
     if value is None:
         return "없음"
-    if not isinstance(value, dict) or not all(isinstance(value.get(key), str) for key in ("subject", "teacher")):
+    if (not isinstance(value, dict) or not isinstance(value.get("subject"), str)
+            or (value.get("teacher") is not None and not isinstance(value["teacher"], str))):
         raise ValueError("invalid history lesson")
-    return " · ".join(part for part in (value["subject"], value["teacher"]) if part) or "정보 없음"
+    return " · ".join(part for part in (value["subject"], value.get("teacher")) if part) or "정보 없음"
 
 
 def _history_summary(store, schedule, day, deadline, filters):
@@ -45,7 +46,7 @@ def _history_summary(store, schedule, day, deadline, filters):
             if any(filters.get(key) is not None and filters[key] != value for key, value in
                    (("period", row["period"]), ("type", row["type"]), ("weekday", lesson_day.isoweekday()))):
                 continue
-            if any(filters.get(key) and not any(filters[key] in (value or {}).get(key, "") for value in (before, after))
+            if any(filters.get(key) and not any(filters[key] in ((value or {}).get(key) or "") for value in (before, after))
                    for key in ("subject", "teacher")):
                 continue
             count += 1
