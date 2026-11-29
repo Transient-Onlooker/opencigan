@@ -1426,6 +1426,7 @@ test('active allergy filter remains visible without a selected school or meal da
   await page.reload();
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(note).toBeVisible();
+  await expect(note.getByRole('button', { name: '알레르기 설정' }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await note.getByRole('button', { name: '알레르기 설정' }).click();
   await expect(page.getByLabel('메뉴 표시 방식')).toBeFocused();
 });
