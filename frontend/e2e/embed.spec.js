@@ -41,6 +41,26 @@ async function mockApi(page, timetableRecords = records) {
   });
 }
 
+test('builder page language persists independently of widget language', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/embed-builder.html');
+  await page.locator('#page-language').selectOption('en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: 'Timetable embed builder' })).toBeVisible();
+  await page.locator('#school-search-input').fill('임베드');
+  await page.locator('#school-search-results button').click();
+  await expect(page.locator('#grade-select')).toHaveValue('1');
+  await page.locator('#grade-select').selectOption('2');
+  await page.locator('#class-select').selectOption('3');
+  await expect(page.locator('#code-output')).not.toHaveValue(/lang=en/);
+  await page.locator('#page-language').selectOption('ko');
+  await expect(page.locator('#grade-select')).toHaveValue('2');
+  await expect(page.locator('#class-select')).toHaveValue('3');
+  await page.locator('#page-language').selectOption('en');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
 test('embed filters by grade and class and renders school and subject text safely', async ({ page }) => {
   await mockApi(page);
   const fragment = new URLSearchParams({

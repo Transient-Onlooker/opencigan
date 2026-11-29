@@ -2,6 +2,7 @@ import './embed.css';
 import './standalone-theme';
 import { searchSchools, getTimetable, type School, type TimetableRecord } from './api';
 import { currentKoreaDate, monday } from './date';
+import { readLocale, saveLocale, type Locale } from './locale';
 
 export function sanitizeDimension(val: string, fallback: string): string {
   const trimmed = val.trim();
@@ -74,6 +75,51 @@ let searchController: AbortController | null = null;
 let timetableController: AbortController | null = null;
 let searchGeneration = 0;
 let schoolGeneration = 0;
+let pageLocale: Locale = 'ko';
+const text = (ko: string, en: string) => pageLocale === 'en' ? en : ko;
+
+function updatePageLanguage() {
+  document.documentElement.lang = pageLocale;
+  document.title = text('시간표 위젯 생성기 (Embed Builder) · Opencigan', 'Timetable embed builder · Opencigan');
+  const translations: [string, string, string][] = [
+    ['.builder-header a', '← Opencigan으로 돌아가기', '← Back to Opencigan'],
+    ['.builder-header h1', '시간표 위젯 생성기 (Embed Builder)', 'Timetable embed builder'],
+    ['.builder-header p', '홈페이지, 노션, 블로그 등에 삽입할 수 있는 컴팩트한 읽기 전용 iframe 시간표 코드를 생성합니다.', 'Create a compact read-only timetable iframe for a website, Notion, or blog.'],
+    ['label[for="school-search-input"]', '학교 검색', 'Search schools'],
+    ['.builder-form .helper-text', '학교 이름을 입력하면 검색 결과가 표시됩니다.', 'Enter a school name to see results.'],
+    ['#selected-school-clear', '변경', 'Change'],
+    ['label[for="grade-select"]', '학년', 'Grade'],
+    ['label[for="class-select"]', '반', 'Class'],
+    ['label[for="week-select"]', '주간 선택', 'Week'],
+    ['#week-select option[value="current"]', '이번 주 (자동 롤링)', 'This week (updates automatically)'],
+    ['#week-select option[value="next"]', '다음 주', 'Next week'],
+    ['label[for="theme-select"]', '테마', 'Theme'],
+    ['#theme-select option[value="auto"]', '시스템 설정 따름 (Auto)', 'System (auto)'],
+    ['#theme-select option[value="light"]', '라이트 모드 (Light)', 'Light'],
+    ['#theme-select option[value="dark"]', '다크 모드 (Dark)', 'Dark'],
+    ['label[for="width-input"]', '너비 (Width)', 'Width'],
+    ['label[for="height-input"]', '높이 (Height)', 'Height'],
+    ['.preview-box h2', '위젯 미리보기', 'Widget preview'],
+    ['.code-box h2', '임베드 HTML 코드', 'Embed HTML'],
+    ['#copy-code-btn', '코드 복사', 'Copy code'],
+  ];
+  for (const [selector, ko, en] of translations) document.querySelector(selector)!.textContent = text(ko, en);
+  document.querySelector<HTMLInputElement>('#school-search-input')!.placeholder = text('학교 이름을 입력하세요 (예: 봄빛고등학교)', 'Enter a school name');
+  document.querySelector('.builder-form')!.setAttribute('aria-label', text('위젯 설정', 'Widget settings'));
+  document.querySelector('.builder-preview-wrap')!.setAttribute('aria-label', text('미리보기 및 코드', 'Preview and code'));
+  document.querySelector('#preview-iframe')!.setAttribute('title', text('시간표 위젯 미리보기', 'Timetable widget preview'));
+  if (!selectedSchool) document.querySelector('#selected-school-name')!.textContent = text('선택된 학교 없음', 'No school selected');
+  const emptyResult = document.querySelector<HTMLElement>('#school-search-results [data-empty-result]');
+  if (emptyResult) emptyResult.textContent = text('검색 결과가 없습니다.', 'No schools found.');
+  for (const option of document.querySelectorAll<HTMLOptionElement>('#grade-select option')) {
+    option.textContent = option.value ? text(`${option.value}학년`, `Grade ${option.value}`) : text('선택', 'Select');
+  }
+  for (const option of document.querySelectorAll<HTMLOptionElement>('#class-select option')) {
+    option.textContent = option.value ? text(`${option.value}반`, `Class ${option.value}`) : text('선택', 'Select');
+  }
+  document.querySelector<HTMLElement>('#copy-feedback')!.textContent = '';
+  updateCodeAndPreview();
+}
 
 function updateCodeAndPreview() {
   const gradeSelect = document.querySelector<HTMLSelectElement>('#grade-select')!;
@@ -92,7 +138,7 @@ function updateCodeAndPreview() {
 
   if (!selectedSchool || !grade || !classroom) {
     previewIframe.src = 'about:blank';
-    codeOutput.value = '학교, 학년, 반을 선택하면 임베드 코드가 생성됩니다.';
+    codeOutput.value = text('학교, 학년, 반을 선택하면 임베드 코드가 생성됩니다.', 'Select a school, grade, and class to generate embed code.');
     copyBtn.disabled = true;
     return;
   }
@@ -140,7 +186,7 @@ async function onSelectSchool(school: School) {
 
   gradeSelect.disabled = true;
   classSelect.disabled = true;
-  classSelect.replaceChildren(new Option('선택', ''));
+  classSelect.replaceChildren(new Option(text('선택', 'Select'), ''));
 
   gradeSelect.value = '';
   updateCodeAndPreview();
@@ -156,12 +202,12 @@ async function onSelectSchool(school: School) {
       .filter((grade) => Number.isInteger(grade) && grade >= 1 && grade <= 6)))
       .sort((a, b) => a - b);
     gradeSelect.disabled = grades.length === 0;
-    gradeSelect.replaceChildren(new Option('선택', ''), ...grades.map((grade) => new Option(grade + '학년', String(grade))));
+    gradeSelect.replaceChildren(new Option(text('선택', 'Select'), ''), ...grades.map((grade) => new Option(text(grade + '학년', `Grade ${grade}`), String(grade))));
     gradeSelect.value = grades.length > 0 ? String(grades[0]) : '';
     if (grades.length > 0) populateClasses(grades[0]);
   } catch (e) {
     if (generation !== schoolGeneration) return;
-    alert('시간표 데이터를 가져오지 못했습니다: ' + (e instanceof Error ? e.message : String(e)));
+    alert(pageLocale === 'en' ? 'Unable to load timetable data. Please try again.' : '시간표 데이터를 가져오지 못했습니다: ' + (e instanceof Error ? e.message : String(e)));
   }
   if (generation !== schoolGeneration) return;
   updateCodeAndPreview();
@@ -169,11 +215,11 @@ async function onSelectSchool(school: School) {
 
 function populateClasses(grade: number) {
   const classSelect = document.querySelector<HTMLSelectElement>('#class-select')!;
-  classSelect.replaceChildren(new Option('선택', ''));
+  classSelect.replaceChildren(new Option(text('선택', 'Select'), ''));
   const available = extractAvailableClasses(cachedRecords, grade);
   if (available.length > 0) {
     for (const c of available) {
-      classSelect.add(new Option(c + '반', String(c)));
+      classSelect.add(new Option(text(c + '반', `Class ${c}`), String(c)));
     }
     classSelect.value = String(available[0]);
     classSelect.disabled = false;
@@ -183,6 +229,14 @@ function populateClasses(grade: number) {
 }
 
 function setupEventListeners() {
+  try { pageLocale = readLocale(window.localStorage); } catch { pageLocale = 'ko'; }
+  const pageLanguage = document.querySelector<HTMLSelectElement>('#page-language')!;
+  pageLanguage.value = pageLocale;
+  pageLanguage.addEventListener('change', () => {
+    pageLocale = pageLanguage.value === 'en' ? 'en' : 'ko';
+    try { saveLocale(window.localStorage, pageLocale); } catch { /* Storage may be unavailable. */ }
+    updatePageLanguage();
+  });
   const searchInput = document.querySelector<HTMLInputElement>('#school-search-input')!;
   const searchResults = document.querySelector<HTMLUListElement>('#school-search-results')!;
   const selectedBox = document.querySelector<HTMLElement>('#selected-school-box')!;
@@ -220,7 +274,8 @@ function setupEventListeners() {
         if (res.schools.length === 0) {
           const li = document.createElement('li');
           li.className = 'builder-search-item';
-          li.textContent = '검색 결과가 없습니다.';
+          li.dataset.emptyResult = 'true';
+          li.textContent = text('검색 결과가 없습니다.', 'No schools found.');
           searchResults.append(li);
         } else {
           for (const s of res.schools) {
@@ -261,7 +316,7 @@ function setupEventListeners() {
     gradeSelect.disabled = true;
     gradeSelect.value = '';
     classSelect.disabled = true;
-    classSelect.replaceChildren(new Option('선택', ''));
+    classSelect.replaceChildren(new Option(text('선택', 'Select'), ''));
     updateCodeAndPreview();
   });
 
@@ -282,16 +337,16 @@ function setupEventListeners() {
     const codeOutput = document.querySelector<HTMLTextAreaElement>('#code-output')!;
     try {
       await navigator.clipboard.writeText(codeOutput.value);
-      copyFeedback.textContent = '클립보드에 복사되었습니다!';
+      copyFeedback.textContent = text('클립보드에 복사되었습니다!', 'Copied to clipboard!');
     } catch {
       codeOutput.select();
       document.execCommand('copy');
-      copyFeedback.textContent = '복사되었습니다!';
+      copyFeedback.textContent = text('복사되었습니다!', 'Copied!');
     }
     setTimeout(() => { copyFeedback.textContent = ''; }, 3000);
   });
 
-  updateCodeAndPreview();
+  updatePageLanguage();
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
