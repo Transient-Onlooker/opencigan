@@ -26,7 +26,7 @@ function render() {
   document.querySelector<HTMLElement>('#scope')!.textContent = text.scope;
   refresh.textContent = text.refresh;
   state.textContent = text[result];
-  checked.textContent = checkedAt ? `${text.checked} ${new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Seoul' }).format(checkedAt)}` : '';
+  checked.textContent = checkedAt ? `${text.checked} ${new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Seoul' }).format(checkedAt)} KST` : '';
   localeSelect.value = locale;
 }
 

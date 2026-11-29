@@ -32,6 +32,7 @@ test('status page language selection persists without repeating the status reque
   await page.getByLabel('이 페이지 언어 / Page language').selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('status')).toHaveText('The backend process is responding.');
+  await expect(page.locator('#checked')).toContainText('KST');
   await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
   expect(calls).toBe(1);
   await page.reload();
