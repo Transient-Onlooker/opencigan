@@ -105,16 +105,18 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
     const metrics = document.querySelector('#metrics')!;
     metrics.replaceChildren();
     const cache = data.cacheStatuses;
-    const cacheTotal = (cache?.hit ?? 0) + (cache?.miss ?? 0) + (cache?.stale ?? 0);
+    const cacheTotal = cache && ['hit', 'miss', 'stale'].every((key) => typeof cache[key] === 'number')
+      ? cache.hit + cache.miss + cache.stale : undefined;
     const cacheObserved = data.cacheObserved ?? cacheTotal;
-    const cacheWasObserved = cacheObserved > 0;
+    const cacheWasObserved = cacheObserved !== undefined && cacheObserved > 0;
+    const cacheCount = (key: string) => cache?.[key] == null || cacheObserved === undefined ? '미제공' : cacheWasObserved ? cache[key] : '미관측';
     const cards: [string, string | number][] = [
       ['방문 브라우저', data.visitors], ['세션', data.sessions], ['페이지 조회', data.pageViews],
       ['API 요청', data.apiRequests], ['API 오류율', `${(data.apiErrorRate * 100).toFixed(2)}%`],
       ['평균 처리 시간', `${data.apiAverageMs} ms`], ['이 프로세스의 누락 이벤트', data.droppedApiEvents],
-      ['캐시 관측 응답', data.cacheObserved === undefined ? (cache ? cacheTotal : '미제공') : cacheObserved],
-      ['기록된 캐시 적중률', !cache ? '미제공' : cacheWasObserved ? `${((cache.hit ?? 0) / cacheObserved * 100).toFixed(1)}%` : '미관측'],
-      ['캐시 적중', cache ? (cacheWasObserved ? cache.hit ?? 0 : '미관측') : '미제공'], ['캐시 미스', cache ? (cacheWasObserved ? cache.miss ?? 0 : '미관측') : '미제공'], ['이전 캐시 반환', cache ? (cacheWasObserved ? cache.stale ?? 0 : '미관측') : '미제공'],
+      ['캐시 관측 응답', cacheObserved ?? '미제공'],
+      ['기록된 캐시 적중률', cache?.hit == null || cacheObserved === undefined ? '미제공' : cacheWasObserved ? `${(cache.hit / cacheObserved * 100).toFixed(1)}%` : '미관측'],
+      ['캐시 적중', cacheCount('hit')], ['캐시 미스', cacheCount('miss')], ['이전 캐시 반환', cacheCount('stale')],
       ['데이터 조회 실패', data.failureKinds ? data.failureKinds.upstream_unavailable ?? 0 : '미제공'], ['과부하 차단', data.failureKinds ? data.failureKinds.service_overloaded ?? 0 : '미제공'],
     ];
     for (const [label, value] of cards) {
@@ -124,7 +126,10 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
       card.append(heading, number); metrics.append(card);
     }
     rows('#daily', data.daily.map((d) => [d.day, d.visitors, d.sessions, d.page_views, d.api_requests]));
-    rows('#routes', data.routes.map((r) => [r.route, r.requests, r.errors, r.data_failures ?? '—', r.overload_errors ?? '—', r.unclassified_server_errors ?? '—', r.avg_ms, r.cache_observed ?? '—', r.cache_observed ? r.cache_hits ?? '—' : '—', r.cache_observed ? r.cache_misses ?? '—' : '—', r.cache_observed ? r.stale_responses ?? '—' : '—']));
+    rows('#routes', data.routes.map((r) => {
+      const outcome = (value: number | undefined) => value == null ? '미제공' : r.cache_observed === 0 ? '미관측' : value;
+      return [r.route, r.requests, r.errors, r.data_failures ?? '—', r.overload_errors ?? '—', r.unclassified_server_errors ?? '—', r.avg_ms, r.cache_observed ?? '미제공', outcome(r.cache_hits), outcome(r.cache_misses), outcome(r.stale_responses)];
+    }));
     const observations = data.refreshObservations;
     const resourceLabels = [['school_search', '시간표 학교 검색'], ['timetable', '시간표'], ['neis_school_search', '급식 학교 검색'], ['meals', '급식']];
     const failureLabels = new Map([['timeout', '시간 초과'], ['http', 'HTTP 오류'], ['network', '네트워크 오류'], ['provider_response', '응답 처리 오류'], ['other', '기타 오류']]);
