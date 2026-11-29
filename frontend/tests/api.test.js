@@ -45,6 +45,22 @@ test('정규 API 경로, 매개변수와 오류를 처리한다', async (t) => {
       globalThis.fetch = async () => Response.json(body);
       await assert.rejects(api.searchSchools('서울'), /서버 응답을 읽을 수 없어요/);
     }
+    for (const [body, request] of [
+      [{ schools: [null] }, () => api.searchSchools('서울')],
+      [{ schools: [{ id: '1:학교', name: '학교' }] }, () => api.searchSchools('서울')],
+      [{ schools: [{ id: 'B10:1234567', name: '학교', region: null, address: 3 }] }, () => api.searchNeisSchools('서울')],
+      [{ records: [null] }, () => api.getTimetable('1:학교', '2026-11-09')],
+      [{ records: [{ grade: 1, class: 1, date: '2026-11-09', period: 1, subject: '수학', teacher: null }] }, () => api.getTimetable('1:학교', '2026-11-09')],
+      [{ meals: [{ date: '2026-11-09', type: '중식', dishes: [null] }] }, () => api.getMeals('1:학교', '2026-11-09', '2026-11-09')],
+      [{ changes: [{ observedAt: '2026-11-09T00:00:00Z', grade: 1, class: 1, date: '2026-11-09', period: 1, type: 'changed', before: null, after: { subject: '수학', teacher: 3 } }] }, () => api.getTimetableHistory('1:학교', '2026-11-09')],
+    ]) {
+      globalThis.fetch = async () => Response.json(body);
+      await assert.rejects(request(), /서버 응답을 읽을 수 없어요/);
+    }
+    globalThis.fetch = async () => Response.json({ schools: [{ id: 'B10:1234567', name: '학교', region: null, address: null }] });
+    assert.equal((await api.searchNeisSchools('서울')).schools[0].address, null);
+    globalThis.fetch = async () => Response.json({ records: [{ grade: 1, class: '1', date: '2026-11-09', period: 1, subject: '수학', teacher: null, isChanged: false }] });
+    assert.equal((await api.getTimetable('1:학교', '2026-11-09')).records.length, 1);
     globalThis.fetch = async () => Response.json({ records: [] });
     assert.deepEqual((await api.getTimetable('school', '2026-11-09')).records, []);
     await assert.rejects(api.getMeals('school', '2026-11-09', '2026-11-15'), /서버 응답을 읽을 수 없어요/);

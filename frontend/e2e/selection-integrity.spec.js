@@ -547,9 +547,9 @@ test('shared school and class stay pending until the matching timetable is verif
       if (id === school.id) {
         markRequested();
         await waiting;
-        return route.fulfill({ json: { ...timetable, records: [{ grade: 1, class: 7, date: week, period: 1, subject: '공유 수업' }] } });
+        return route.fulfill({ json: { ...timetable, records: [{ grade: 1, class: 7, date: week, period: 1, subject: '공유 수업', teacher: null, isChanged: false }] } });
       }
-      return route.fulfill({ json: { ...timetable, schoolId: previous.id, records: [{ grade: 5, class: 2, date: week, period: 1, subject: '기존 수업' }] } });
+      return route.fulfill({ json: { ...timetable, schoolId: previous.id, records: [{ grade: 5, class: 2, date: week, period: 1, subject: '기존 수업', teacher: null, isChanged: false }] } });
     }
     return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
   });
@@ -585,7 +585,7 @@ test('manual class change cancels an in-flight shared timetable verification', a
       if (url.searchParams.get('school') === school.id) {
         markRequested();
         await waiting;
-        try { await route.fulfill({ json: { ...timetable, records: [{ grade: 1, class: 7, date: week, period: 1, subject: '공유 수업' }] } }); } catch { /* The client may cancel the request. */ }
+        try { await route.fulfill({ json: { ...timetable, records: [{ grade: 1, class: 7, date: week, period: 1, subject: '공유 수업', teacher: null, isChanged: false }] } }); } catch { /* The client may cancel the request. */ }
         finally { markFinished(); }
         return;
       }
