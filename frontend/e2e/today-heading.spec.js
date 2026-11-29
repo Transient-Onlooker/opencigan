@@ -21,6 +21,15 @@ test('today heading follows the selected date while other views retain the week'
   await expect(date).toHaveText('2026. 11. 9.');
   await panel.locator('#today-date').fill('2026-11-11');
   await expect(date).toHaveText('2026. 11. 11.');
+  await expect(panel.getByText('이 날짜의 시간표가 없어요')).toBeVisible();
+  await panel.locator('#today-date').fill('2026-11-14');
+  await expect(date).toHaveText('2026. 11. 14.');
+  await expect(panel.getByText('이 날짜의 시간표가 없어요')).toBeVisible();
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(date).toHaveText('2026. 11. 14.');
+    await expect(panel.locator('.section-heading .eyebrow')).toHaveCount(0);
+  }
   await panel.getByRole('button', { name: '다음 주', exact: true }).click();
   await expect(date).toHaveText('2026. 11. 16.');
   await expect(panel.getByRole('button', { name: '오늘로', exact: true }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
