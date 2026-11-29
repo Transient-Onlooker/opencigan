@@ -2,6 +2,11 @@ import { expect, test } from '@playwright/test';
 
 test('language selection persists without changing school data', async ({ page }) => {
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+  await page.addInitScript((savedSchool) => {
+    localStorage.setItem('opensigan-school', JSON.stringify(savedSchool));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '1');
+  }, school);
   await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url());
@@ -15,8 +20,6 @@ test('language selection persists without changing school data', async ({ page }
   await page.goto('/');
   await page.getByLabel('Language / 언어').selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await page.getByRole('searchbox', { name: 'Find a school' }).fill('봄빛');
-  await page.getByRole('button', { name: /봄빛고등학교/ }).click();
   await expect(page.getByRole('heading', { name: '봄빛고등학교' })).toBeVisible();
   await expect(page.getByText('수학', { exact: true }).first()).toBeVisible();
   await page.getByRole('navigation', { name: 'Calendar menu' }).getByRole('button', { name: 'Meals' }).click();
