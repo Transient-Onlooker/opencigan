@@ -143,6 +143,12 @@ test('offline data is restored only for the matching school and week and stale d
   assert.equal(session.restoreOffline('a', '2026-11-09', unavailable), null);
   values.set('opensigan-offline-timetable', '{broken');
   assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
+  for (const records of [[null], [{ grade: 1, class: 1, date: '2026-11-09', period: 1, subject: 7, teacher: null, isChanged: false }], [{ grade: 1, class: 1, date: '2026-02-30', period: 1, subject: '수학', teacher: null, isChanged: false }]]) {
+    values.set('opensigan-offline-timetable', JSON.stringify({ ...fresh, records }));
+    assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
+  }
+  values.set('opensigan-offline-timetable', JSON.stringify({ ...fresh, records: [{ grade: 1, class: '1', date: '2026-11-09', period: 1, subject: '수학', teacher: null, isChanged: false }] }));
+  assert.equal(session.restoreOffline('a', '2026-11-09', storage).records.length, 1);
 });
 
 test('week reuse avoids a request until expiry while manual refresh requests fresh data', async () => {
@@ -181,8 +187,8 @@ test('server failure restores only the matching saved timetable and recovery rep
   let state;
   let selected = { schoolId: 'a', week: '2026-11-09' };
   const session = exports.createTimetableSession((value) => { state = value; });
-  const saved = { schoolId: 'a', weekStart: selected.week, records: [{ subject: 'saved' }], fetchedAt: '2026-11-09T01:00:00Z', stale: false };
-  const fresh = { ...saved, records: [{ subject: 'fresh' }] };
+  const saved = { schoolId: 'a', weekStart: selected.week, records: [{ grade: 1, class: 1, date: selected.week, period: 1, subject: 'saved', teacher: null, isChanged: false }], fetchedAt: '2026-11-09T01:00:00Z', stale: false };
+  const fresh = { ...saved, records: [{ ...saved.records[0], subject: 'fresh' }] };
   const storage = () => ({ getItem: () => JSON.stringify(saved), setItem() {} });
   let fail = true;
   const options = {
