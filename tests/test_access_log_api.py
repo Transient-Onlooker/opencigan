@@ -9,6 +9,23 @@ from backend.cache import Cache
 
 
 class AccessLogApiTests(unittest.TestCase):
+    def test_access_log_names_use_only_unambiguous_cached_school_results(self):
+        store = AccessLogStore(':memory:')
+        self.addCleanup(store.close)
+        for datatype, school_id in [('timetable', '1234:Example High'), ('meals', 'B10:1234567'), ('meals', 'B10:7654321')]:
+            store.record({'datatype': datatype, 'school_id': school_id})
+        cache = Cache()
+        cache.get(('school_search', 'Example'), lambda: {'schools': [{'id': '1234:Example High', 'name': 'Example High'}]})
+        cache.get(('neis_school_search', 'Example'), lambda: {'schools': [{'id': 'B10:1234567', 'name': 'Meal School'}]})
+        with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}), patch('backend.app._access_log_store', return_value=store):
+            status, headers, body = dispatch_request('GET', '/api/v1/admin/access-logs', '', cache_instance=cache,
+                                                     request_headers={'Authorization': 'Bearer test-secret'})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual({row['school_id']: row['school_name'] for row in json.loads(body)['items']}, {
+            '1234:Example High': 'Example High', 'B10:1234567': 'Meal School', 'B10:7654321': None,
+        })
+
     def test_school_usage_aggregates_typed_valid_ids_without_personal_fields(self):
         store = AccessLogStore(':memory:', retention_days=7)
         self.addCleanup(store.close)

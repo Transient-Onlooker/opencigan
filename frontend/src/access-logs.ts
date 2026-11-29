@@ -8,6 +8,7 @@ interface AccessLogItem {
   method: string;
   route: string;
   school_id: string | null;
+  school_name?: string | null;
   grade: string | null;
   class_nm: string | null;
   week: string | null;
@@ -186,6 +187,7 @@ function renderRows(items: AccessLogItem[], append: boolean) {
       item.client_ip || '',
       item.method || '',
       item.route || '',
+      item.school_name || '-',
       item.school_id ?? '-',
       item.grade ?? '-',
       item.class_nm ?? '-',
