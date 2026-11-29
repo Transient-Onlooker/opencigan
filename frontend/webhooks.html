@@ -22,10 +22,12 @@
 <section id="schedule-editor" class="template-editor" aria-labelledby="schedule-title" hidden>
 <h2 id="schedule-title">알림 일정</h2>
 <p>한국 시간 기준입니다. 수업 정보가 오래됐거나 확인되지 않으면 준비 알림을 보내지 않습니다. 일정을 사용하지 않으면 변경 즉시 알림으로 돌아갑니다.</p>
+<p id="schedule-explanation" role="status" aria-live="polite"></p>
+<p id="schedule-timing">예약 시각이 방해 금지 시간에 포함되면 종료 후 처리됩니다. 수업 준비 알림은 다음 날로 미뤄지면 보내지 않습니다. 실제 전송은 대기열과 재시도로 예약 시각보다 늦어질 수 있습니다.</p>
 <form id="schedule-form">
-<label>알림 방식<select id="schedule-mode"><option value="immediate">변경 즉시</option><option value="daily_summary">하루 변경 요약</option><option value="subject_prep">수업 준비</option></select></label>
-<label id="schedule-time-label" hidden>예약 시각<input id="schedule-time" type="time" value="07:30"></label>
-<label id="schedule-subject-label" hidden>준비할 과목<input id="schedule-subject" maxlength="50" value="체육"></label>
+<label>알림 방식<select id="schedule-mode" aria-describedby="schedule-explanation"><option value="immediate">변경 즉시</option><option value="daily_summary">하루 변경 요약</option><option value="subject_prep">수업 준비</option></select></label>
+<label id="schedule-time-label" hidden>예약 시각<input id="schedule-time" type="time" value="07:30" aria-describedby="schedule-timing"></label>
+<label id="schedule-subject-label" hidden>준비할 과목<input id="schedule-subject" maxlength="50" value="체육" aria-describedby="schedule-explanation"></label>
 <button type="submit">일정 저장</button><button id="schedule-reset" type="button">일정 사용 안 함</button>
 </form>
 </section>
