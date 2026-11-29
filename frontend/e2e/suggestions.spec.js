@@ -34,6 +34,7 @@ test('enabled suggestions search and submit safely', async ({ page }) => {
   await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
   await expect(page.locator('.suggestions img')).toHaveCount(0);
   await page.getByLabel('공개 제안 검색').fill('검색어');
+  await expect(page.getByRole('button', { name: '검색', exact: true }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await page.getByRole('button', { name: '검색', exact: true }).click();
   await expect.poll(() => searched).toBe(true);
   await page.getByLabel('제목', { exact: true }).fill('새 기능');
