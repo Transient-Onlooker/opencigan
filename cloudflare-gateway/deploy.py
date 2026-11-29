@@ -1,0 +1,173 @@
+"""Deploy a tested gateway version while preserving its live bindings."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+WORKER = 'opensigan-private-api'
+UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+SHA = re.compile(r'^[0-9a-f]{40}$')
+HERE = Path(__file__).resolve().parent
+
+
+def run(*args):
+    return subprocess.check_output(['wrangler', *args], text=True)
+
+
+def deployments():
+    return json.loads(run('deployments', 'list', '--name', WORKER, '--json'))
+
+
+def active_version():
+    history = deployments()
+    if not isinstance(history, list) or not history:
+        raise ValueError('deployment history unavailable')
+    latest = max(history, key=lambda item: item['created_on'])
+    versions = latest['versions']
+    if len(versions) != 1 or versions[0]['percentage'] != 100 or not UUID.fullmatch(versions[0]['version_id']):
+        raise ValueError('unexpected active deployment; refusing to change traffic')
+    return versions[0]['version_id']
+
+
+def version(version_id):
+    if not UUID.fullmatch(version_id):
+        raise ValueError('invalid version id')
+    return json.loads(run('versions', 'view', version_id, '--name', WORKER, '--json'))
+
+
+def binding_config(old):
+    resources = old['resources']
+    if set(resources) - {'script', 'script_runtime', 'bindings'}:
+        raise ValueError('unsupported live worker resources')
+    runtime = resources['script_runtime']
+    config = {'name': WORKER, 'main': str(HERE / 'src/index.mjs'),
+              'compatibility_date': runtime['compatibility_date'], 'workers_dev': False,
+              'vpc_services': [], 'ratelimits': []}
+    if runtime.get('compatibility_flags'):
+        config['compatibility_flags'] = runtime['compatibility_flags']
+    names = set()
+    kinds = {}
+    for binding in resources['bindings']:
+        name, kind = binding['name'], binding['type']
+        if name in names:
+            raise ValueError('duplicate binding')
+        names.add(name)
+        kinds[name] = kind
+        if kind == 'vpc_service':
+            config['vpc_services'].append({'binding': name, 'service_id': binding['service_id'], 'remote': True})
+        elif kind == 'ratelimit':
+            config['ratelimits'].append({'name': name, 'namespace_id': binding['namespace_id'], 'simple': binding['simple']})
+        elif kind not in ('plain_text', 'secret_text'):
+            raise ValueError('unsupported live binding type')
+    required = {'PRIVATE_API', 'PROXY_IP_SIGNING_KEY', 'SEARCH_RATE', 'GENERAL_RATE', 'TIMETABLE_RATE',
+                'CALENDAR_RATE', 'MEAL_RATE', 'ADMIN_RATE', 'WEBHOOK_RATE', 'SUGGESTION_RATE'}
+    if not required.issubset(names):
+        raise ValueError('required live binding missing')
+    expected = {'PRIVATE_API': 'vpc_service', 'PROXY_IP_SIGNING_KEY': 'secret_text',
+                **{name: 'ratelimit' for name in required if name.endswith('_RATE')}}
+    if any(kinds[name] != kind for name, kind in expected.items()):
+        raise ValueError('required live binding has unexpected type')
+    return config
+
+
+def equivalent_bindings(left, right):
+    def normalized(data):
+        return sorted((json.dumps(item, sort_keys=True, separators=(',', ':')) for item in data['resources']['bindings']))
+    return (set(left['resources']) == set(right['resources']) and
+            normalized(left) == normalized(right) and left['resources']['script_runtime'] == right['resources']['script_runtime'])
+
+
+def check_http(path, expected):
+    try:
+        with urlopen('https://opencigan.mcv.kr' + path, timeout=15) as response:
+            status = response.status
+            if path.endswith('/status') and json.load(response).get('status') != 'ok':
+                raise ValueError('unexpected status payload')
+    except HTTPError as error:
+        status = error.code
+    if status != expected:
+        raise ValueError('unexpected health status for ' + path + ': ' + str(status))
+
+
+def healthy():
+    check_http('/api/v1/status', 200)
+    check_http('/api/v1/admin/school-usage', 401)
+
+
+def wait_active(target):
+    for attempt in range(12):
+        try:
+            if active_version() == target:
+                return
+        except (subprocess.SubprocessError, ValueError, KeyError):
+            pass
+        if attempt < 11:
+            time.sleep(5)
+    raise RuntimeError('deployment state did not converge to expected version')
+
+
+def active_with_retry():
+    for attempt in range(3):
+        try:
+            return active_version()
+        except (subprocess.SubprocessError, ValueError, KeyError):
+            if attempt == 2:
+                raise RuntimeError('cannot safely determine active version for rollback')
+            time.sleep(5)
+
+
+def deploy(sha, tree, run_id):
+    if not SHA.fullmatch(sha) or not SHA.fullmatch(tree) or not re.fullmatch(r'[0-9]+-[0-9]+', run_id):
+        raise ValueError('invalid deployment identity')
+    previous = active_version()
+    old = version(previous)
+    if old.get('annotations', {}).get('workers/tag') == tree:
+        print('gateway source unchanged; active version', previous)
+        return
+    config = binding_config(old)
+    with tempfile.TemporaryDirectory(prefix='gateway-deploy-') as tmp:
+        config_path = Path(tmp) / 'wrangler.json'
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        os.chmod(config_path, 0o600)
+        output = run('versions', 'upload', '--config', str(config_path), '--keep-vars', '--strict',
+                     '--tag', tree, '--message', 'git=' + sha + ' run=' + run_id)
+    match = re.search(r'Worker Version ID:\s*([0-9a-f-]{36})', output)
+    if not match or not UUID.fullmatch(match.group(1)):
+        raise ValueError('uploaded version identifier unavailable')
+    candidate = match.group(1)
+    uploaded = version(candidate)
+    annotations = uploaded.get('annotations', {})
+    if annotations.get('workers/tag') != tree or annotations.get('workers/message') != 'git=' + sha + ' run=' + run_id:
+        raise ValueError('candidate identity mismatch')
+    if not equivalent_bindings(old, uploaded):
+        raise ValueError('candidate settings differ from live version')
+    if active_version() != previous:
+        raise ValueError('active deployment changed during preparation')
+    latest = subprocess.check_output(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/commits/main', '--jq', '.sha'], text=True).strip()
+    if latest != sha:
+        print('main advanced; a later CI run will deploy')
+        return
+    try:
+        run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha)
+        wait_active(candidate)
+        healthy()
+        if active_version() != candidate:
+            raise ValueError('active deployment changed during verification')
+    except Exception:
+        if active_with_retry() == candidate:
+            run('versions', 'deploy', previous + '@100', '--name', WORKER, '--yes', '--message', 'rollback git=' + sha)
+            wait_active(previous)
+            check_http('/api/v1/status', 200)
+            print('rolled back to', previous)
+        raise
+    print('deployed git', sha, 'source', tree, 'version', candidate, 'previous', previous)
+
+
+if __name__ == '__main__':
+    deploy(os.environ['GITHUB_SHA'], os.environ['GATEWAY_TREE'],
+           os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT'])

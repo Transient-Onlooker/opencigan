@@ -1,0 +1,150 @@
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import yaml
+
+spec = importlib.util.spec_from_file_location('gateway_deploy', Path(__file__).resolve().parents[1] / 'cloudflare-gateway/deploy.py')
+gateway = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gateway)
+
+OLD = '11111111-1111-1111-1111-111111111111'
+NEW = '22222222-2222-2222-2222-222222222222'
+SHA = 'a' * 40
+TREE = 'b' * 40
+
+
+def snapshot():
+    bindings = [{'name': 'PRIVATE_API', 'type': 'vpc_service', 'service_id': 'private'},
+                {'name': 'PROXY_IP_SIGNING_KEY', 'type': 'secret_text'},
+                {'name': 'ALLOWED_ORIGINS', 'type': 'plain_text', 'text': 'https://example.test'}]
+    for index, name in enumerate(('SEARCH_RATE', 'GENERAL_RATE', 'TIMETABLE_RATE', 'CALENDAR_RATE',
+                                  'MEAL_RATE', 'ADMIN_RATE', 'WEBHOOK_RATE', 'SUGGESTION_RATE')):
+        bindings.append({'name': name, 'type': 'ratelimit', 'namespace_id': str(index),
+                         'simple': {'limit': 20, 'period': 60}})
+    return {'resources': {'bindings': bindings, 'script_runtime': {'compatibility_date': '2026-11-16'}}}
+
+
+def candidate():
+    value = snapshot()
+    value['annotations'] = {'workers/tag': TREE, 'workers/message': 'git=' + SHA + ' run=123-1'}
+    return value
+
+
+class GatewayDeployTests(unittest.TestCase):
+    def test_workflow_requires_successful_main_check_and_serializes_deploys(self):
+        workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        job = workflow['jobs']['deploy-gateway']
+        self.assertEqual(job['needs'], 'check')
+        self.assertIn("github.event_name == 'push'", job['if'])
+        self.assertIn("github.event_name == 'workflow_dispatch'", job['if'])
+        self.assertIn("github.ref == 'refs/heads/main'", job['if'])
+        self.assertIn("vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'", job['if'])
+        self.assertEqual(job['concurrency']['group'], 'opencigan-production-gateway')
+        self.assertFalse(job['concurrency']['cancel-in-progress'])
+
+    def test_live_config_fails_closed_for_unknown_or_missing_bindings(self):
+        old = snapshot()
+        config = gateway.binding_config(old)
+        self.assertFalse(config['workers_dev'])
+        self.assertEqual(len(config['ratelimits']), 8)
+        old['resources']['bindings'].append({'name': 'OTHER', 'type': 'queue'})
+        with self.assertRaises(ValueError):
+            gateway.binding_config(old)
+        old = snapshot()
+        old['resources']['bindings'][1]['type'] = 'plain_text'
+        with self.assertRaises(ValueError):
+            gateway.binding_config(old)
+        old = snapshot()
+        old['resources']['bindings'] = old['resources']['bindings'][1:]
+        with self.assertRaises(ValueError):
+            gateway.binding_config(old)
+
+    def test_candidate_detects_binding_or_runtime_drift(self):
+        old, new = snapshot(), candidate()
+        self.assertTrue(gateway.equivalent_bindings(old, new))
+        new['resources']['bindings'][0]['service_id'] = 'other'
+        self.assertFalse(gateway.equivalent_bindings(old, new))
+        new = snapshot()
+        new['resources']['script_runtime']['compatibility_date'] = '2027-01-01'
+        self.assertFalse(gateway.equivalent_bindings(old, new))
+
+    def test_unknown_resources_fail_closed(self):
+        old = snapshot()
+        old['resources']['other'] = {'unexpected': True}
+        with self.assertRaises(ValueError):
+            gateway.binding_config(old)
+    def test_candidate_drift_does_not_switch_traffic(self):
+        old, new = snapshot(), candidate()
+        new['resources']['bindings'][0]['service_id'] = 'other'
+        with patch.object(gateway, 'active_version', return_value=OLD), \
+             patch.object(gateway, 'version', side_effect=[old, new]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run:
+            with self.assertRaises(ValueError):
+                gateway.deploy(SHA, TREE, '123-1')
+            self.assertFalse(any(call.args[:2] == ('versions', 'deploy') for call in run.call_args_list))
+
+    def test_health_failure_rolls_back_previous_version(self):
+        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW, OLD]), \
+             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
+             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+             patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'healthy', side_effect=ValueError('health failed')), \
+             patch.object(gateway, 'check_http'):
+            with self.assertRaises(ValueError):
+                gateway.deploy(SHA, TREE, '123-1')
+            self.assertTrue(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+
+    def test_split_traffic_is_not_replaced(self):
+        with patch.object(gateway, 'deployments', return_value=[{'created_on': '2026-01-01', 'versions': [
+                {'version_id': OLD, 'percentage': 50}, {'version_id': NEW, 'percentage': 50}]}]):
+            with self.assertRaises(ValueError):
+                gateway.active_version()
+
+    def test_rollback_observation_retries_and_waits_for_propagation(self):
+        with patch.object(gateway, 'active_version', side_effect=[ValueError('temporary'), NEW]), \
+             patch.object(gateway.time, 'sleep'):
+            self.assertEqual(gateway.active_with_retry(), NEW)
+        with patch.object(gateway, 'active_version', side_effect=[NEW, OLD]), \
+             patch.object(gateway.time, 'sleep'):
+            gateway.wait_active(OLD)
+
+    def test_rollback_does_not_blindly_overwrite_unknown_state(self):
+        with patch.object(gateway, 'active_version', side_effect=ValueError('unknown')), \
+             patch.object(gateway.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'cannot safely determine'):
+                gateway.active_with_retry()
+
+    def test_success_records_expected_version_and_checks_health(self):
+        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
+             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
+             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+             patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'healthy') as health:
+            gateway.deploy(SHA, TREE, '123-1')
+            health.assert_called_once()
+            self.assertTrue(any(call.args[:3] == ('versions', 'deploy', NEW + '@100') for call in run.call_args_list))
+
+    def test_main_advance_prevents_old_candidate_deployment(self):
+        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD]), \
+             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
+             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+             patch.object(gateway.subprocess, 'check_output', return_value='c' * 40):
+            gateway.deploy(SHA, TREE, '123-1')
+            self.assertFalse(any(call.args[:2] == ('versions', 'deploy') for call in run.call_args_list))
+
+    def test_unchanged_tree_is_skipped(self):
+        old = snapshot()
+        old['annotations'] = {'workers/tag': TREE}
+        with patch.object(gateway, 'active_version', return_value=OLD), \
+             patch.object(gateway, 'version', return_value=old), \
+             patch.object(gateway, 'run') as run:
+            gateway.deploy(SHA, TREE, '123-1')
+            run.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

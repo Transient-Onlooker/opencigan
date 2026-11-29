@@ -59,3 +59,28 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ vars.API_BASE_URL }}
           VITE_BUILD_SHA: ${{ github.sha }}
+
+  deploy-gateway:
+    needs: check
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: opencigan-production-gateway
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global wrangler@4.163.0
+      - name: Deploy tested gateway
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" || exit 0
+          export GATEWAY_TREE="$(git rev-parse "$GITHUB_SHA:cloudflare-gateway/src")"
+          python cloudflare-gateway/deploy.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OPENCIGAN_WORKER_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
