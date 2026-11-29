@@ -12,8 +12,65 @@ from backend.cache import Cache
 from backend.history import HistoryStore
 from backend.scheduled_lessons import KST
 from backend.scheduled_store import ScheduledStore
-from backend.scheduled_worker import main, run_once
+from backend.scheduled_worker import _history_summary, _lesson, main, run_once
 from backend.webhook_store import WebhookStore
+
+
+class ScheduledLessonFormattingTests(unittest.TestCase):
+    def test_nullable_teacher_is_not_an_invalid_lesson(self):
+        self.assertEqual(_lesson({"subject": "수학", "teacher": None}), "수학")
+        self.assertEqual(_lesson({"subject": "수학"}), "수학")
+        with self.assertRaises(ValueError):
+            _lesson({"subject": "수학", "teacher": 123})
+
+    def test_summary_filters_nullable_teacher_without_crashing(self):
+        now = datetime(2026, 11, 16, 8, tzinfo=KST)
+        class Store:
+            def _connect(self):
+                db = sqlite3.connect(":memory:")
+                db.row_factory = sqlite3.Row
+                db.execute("CREATE TABLE changes (id INTEGER, school TEXT, grade INTEGER, class_number INTEGER, date TEXT, period INTEGER, type TEXT, before_json TEXT, after_json TEXT, observed_at TEXT)")
+                db.execute("INSERT INTO changes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (1, "2:School", 1, 1, "2026-11-16", 1, "changed",
+                            json.dumps({"subject": "Math", "teacher": None}), json.dumps({"subject": "Math", "teacher": "Kim"}),
+                            (now - timedelta(minutes=10)).astimezone(timezone.utc).isoformat()))
+                return db
+        schedule = {"school": "2:School", "grade": 1, "classroom": 1}
+        result = _history_summary(Store(), schedule, now.date(), now, {"teacher": "Kim"})
+        self.assertEqual(len(result), 1)
+        self.assertIn("Kim", result[0])
+        self.assertEqual(_history_summary(Store(), schedule, now.date(), now, {"teacher": "Lee"}), [])
+        self.assertEqual(len(_history_summary(Store(), schedule, now.date(), now, {"subject": "Math"})), 1)
+
+    def test_worker_queues_summary_with_nullable_teacher(self):
+        now = datetime(2026, 11, 16, 8, tzinfo=KST)
+        class Store:
+            def __init__(self):
+                self.body = None
+            def prune_occurrences(self, _day):
+                pass
+            def active_schedules(self):
+                return [{"subscription_id": "a" * 24, "mode": "daily_summary", "time_kst": "07:30",
+                         "revision": 1, "school": "2:School", "grade": 1, "classroom": 1,
+                         "provider": "discord", "filters_json": '{"teacher":"Kim"}', "template_json": None}]
+            def already_handled(self, *_args):
+                return self.body is not None
+            def _connect(self):
+                db = sqlite3.connect(":memory:")
+                db.row_factory = sqlite3.Row
+                db.execute("CREATE TABLE changes (id INTEGER, school TEXT, grade INTEGER, class_number INTEGER, date TEXT, period INTEGER, type TEXT, before_json TEXT, after_json TEXT, observed_at TEXT)")
+                db.execute("INSERT INTO changes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (1, "2:School", 1, 1, "2026-11-16", 1, "changed",
+                            json.dumps({"subject": "Math", "teacher": None}), json.dumps({"subject": "Math", "teacher": "Kim"}),
+                            (now - timedelta(minutes=40)).astimezone(timezone.utc).isoformat()))
+                return db
+            def enqueue_due(self, _id, _revision, _day, body, _due, **_kwargs):
+                self.body = json.loads(body)
+                return True
+        store = Store()
+        self.assertEqual(run_once(store, None, None, now, enabled=True), 1)
+        self.assertIn("Math → Math · Kim", store.body["content"])
+        self.assertEqual(run_once(store, None, None, now, enabled=True), 0)
 
 
 class ScheduledWorkerTests(unittest.TestCase):
