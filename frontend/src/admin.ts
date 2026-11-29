@@ -9,7 +9,7 @@ interface Summary {
   refreshObservations?: Record<string, { result: 'success' | 'failure' | 'not_cached'; observedAt: string; lastSuccessAt?: string; lastFailureAt?: string; lastFailureKind?: string; durationMs?: number; origin?: 'timetable' | 'calendar' | null }>;
   cacheWaitObservations?: Record<string, { waitMs: number; observedAt: string }>;
   apiHourly?: { hour: string; requests: number; errors: number; upstream_errors: number; overload_errors: number }[];
-  cacheHourly?: { hour: string; cache_observed: number; cache_hits: number; cache_misses: number; stale_responses: number }[];
+  cacheHourly?: { hour: string; cache_observed?: number | null; cache_hits?: number | null; cache_misses?: number | null; stale_responses?: number | null }[];
   daily: { day: string; visitors: number; sessions: number; page_views: number; api_requests: number }[];
   routes: { route: string; requests: number; errors: number; avg_ms: number; data_failures?: number; overload_errors?: number; unclassified_server_errors?: number; cache_observed?: number; cache_hits?: number; cache_misses?: number; stale_responses?: number }[];
 }
@@ -145,7 +145,10 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
     hourlyTable.hidden = !hourly?.length;
     hourlyState.textContent = !hourly ? '현재 서버에서는 시간대별 통계를 제공하지 않습니다.' : hourly.length ? '' : '최근 24시간에 기록된 API 요청이 없습니다.';
     const cacheHourly = data.cacheHourly;
-    rows('#cache-hourly', (cacheHourly ?? []).map((h) => [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed, h.cache_observed ? h.cache_hits : '미관측', h.cache_observed ? h.cache_misses : '미관측', h.cache_observed ? h.stale_responses : '미관측']));
+    rows('#cache-hourly', (cacheHourly ?? []).map((h) => {
+      const outcome = (value: number | null | undefined) => value == null ? '미제공' : h.cache_observed === 0 ? '미관측' : value;
+      return [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed ?? '미제공', outcome(h.cache_hits), outcome(h.cache_misses), outcome(h.stale_responses)];
+    }));
     cacheHourlyTable.hidden = !cacheHourly?.length;
     cacheHourlyState.textContent = !cacheHourly ? '현재 서버에서는 선택 기간별 시간대 캐시 지표를 제공하지 않습니다.' : cacheHourly.length ? '' : '선택 기간에 기록된 API 요청이 없습니다.';
     results.hidden = false;
