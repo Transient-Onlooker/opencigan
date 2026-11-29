@@ -13,7 +13,12 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
     cacheWaitObservations: { timetable: { waitMs: 320, observedAt: '2026-11-18T02:01:00+00:00' } },
     apiHourly: [{ hour: '2026-11-18T11:00:00+09:00', requests: 2, errors: 1,
       upstream_errors: 1, overload_errors: 0 }],
-    cacheHourly: [{ hour: '2026-11-18T11:00:00+09:00', cache_observed: 2, cache_hits: 1, cache_misses: 0, stale_responses: 1 }],
+    cacheHourly: [
+      { hour: '2026-11-18T11:00:00+09:00', cache_observed: 2, cache_hits: 1, cache_misses: 0, stale_responses: 1 },
+      { hour: '2026-11-18T12:00:00+09:00', cache_observed: 0, cache_hits: 0, cache_misses: 0, stale_responses: 0 },
+      { hour: '2026-11-18T13:00:00+09:00', cache_observed: 2, cache_hits: 0, stale_responses: 2 },
+      { hour: '2026-11-18T14:00:00+09:00' },
+    ],
   };
   await page.route('**/api/v1/admin/analytics?*', (route) => route.fulfill({ json: summary }));
   await page.goto('/analytics.html');
@@ -30,7 +35,11 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(table).toContainText('2026-11-18 11:00');
   await expect(table.locator('tbody tr').locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '1', '0']);
   const cacheTable = page.getByRole('region', { name: '시간별 캐시 응답 표' });
-  await expect(cacheTable.locator('tbody tr').locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
+  const cacheRows = cacheTable.locator('tbody tr');
+  await expect(cacheRows.nth(0).locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
+  await expect(cacheRows.nth(1).locator('td')).toHaveText(['2026-11-18 12:00', '0', '미관측', '미관측', '미관측']);
+  await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 13:00', '2', '0', '미제공', '2']);
+  await expect(cacheRows.nth(3).locator('td')).toHaveText(['2026-11-18 14:00', '미제공', '미제공', '미제공', '미제공']);
   const routes = page.getByRole('region', { name: '경로별 통계 표' }).locator('tbody tr');
   await expect(routes.nth(0).locator('td')).toHaveText(['/api/v1/timetable', '2', '1', '1', '0', '0', '10', '2', '1', '0', '1']);
   await expect(routes.nth(1).locator('td')).toHaveText(['/api/v1/meals', '1', '0', '—', '—', '—', '5', '미제공', '미제공', '미제공', '미제공']);
