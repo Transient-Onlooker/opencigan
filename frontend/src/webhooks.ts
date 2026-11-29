@@ -149,6 +149,11 @@ async function loadSchedule(path: string, token: string, active: AbortController
 function updateScheduleFields() {
   const mode = select('schedule-mode').value;
   const subject = mode === 'subject_prep';
+  document.querySelector<HTMLElement>('#schedule-explanation')!.textContent = subject
+    ? '원본 과목명과 정확히 일치하는 오늘 수업을 모아 알립니다. 선택한 요일·교시·과목·교사 조건도 적용됩니다.'
+    : mode === 'daily_summary'
+      ? '선택한 조건에 맞는 당일 관측 변경을 모아 알립니다. 변경이 없으면 보내지 않습니다.'
+      : '선택한 조건에 맞는 변경이 관측되면 알림을 대기열에 추가합니다.';
   document.querySelector<HTMLElement>('#schedule-time-label')!.hidden = mode === 'immediate';
   input('schedule-time').required = mode !== 'immediate';
   document.querySelector<HTMLElement>('#schedule-subject-label')!.hidden = !subject;
