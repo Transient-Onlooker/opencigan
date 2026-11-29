@@ -769,7 +769,7 @@ paths:
                         event_id: { type: string }
                         state: { type: string, enum: [pending, leased, delivered, failed, canceled] }
                         attempts: { type: integer, minimum: 0 }
-                        next_at: { type: number, description: Unix timestamp in seconds. }
+                        next_at: { type: number, description: 'Unix timestamp in seconds. For pending deliveries this is the next processing time; for delivered entries it is when the server recorded success. Other states do not imply successful delivery.' }
                         last_status: { type: [integer, 'null'] }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
