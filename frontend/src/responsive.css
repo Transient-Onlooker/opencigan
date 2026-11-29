@@ -1,7 +1,7 @@
 @media(max-width:700px){
   .day-summary{padding:9px 10px}.day-summary>strong{flex-basis:100%}
   html{--mobile-menu-space:calc(84px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:var(--mobile-menu-space)}
-  .topbar{min-height:62px;padding:10px 16px}.brand{font-size:16px}.theme-toggle{font-size:13px;padding:8px 10px}
+  .topbar{min-height:62px;padding:10px 16px;gap:8px}.topbar-controls{gap:4px}.brand{font-size:16px}.theme-toggle{font-size:13px;padding:8px 8px}
   main{width:calc(100% - 32px);padding-bottom:var(--mobile-menu-space)}
   .school-heading{padding:10px 0 8px;align-items:center;flex-wrap:wrap;gap:8px}.school-heading .eyebrow{display:none}h1{font-size:22px}h2{font-size:20px}.school-facts{font-size:13px}
   .school-heading .secondary-button{font-size:13px}

@@ -8,7 +8,16 @@ const source = await readFile(new URL('../src/allergens.ts', import.meta.url), '
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports = {};
 runInNewContext(compiled, { exports });
-const { allergenMatches, withoutAllergenNumbers } = exports;
+const { allergenMatches, withoutAllergenNumbers, allergensEn } = exports;
+
+test('English allergen names correspond to existing allergen numbers', () => {
+  assert.deepEqual(Array.from(allergensEn, (name, index) => [index + 1, name]), [
+    [1, 'Eggs'], [2, 'Milk'], [3, 'Buckwheat'], [4, 'Peanuts'], [5, 'Soybeans'],
+    [6, 'Wheat'], [7, 'Mackerel'], [8, 'Crab'], [9, 'Shrimp'], [10, 'Pork'],
+    [11, 'Peach'], [12, 'Tomato'], [13, 'Sulfites'], [14, 'Walnuts'],
+    [15, 'Chicken'], [16, 'Beef'], [17, 'Squid'], [18, 'Shellfish'], [19, 'Pine nuts'],
+  ]);
+});
 
 test('match allergens by complete numeric token, not substring', () => {
   assert.deepEqual(Array.from(allergenMatches('복숭아(11)', [1])), []);
