@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Icon from './Icon.svelte';
   type Suggestion = { id: string; title: string; description: string; context: string | null };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
   let available = false, busy = false, open = false;
@@ -56,7 +57,7 @@
     {#if open}
       <form class="search" onsubmit={(event) => { event.preventDefault(); void search(); }}>
         <label>공개 제안 검색<input type="search" maxlength="100" bind:value={query} /></label>
-        <button type="submit" disabled={busy}>검색</button>
+        <button type="submit" disabled={busy}><Icon name="search" /> 검색</button>
       </form>
       {#if suggestions.length}
         <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}</li>{/each}</ul>

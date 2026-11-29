@@ -23,6 +23,7 @@ test('today heading follows the selected date while other views retain the week'
   await expect(date).toHaveText('2026. 11. 11.');
   await panel.getByRole('button', { name: '다음 주', exact: true }).click();
   await expect(date).toHaveText('2026. 11. 16.');
+  await expect(panel.getByRole('button', { name: '오늘로', exact: true }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await panel.getByRole('button', { name: '오늘로', exact: true }).click();
   await expect(date).toHaveText('2026. 11. 9.');
   for (const name of ['이번 주', '1학년', '교사']) {
