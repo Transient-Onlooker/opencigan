@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TimetableChange } from './api';
+  import Icon from './Icon.svelte';
   export let historyOpen: boolean;
   export let historyDisabled: boolean;
   export let historyLoading: boolean;
@@ -19,13 +20,13 @@
   <p class="history-unavailable" role="status">변경 이력은 현재 제공되지 않아요.</p>
 {:else}
   <div class="history-controls">
-    <button class="text-button history-toggle" aria-expanded={historyOpen} aria-controls="history-list" onclick={toggleHistory}>{historyOpen ? '시간표 변경 이력 닫기' : '시간표 변경 이력 보기'}</button>
+    <button class="text-button history-toggle" aria-expanded={historyOpen} aria-controls="history-list" onclick={toggleHistory}><Icon name={historyOpen ? 'close' : 'week'} /> {historyOpen ? '시간표 변경 이력 닫기' : '시간표 변경 이력 보기'}</button>
   </div>
   <section id="history-list" class="history-section" aria-labelledby="history-title" hidden={!historyOpen}>
               <h3 id="history-title">시간표 변경 이력</h3>
               <p class="history-description">선택한 주에 실제로 수집된 변경 기록</p>
                 {#if historyLoading && !historyChanges.length}<p class="state-inline" role="status">변경 이력을 불러오는 중…</p>
-                {:else if historyError}<div class="notice" role="alert">{historyError} <button class="text-button" onclick={() => loadHistory()}>다시 시도</button></div>
+                {:else if historyError}<div class="notice" role="alert">{historyError} <button class="text-button" onclick={() => loadHistory()}><Icon name="refresh" /> 다시 시도</button></div>
                 {:else if historyChanges.length}
                   <div class="history-filters lesson-search-fields"><label>비교 범위<select bind:value={historyScope}><option value="class">현재 학급</option><option value="school">학교 전체</option></select></label></div>
                   {#if visibleHistory.length}
