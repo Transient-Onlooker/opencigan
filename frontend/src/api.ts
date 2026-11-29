@@ -12,7 +12,7 @@ export interface TimetableHistoryResponse { changes: TimetableChange[]; nextCurs
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 export const apiNotConfigured = !base && location.hostname.endsWith('.github.io');
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function get<T>(path: string, collection: 'schools' | 'records' | 'meals' | 'changes', signal?: AbortSignal): Promise<T> {
   if (apiNotConfigured) throw new Error('API 서버 주소가 설정되지 않았어요. 빌드 시 VITE_API_BASE_URL을 지정해 주세요.');
   const timeout = AbortSignal.timeout(path.startsWith('/api/v1/timetable?') || path.startsWith('/api/v1/schools?') ? 45_000 : 15_000);
   try {
@@ -24,7 +24,11 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
       throw await apiError(response);
     }
     try {
-      return await response.json() as T;
+      const value: unknown = await response.json();
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Record<string, unknown>)[collection])) {
+        throw new Error('서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.');
+      }
+      return value as T;
     } catch (error) {
       if (error instanceof SyntaxError && !signal?.aborted && !timeout.aborted) {
         throw new Error('서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.');
@@ -38,14 +42,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw error;
   }
 }
-export const searchSchools = (q: string, signal?: AbortSignal) => get<{ schools: School[]; stale: boolean }>(`/api/v1/schools?q=${encodeURIComponent(q)}`, signal);
-export const searchNeisSchools = (q: string, signal?: AbortSignal) => get<{ schools: NeisSchool[]; stale: boolean }>(`/api/v1/neis/schools?q=${encodeURIComponent(q)}`, signal);
-export const getTimetable = (school: string, week: string, signal?: AbortSignal) => get<TimetableResponse>(`/api/v1/timetable?school=${encodeURIComponent(school)}&week=${encodeURIComponent(week)}`, signal);
+export const searchSchools = (q: string, signal?: AbortSignal) => get<{ schools: School[]; stale: boolean }>(`/api/v1/schools?q=${encodeURIComponent(q)}`, 'schools', signal);
+export const searchNeisSchools = (q: string, signal?: AbortSignal) => get<{ schools: NeisSchool[]; stale: boolean }>(`/api/v1/neis/schools?q=${encodeURIComponent(q)}`, 'schools', signal);
+export const getTimetable = (school: string, week: string, signal?: AbortSignal) => get<TimetableResponse>(`/api/v1/timetable?school=${encodeURIComponent(school)}&week=${encodeURIComponent(week)}`, 'records', signal);
 export type SubscriptionMode = 'summary' | 'periods' | 'timed';
 export const timetableSubscriptionUrl = (school: string, grade: number, classroom: number, mode: SubscriptionMode = 'periods', times: import('./lesson-times').LessonTimes = {}) => {
   const encodedTimes = Object.entries(times).sort(([a], [b]) => Number(a) - Number(b))
     .map(([period, value]) => `${period}:${value.start.replace(':', '')}-${value.end.replace(':', '')}`).join(',');
   return new URL(`${base}/api/v1/timetable.ics?school=${encodeURIComponent(school)}&grade=${grade}&class=${classroom}&weeks=2${mode === 'summary' ? '&mode=summary' : mode === 'timed' ? '&mode=timed' + (encodedTimes ? '&times=' + encodeURIComponent(encodedTimes) : '') : ''}`, location.origin).href;
 };
-export const getMeals = (school: string, from: string, to: string, signal?: AbortSignal) => get<MealsResponse>(`/api/v1/meals?school=${encodeURIComponent(school)}&from=${from}&to=${to}`, signal);
-export const getTimetableHistory = (school: string, week: string, cursor?: string | null, signal?: AbortSignal) => get<TimetableHistoryResponse>(`/api/v1/timetable/history?school=${encodeURIComponent(school)}&week=${encodeURIComponent(week)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, signal);
+export const getMeals = (school: string, from: string, to: string, signal?: AbortSignal) => get<MealsResponse>(`/api/v1/meals?school=${encodeURIComponent(school)}&from=${from}&to=${to}`, 'meals', signal);
+export const getTimetableHistory = (school: string, week: string, cursor?: string | null, signal?: AbortSignal) => get<TimetableHistoryResponse>(`/api/v1/timetable/history?school=${encodeURIComponent(school)}&week=${encodeURIComponent(week)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, 'changes', signal);

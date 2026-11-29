@@ -7,7 +7,7 @@ test('정규 API 경로, 매개변수와 오류를 처리한다', async (t) => {
   const requests = [];
   globalThis.fetch = async (url) => {
     requests.push(url);
-    return { ok: true, json: async () => ({ schools: [], records: [], meals: [] }) };
+    return { ok: true, json: async () => ({ schools: [], records: [], meals: [], changes: [] }) };
   };
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } });
   try {
@@ -35,6 +35,13 @@ test('정규 API 경로, 매개변수와 오류를 처리한다', async (t) => {
     await assert.rejects(api.searchSchools('서울'), /서버에 연결할 수 없어요/);
     globalThis.fetch = async () => new Response('<html>invalid response</html>', { status: 200 });
     await assert.rejects(api.searchSchools('서울'), /서버 응답을 읽을 수 없어요/);
+    for (const body of [null, [], {}, { schools: null }, { schools: {} }]) {
+      globalThis.fetch = async () => Response.json(body);
+      await assert.rejects(api.searchSchools('서울'), /서버 응답을 읽을 수 없어요/);
+    }
+    globalThis.fetch = async () => Response.json({ records: [] });
+    assert.deepEqual((await api.getTimetable('school', '2026-11-09')).records, []);
+    await assert.rejects(api.getMeals('school', '2026-11-09', '2026-11-15'), /서버 응답을 읽을 수 없어요/);
     globalThis.fetch = async () => ({ ok: true, json: async () => { throw new TypeError('body stream failed'); } });
     await assert.rejects(api.searchSchools('서울'), /서버에 연결할 수 없어요/);
 
