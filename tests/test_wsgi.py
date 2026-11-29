@@ -3,10 +3,13 @@ import hashlib
 import hmac
 import json
 import os
+import shutil
+import subprocess
 import threading
 import time
 import unittest
 from http.client import HTTPConnection
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from backend.app import Handler, SafeWSGIRequestHandler, ThreadingWSGIServer, make_app, serve, _rate_clients, _waitress_proxy_kwargs, resolve_client_ip
@@ -57,6 +60,30 @@ class WsGITests(unittest.TestCase):
         self.assertEqual(headers["Content-Type"], "application/json; charset=utf-8")
         data = json.loads(body.decode("utf-8"))
         self.assertEqual(data, {"status": "ok", "scope": "process liveness"})
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the Worker interoperability test")
+    @patch.dict(os.environ, {"OPENCIGAN_PROXY_IP_SIGNING_KEY": "s" * 32, "OPENCIGAN_ACCESS_LOG_DB": "fixture"})
+    @patch("backend.app._access_log_recorder")
+    @patch("backend.app.shutter.check", return_value=(True, 0))
+    def test_worker_signed_clients_are_separate_in_limit_and_access_log(self, _shutter, recorder):
+        fixture = Path(__file__).resolve().parents[1] / "cloudflare-gateway" / "test" / "signed-ip-fixture.mjs"
+        result = subprocess.run(["node", str(fixture)], check=True, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        requests = json.loads(result.stdout)
+        self.assertEqual(len(requests), 2)
+        first, second = [request["headers"] for request in requests]
+        self.assertNotIn("x-forwarded-for", first)
+        self.assertEqual(first["x-opencigan-client-ip"], "203.0.113.9")
+        self.assertEqual(second["x-opencigan-client-ip"], "198.51.100.10")
+        path, query = "/api/v1/timetable", "school=2%3ATest&week=invalid"
+        for _ in range(60):
+            self.assertEqual(self._call_app("GET", path, query, headers=first, remote_addr="127.0.0.1")[0], "400 Bad Request")
+        self.assertEqual(self._call_app("GET", path, query, headers=first, remote_addr="127.0.0.1")[0], "429 Too Many Requests")
+        self.assertEqual(self._call_app("GET", path, query, headers=second, remote_addr="127.0.0.1")[0], "400 Bad Request")
+        forged = {**second, "x-opencigan-ip-signature": "0" * 64}
+        self.assertEqual(self._call_app("GET", path, query, headers=forged, remote_addr="127.0.0.1")[0], "400 Bad Request")
+        self.assertEqual(self._call_app("GET", path, query + "&extra=1", headers=second, remote_addr="127.0.0.1")[0], "400 Bad Request")
+        events = [(call.args[0]["client_ip"], call.args[0]["status"]) for call in recorder.submit.call_args_list]
+        self.assertEqual(events, [("203.0.113.9", 400)] * 60 + [("203.0.113.9", 429), ("198.51.100.10", 400)] + [("127.0.0.1", 400)] * 2)
 
     def test_cors_options_preflight(self):
         with patch.dict(os.environ, {"ALLOWED_ORIGIN": "https://transient-onlooker.github.io"}):
