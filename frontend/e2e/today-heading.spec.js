@@ -42,6 +42,24 @@ test('today heading follows the selected date while other views retain the week'
   }
 });
 
+test('today heading displays a holiday with no lessons', async ({ page }) => {
+  const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+  await page.clock.setFixedTime(new Date('2026-12-25T02:00:00Z'));
+  await page.addInitScript((value) => localStorage.setItem('opensigan-school', JSON.stringify(value)), school);
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/timetable') return route.fulfill({ json: {
+      schoolId: school.id, weekStart: url.searchParams.get('week'), fetchedAt: '2026-12-25T01:00:00Z', stale: false, records: [],
+    } });
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/');
+  const panel = page.locator('#timetable-panel');
+  await panel.getByRole('button', { name: '오늘', exact: true }).click();
+  await expect(panel.locator('.calendar-date strong')).toHaveText('2026. 12. 25.');
+  await expect(panel.getByText('이 날짜의 시간표가 없어요')).toBeVisible();
+});
+
 test('today heading uses the Korean date at midnight even without lessons', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-15T15:01:00Z'));
   await page.route('**/api/v1/**', (route) => route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } }));
