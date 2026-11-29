@@ -193,6 +193,19 @@ class ScheduledWorkerTests(unittest.TestCase):
         self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 0)
         self.assertEqual(self.webhooks.deliveries(sub["id"], sub["token"]), [])
 
+    def test_empty_summary_is_recorded_without_creating_a_delivery(self):
+        sub = self.subscribe("daily_summary")
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 0)
+        self.assertTrue(self.schedules.already_handled(sub["id"], "daily_summary", self.day.isoformat()))
+        self.assertEqual(self.webhooks.deliveries(sub["id"], sub["token"]), [])
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 0)
+
+    def test_unavailable_summary_is_not_recorded_as_empty(self):
+        sub = self.subscribe("daily_summary")
+        with patch("backend.scheduled_worker._history_summary", return_value=None):
+            self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 0)
+        self.assertFalse(self.schedules.already_handled(sub["id"], "daily_summary", self.day.isoformat()))
+
     def test_summary_deferred_across_midnight_uses_original_day(self):
         sub = self.subscribe("daily_summary", clock="23:00")
         self.webhooks.update_filters(sub["id"], sub["token"], {"quietHours": {"start": "22:00", "end": "07:00"}})

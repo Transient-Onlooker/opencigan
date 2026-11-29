@@ -53,7 +53,7 @@ def _history_summary(store, schedule, day, deadline, filters):
             if len(lines) < 20 and sum(len(item) + 1 for item in lines) + len(line) <= 1000:
                 lines.append(line)
         if count == 0:
-            return None
+            return []
     if count > len(lines):
         lines.append(f"외 {count - len(lines)}건")
     return lines
