@@ -4,6 +4,12 @@ export const allergens = [
   '쇠고기', '오징어', '조개류', '잣',
 ] as const;
 
+export const allergensEn = [
+  'Eggs', 'Milk', 'Buckwheat', 'Peanuts', 'Soybeans', 'Wheat', 'Mackerel', 'Crab', 'Shrimp',
+  'Pork', 'Peach', 'Tomato', 'Sulfites', 'Walnuts', 'Chicken',
+  'Beef', 'Squid', 'Shellfish', 'Pine nuts',
+] as const;
+
 export function allergenMatches(dish: string, selected: readonly number[]) {
   const marked = new Set<number>();
   // NEIS denotes allergens inside parentheses as dot-separated integer IDs.

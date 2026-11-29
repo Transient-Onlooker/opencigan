@@ -1,0 +1,66 @@
+type Locale = 'ko' | 'en';
+
+const fixedMessages: Record<string, string> = {
+  '학교 이름을 두 글자 이상 입력해 주세요.': 'Enter at least two characters of the school name.',
+  '학교 이름은 최대 50자까지 검색할 수 있어요.': 'School names can be up to 50 characters long.',
+  '검색 중…': 'Searching…',
+  '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.': 'Showing saved search results. They may not be up to date.',
+  '검색 결과가 없어요. 컴시간에서 시간표를 제공하지 않는 학교는 검색되지 않을 수 있습니다.': 'No results found. Schools without timetable data from Comsigan may not appear.',
+  '같은 학교의 급식을 연결하고 있어요.': 'Connecting to meal information for the selected school…',
+  '같은 이름의 학교가 여러 곳이에요. 주소만 확인해 주세요.': 'Several schools have the same name. Check the address to choose the right one.',
+  '같은 학교의 급식 정보를 찾지 못했어요.': 'Could not find meal information for this school.',
+  '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.': 'Too many requests. Please try again shortly.',
+  '서버 간 연결에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.': 'There is a problem connecting between servers. Please try again shortly.',
+  '서버에 요청이 몰리고 있어요. 잠시 후 다시 시도해 주세요.': 'The server is overloaded. Please try again shortly.',
+  '시간표나 급식 데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.': 'Could not load timetable or meal data. Please try again shortly.',
+  'API 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.': 'Could not connect to the API server. Please try again shortly.',
+  '서비스를 일시적으로 이용할 수 없어요. 잠시 후 다시 시도해 주세요.': 'The service is temporarily unavailable. Please try again shortly.',
+  '이 학교는 변경 이력을 제공하지 않습니다.': 'Change history is not available for this school.',
+  'API 서버 주소가 설정되지 않았어요. 빌드 시 VITE_API_BASE_URL을 지정해 주세요.': 'The API server address is not configured. Set VITE_API_BASE_URL when building the app.',
+  '서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.': 'Could not read the server response. Please try again shortly.',
+  '서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.': 'The server is taking too long to respond. Please try again shortly.',
+  '서버에 연결할 수 없어요. 네트워크 연결을 확인하고 다시 시도해 주세요.': 'Could not connect to the server. Check your network connection and try again.',
+  '요청을 완료하지 못했어요.': 'The request could not be completed.',
+};
+
+const retryPrefixes: Record<string, string> = {
+  '요청이 너무 많아요.': 'Too many requests.',
+  '서버 간 연결에 문제가 생겼어요.': 'There is a problem connecting between servers.',
+  '서버 응답이 늦어요.': 'The server is taking too long to respond.',
+  '서버에 요청이 몰리고 있어요.': 'The server is overloaded.',
+  '시간표나 급식 데이터를 불러오지 못했어요.': 'Could not load timetable or meal data.',
+  'API 서버에 연결하지 못했어요.': 'Could not connect to the API server.',
+  '서비스를 일시적으로 이용할 수 없어요.': 'The service is temporarily unavailable.',
+};
+
+function localizeKnownTemplate(message: string): string | undefined {
+  const mealSchoolMatch = /^급식도 (.+)로 연결했어요\.$/.exec(message);
+  if (mealSchoolMatch) return `Connected meal information to ${mealSchoolMatch[1]}.`;
+
+  const savedSearchMatch = /^(.*) 이 기기에 저장된 검색 결과\((.*)\)예요\. 최신 정보가 아닐 수 있습니다\.$/.exec(message);
+  if (savedSearchMatch) {
+    const notice = localizeStatus(savedSearchMatch[1], 'en');
+    return `${notice} Saved search results on this device (${savedSearchMatch[2]}). They may not be up to date.`;
+  }
+
+  const noSavedSearchMatch = /^(.*) 이 검색어의 저장된 결과가 없어요\.$/.exec(message);
+  if (noSavedSearchMatch) {
+    const notice = localizeStatus(noSavedSearchMatch[1], 'en');
+    return `${notice} There are no saved results for this search.`;
+  }
+
+  const retryAfterMatch = /^(.*) (\d+)초 후 다시 시도해 주세요\.$/.exec(message);
+  if (retryAfterMatch && retryPrefixes[retryAfterMatch[1]]) {
+    return `${retryPrefixes[retryAfterMatch[1]]} Please try again in ${retryAfterMatch[2]} seconds.`;
+  }
+
+  const statusMatch = /^요청을 완료하지 못했어요\. \((\d{3})\)$/.exec(message);
+  if (statusMatch) return `The request could not be completed. (${statusMatch[1]})`;
+
+  return undefined;
+}
+
+export function localizeStatus(message: string, locale: Locale): string {
+  if (locale === 'ko') return message;
+  return fixedMessages[message] ?? localizeKnownTemplate(message) ?? message;
+}

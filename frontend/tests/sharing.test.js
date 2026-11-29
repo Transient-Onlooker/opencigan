@@ -54,7 +54,7 @@ test('shared class takes precedence at startup even when browser storage is bloc
   const app = runInNewContext(javascript, {
     ...personalizationVm, ...selectionExports,
     ...lessonTimesVm,
-    ...context.exports, onMount: (callback) => { mount = callback; },
+    ...context.exports, restoreMainLocale() {}, onMount: (callback) => { mount = callback; },
     currentKoreaDate: () => '2026-11-14', monday: () => '2026-11-09',
     addDays: () => '2026-11-15', clampWeek: (week) => week,
     isAnalyticsEnabled: () => false,
@@ -97,7 +97,7 @@ test('검증되지 않은 공유 학교는 저장하지 않고 이전 학교 선
   const app = runInNewContext(javascript, {
     ...personalizationVm, ...selectionExports,
     ...lessonTimesVm,
-    ...context.exports, onMount: (callback) => { mount = callback; },
+    ...context.exports, restoreMainLocale() {}, onMount: (callback) => { mount = callback; },
     currentKoreaDate: () => '2026-11-14', monday: () => '2026-11-09',
     addDays: () => '2026-11-15', clampWeek: (week) => week,
     isAnalyticsEnabled: () => false,
@@ -140,7 +140,7 @@ test('공유 링크의 학급이 실제 시간표에 없으면 이전 학교와 
   const app = runInNewContext(javascript, {
     ...personalizationVm, ...selectionExports,
     ...lessonTimesVm,
-    ...context.exports, onMount: (callback) => { mount = callback; },
+    ...context.exports, restoreMainLocale() {}, onMount: (callback) => { mount = callback; },
     currentKoreaDate: () => '2026-11-14', monday: () => '2026-11-09',
     addDays: () => '2026-11-15', clampWeek: (week) => week,
     isAnalyticsEnabled: () => false,
@@ -183,7 +183,7 @@ test('저장된 학교가 없어도 존재하지 않는 공유 학급을 자동�
   const app = runInNewContext(javascript, {
     ...personalizationVm, ...selectionExports,
     ...lessonTimesVm,
-    ...context.exports, onMount: (callback) => { mount = callback; },
+    ...context.exports, restoreMainLocale() {}, onMount: (callback) => { mount = callback; },
     currentKoreaDate: () => '2026-11-14', monday: () => '2026-11-09',
     addDays: () => '2026-11-15', clampWeek: (week) => week,
     isAnalyticsEnabled: () => false,

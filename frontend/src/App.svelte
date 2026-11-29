@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { mainLocale, restoreMainLocale, setMainLocale } from './main-locale';
   import Icon from './Icon.svelte';
   import { suggestionsEnabled } from './suggestions-config';
   import MealsPanel from './MealsPanel.svelte';
@@ -261,17 +262,16 @@
     if (sequence === navigationApplySequence) applyingNavigation = false;
   }
 
-  function dateText(key: string, options: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric' }) {
-    return new Intl.DateTimeFormat('ko-KR', { ...options, timeZone: 'UTC' }).format(new Date(key + 'T00:00:00Z'));
-  }
+  $: dateText = (key: string, options: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric' }) =>
+    new Intl.DateTimeFormat($mainLocale === 'en' ? 'en-US' : 'ko-KR', { ...options, timeZone: 'UTC' }).format(new Date(key + 'T00:00:00Z'));
   function shortDate(key: string) {
     const [, month, day] = key.split('-').map(Number);
     return `${month}.${day}`;
   }
-  function timeText(value: string | null | undefined, withSeconds = false) {
-    if (!value || Number.isNaN(Date.parse(value))) return '정보 없음';
-    return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined }).format(new Date(value));
-  }
+  $: timeText = (value: string | null | undefined, withSeconds = false) => {
+    if (!value || Number.isNaN(Date.parse(value))) return $mainLocale === 'en' ? 'Unavailable' : '정보 없음';
+    return new Intl.DateTimeFormat($mainLocale === 'en' ? 'en-US' : 'ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined }).format(new Date(value));
+  };
   function errorText(error: unknown) { return error instanceof Error ? error.message : '요청을 완료하지 못했어요.'; }
 
   function themeIsDark(preference: 'light' | 'dark' | 'system', prefersDark: boolean) {
@@ -923,6 +923,7 @@
   }
 
   onMount(() => {
+    restoreMainLocale();
     const sharedResult = inspectSharedClass(window.location?.hash ?? '');
     const shared = sharedResult.status === 'valid' ? sharedResult.value : null;
     let savedSchool: School | null = null;
@@ -934,6 +935,7 @@
       let storage: Storage;
       try { storage = localStorage; } catch { return; }
       if (event.storageArea !== storage) return;
+      if (event.key === 'opensigan-locale') { setMainLocale(event.newValue === 'en' ? 'en' : 'ko'); return; }
       if (!school) return;
       const schoolDisplayKey = `opensigan-display:${school.id}`;
       if (event.key === null || event.key === schoolDisplayKey) {
@@ -1032,19 +1034,20 @@
   });
 </script>
 
-<svelte:head><title>{school?.name ?? '내 학교 캘린더'} — Opencigan</title></svelte:head>
+<svelte:head><title>{school?.name ?? ($mainLocale === 'en' ? 'My school calendar' : '내 학교 캘린더')} — Opencigan</title></svelte:head>
 <div class:dark={isDark} class:motion-off={!animationsEnabled} class="app-shell">
-  <a class="skip-link" href="#calendar">캘린더 본문으로 건너뛰기</a>
+  <a class="skip-link" href="#calendar">{$mainLocale === 'en' ? 'Skip to calendar' : '캘린더 본문으로 건너뛰기'}</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Opencigan 홈"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></span><span>Opencigan</span></a>
-    <button class="theme-toggle" onclick={changeTheme} aria-label={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}>{isDark ? '라이트 모드' : '다크 모드'}</button>
+    <a class="brand" href="/" aria-label={$mainLocale === 'en' ? 'Opencigan home' : 'Opencigan 홈'}><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></span><span>Opencigan</span></a>
+    <div class="topbar-controls"><label class="sr-only" for="main-language">Language / 언어</label><select id="main-language" class="theme-toggle" value={$mainLocale} onchange={(event) => setMainLocale(event.currentTarget.value === 'en' ? 'en' : 'ko')}><option value="ko">한국어</option><option value="en">English</option></select><button class="theme-toggle" onclick={changeTheme} aria-label={$mainLocale === 'en' ? (isDark ? 'Switch to light mode' : 'Switch to dark mode') : (isDark ? '라이트 모드로 전환' : '다크 모드로 전환')}>{$mainLocale === 'en' ? (isDark ? 'Light' : 'Dark') : (isDark ? '라이트 모드' : '다크 모드')}</button></div>
   </header>
   <main>
-    <section class="school-heading" aria-label="선택한 학교">
-      <div><p class="eyebrow">내 학교 캘린더</p><h1>{school?.name ?? '어느 학교에 다니나요?'}</h1><p class="school-facts">{school ? school.region + ' · ' + grade + '학년 ' + classroom + '반' : '학교를 한 번 고르면 시간표와 급식을 함께 볼 수 있어요.'}</p></div>
-      {#if school}<button class="secondary-button" onclick={() => schoolEditorOpen = !schoolEditorOpen} aria-expanded={schoolEditorOpen} aria-controls="school-settings"><Icon name="school" /> {schoolEditorOpen ? '변경 닫기' : '학교/학년 변경'}</button>{/if}
+    {#if $mainLocale === 'en'}<p class="language-notice">Some messages and source data are shown in Korean.</p>{/if}
+    <section class="school-heading" aria-label={$mainLocale === 'en' ? 'Selected school' : '선택한 학교'}>
+      <div><p class="eyebrow">{$mainLocale === 'en' ? 'My school calendar' : '내 학교 캘린더'}</p><h1>{school?.name ?? ($mainLocale === 'en' ? 'Which school do you attend?' : '어느 학교에 다니나요?')}</h1><p class="school-facts">{school ? ($mainLocale === 'en' ? `${school.region} · Grade ${grade}, class ${classroom}` : school.region + ' · ' + grade + '학년 ' + classroom + '반') : ($mainLocale === 'en' ? 'Choose your school to see its timetable and meals.' : '학교를 한 번 고르면 시간표와 급식을 함께 볼 수 있어요.')}</p></div>
+      {#if school}<button class="secondary-button" onclick={() => schoolEditorOpen = !schoolEditorOpen} aria-expanded={schoolEditorOpen} aria-controls="school-settings"><Icon name="school" /> {$mainLocale === 'en' ? (schoolEditorOpen ? 'Close selection' : 'Change school or grade') : (schoolEditorOpen ? '변경 닫기' : '학교/학년 변경')}</button>{/if}
     </section>
-    {#if apiNotConfigured}<p class="notice" role="alert">학교 정보를 불러올 API 주소가 설정되지 않았어요.</p>{/if}
+    {#if apiNotConfigured}<p class="notice" role="alert">{$mainLocale === 'en' ? 'The school API address has not been configured.' : '학교 정보를 불러올 API 주소가 설정되지 않았어요.'}</p>{/if}
     {#if sharedClassState && !classError}<p class="notice" role="status">{sharedClassState}</p>{/if}
     {#if schoolEditorOpen || !school}
       <SchoolSelector bind:schoolQuery {schoolResults} {schoolSearchState} {schoolSearchRetryable} {grade} {classroom} {classroomDraft} {gradeOptions} {classError} {sharedClassState} {findSchool} cancelSearch={schoolSearchSession.clear} {chooseSchool} {selectGrade} {updateClass} {saveClass} />
@@ -1056,7 +1059,7 @@
         <SettingsPanel {view} {school} {useClassDisplay} {classError} {grade} {classroom} {theme} {animationsEnabled} {displaySettings} {subjectNames} {teacherNames} {lessonTimePeriods} {lessonTimeDrafts} {autoSourceDraftPeriods} {weekdayTimeDrafts} {lessonTimeState} sourceLessonStarts={activeSourceLessonStarts} {sourceLessonAutoEnabled} setSourceLessonAuto={setSourceLessonAuto} useSourceStart={useSourceStart} {settingsBackupState} {mealTypes} {enabledMealTypes} {showAllergenNumbers} {allergySelection} {mealAllergyFilter} {setMealAllergyFilter} {openAllergySettingsRequest} {setClassDisplay} {setTheme} {setAnimationsEnabled} {setColorMode} {saveAlias} {saveSubjectColor} {clearSubjectColors} {saveDisplaySettings} {editLessonTime} {editWeekdayTime} {clearWeekdayTime} {applyLessonTimeRules} {saveLessonTimes} {clearLessonTimes} {downloadSettingsBackup} {importSettingsFile} {resetDisplaySettings} {toggleMealType} {setAllergenNumbersVisible} {toggleAllergy} />
     </div>
     <ShareTools {view} {school} {classActionsReady} {apiNotConfigured} {shareUrl} {shareState} {subscriptionUrl} {subscriptionState} {subscriptionPanelOpen} {subscriptionMode} {subscriptionTimesConsent} {canExport} {exportBusy} {shareClass} {subscribeTimetable} {exportTimetable} {changeSubscriptionMode} setSubscriptionTimesConsent={(value) => { subscriptionTimesConsent = value; updateSubscriptionUrl(); }} {copySubscription} />
-    <footer><div class="footer-open"><svg class="github-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.7-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.16A10.8 10.8 0 0 1 12 6.17c.96 0 1.92.13 2.82.38 2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><div><strong>함께 만드는 오픈소스</strong><p>Opencigan은 오픈소스 프로젝트예요. GitHub에서 함께 기여해 주세요.</p><div class="footer-links"><a href="https://github.com/Transient-Onlooker/opencigan">Opencigan GitHub ↗</a><a href="https://github.com/hegelty/pycomcigan">pycomcigan ↗</a><a href="https://opencigan.mcv.kr/">Opencigan 사이트 ↗</a><a href="/api-docs.html">API 문서</a><a href="/status.html">서비스 상태</a></div>{#if view === 'settings' && import.meta.env.VITE_SUGGESTIONS_ENABLED !== '0' && SuggestionsComponent}<SuggestionsComponent />{/if}</div></div></footer>
+    <footer><div class="footer-open"><svg class="github-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.7-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.16A10.8 10.8 0 0 1 12 6.17c.96 0 1.92.13 2.82.38 2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><div><strong>{$mainLocale === 'en' ? 'Open source, built together' : '함께 만드는 오픈소스'}</strong><p>{$mainLocale === 'en' ? 'Opencigan is an open-source project. Contributions are welcome on GitHub.' : 'Opencigan은 오픈소스 프로젝트예요. GitHub에서 함께 기여해 주세요.'}</p><div class="footer-links"><a href="https://github.com/Transient-Onlooker/opencigan">Opencigan GitHub ↗</a><a href="https://github.com/hegelty/pycomcigan">pycomcigan ↗</a><a href="https://opencigan.mcv.kr/">{$mainLocale === 'en' ? 'Opencigan website ↗' : 'Opencigan 사이트 ↗'}</a><a href="/api-docs.html">{$mainLocale === 'en' ? 'API documentation' : 'API 문서'}</a><a href="/status.html">{$mainLocale === 'en' ? 'Service status' : '서비스 상태'}</a></div>{#if view === 'settings' && import.meta.env.VITE_SUGGESTIONS_ENABLED !== '0' && SuggestionsComponent}<SuggestionsComponent />{/if}</div></div></footer>
     {#if view === 'settings' && suggestionsEnabled && suggestionsLoadFailed && !suggestionsLoading && !SuggestionsComponent}
       <p role="status">제안 기능을 불러오지 못했어요. <button class="secondary-button" onclick={retrySuggestionsAfterReload}>새로고침 후 다시 시도</button>{#if suggestionsRetryMessage} {suggestionsRetryMessage}{/if}</p>
     {/if}
