@@ -23,6 +23,7 @@
 - [ ] Webhook 설정에서 테스트 알림 보내기와 최근 성공·실패·재전송 이력을 확인하는 기능 (인증된 전송 상태·테스트 큐 API 및 설정 화면 로컬 구현. 운영 검증 남음)
 - [ ] 특정 과목·교사·요일·교시·변경 유형을 조합하여 필요한 시간표 변경만 알림받는 기능 (RSS·Webhook 필터 API와 설정 화면 로컬 구현. 조합 필터 저장을 모의 검증했으며 실제 발송·운영 검증은 남음)
 - [ ] 같은 날 변경이 여러 번 발생하면 한 번의 요약 알림으로 묶어 보는 기능 (RSS 날짜별 요약 로컬 구현. Webhook 예약 하루 요약은 [#182](https://github.com/Transient-Onlooker/opencigan/pull/182)에서 격리 구현·검증; 실제 전송 미활성)
+  - 예약된 하루 요약에 해당 변경이 없으면 발송하지 않고 처리 완료로 기록해 반복 조회를 방지한다. 저장소를 사용할 수 없는 경우에는 완료 처리하지 않는다.
 - [x] 관리자 이상조회 검토 API: IP별 요청량·오류 비율·학교 수, 보존 기간·수신 시각·미확인 IP 제외를 [#198](https://github.com/Transient-Onlooker/opencigan/pull/198)·[#200](https://github.com/Transient-Onlooker/opencigan/pull/200)에서 구현·검증. 읽기 전용이며 자동 차단/알림 없음.
 - [ ] 동일 IP의 과도한 조회, 반복적인 404·429·5xx, 비정상적인 학교 순회 조회를 감지하고 관리자에게 알림 — 상태별 탐지·게이트웨이/관리 UI는 [#235](https://github.com/Transient-Onlooker/opencigan/pull/235)·[#236](https://github.com/Transient-Onlooker/opencigan/pull/236) 기본 OFF로 구현·검증, 운영 임계치/알림 잔여.
 
