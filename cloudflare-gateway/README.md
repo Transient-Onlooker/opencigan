@@ -38,7 +38,7 @@ Rate Limit binding은 PoP별로 제한을 근사하므로 전 세계 단일 IP�
 
 ### GitHub Actions 자동 배포
 
-`Check` 워크플로는 main의 동일 커밋 검사 성공 후 게이트웨이 배포를 직렬로 실행할 수 있습니다. 운영 활성화 전에는 저장소 변수 `OPENCIGAN_WORKER_AUTO_DEPLOY`를 설정하지 않아 배포 작업이 실행되지 않습니다. 활성화하려면 운영 계정 ID를 저장소 변수 `CLOUDFLARE_ACCOUNT_ID`에, 해당 계정의 Worker 배포와 버전 조회에 필요한 제한된 Cloudflare API 토큰을 Actions secret `OPENCIGAN_WORKER_DEPLOY_TOKEN`에 등록하고, 별도 승인 후 `OPENCIGAN_WORKER_AUTO_DEPLOY=1`을 설정합니다. 토큰 값은 문서나 로그에 남기지 않습니다.
+`Check` 워크플로는 main의 동일 커밋 검사 성공 후 게이트웨이 배포를 직렬로 실행할 수 있습니다. 운영 활성화 전에는 저장소 변수 `OPENCIGAN_WORKER_AUTO_DEPLOY`를 설정하지 않아 배포 작업이 실행되지 않습니다. 활성화하려면 운영 계정 ID를 저장소 변수 `CLOUDFLARE_ACCOUNT_ID`에, 해당 계정의 Worker 배포와 버전 조회에 필요한 제한된 Cloudflare API 토큰을 Actions secret `OPENCIGAN_WORKER_DEPLOY_TOKEN`에 등록하고, 별도 승인 후 `OPENCIGAN_WORKER_AUTO_DEPLOY=1`을 설정합니다. 최초 실행은 main의 `Check` 워크플로를 수동 실행하면 검사 통과 후 진행됩니다. 토큰 값은 문서나 로그에 남기지 않습니다.
 
 배포는 현재 단일 활성 버전의 VPC와 Rate Limit 설정을 읽어 후보 버전을 만들고 비밀 이름, 변수 값, 바인딩과 런타임을 대조합니다. 지원하지 않는 바인딩이나 변경된 설정이 있으면 전환하지 않습니다. 게이트웨이 소스가 마지막 배포와 같으면 건너뜁니다. 배포 중에는 이전 실행을 취소하지 않으며, 소스 트리와 Git SHA를 Cloudflare 버전 메타데이터 및 Actions 로그에서 확인할 수 있습니다. 전환 후 공개 상태와 관리자 경로의 인증 요구를 확인하고 실패하면 직전 버전으로 복구합니다. 인증된 관리자 조회와 실제 배포·복구는 운영 검증이 별도로 필요합니다.
 

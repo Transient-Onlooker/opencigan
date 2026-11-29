@@ -37,6 +37,7 @@ class GatewayDeployTests(unittest.TestCase):
         job = workflow['jobs']['deploy-gateway']
         self.assertEqual(job['needs'], 'check')
         self.assertIn("github.event_name == 'push'", job['if'])
+        self.assertIn("github.event_name == 'workflow_dispatch'", job['if'])
         self.assertIn("github.ref == 'refs/heads/main'", job['if'])
         self.assertIn("vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'", job['if'])
         self.assertEqual(job['concurrency']['group'], 'opencigan-production-gateway')

@@ -62,7 +62,7 @@ jobs:
 
   deploy-gateway:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'
     runs-on: ubuntu-latest
     concurrency:
       group: opencigan-production-gateway
