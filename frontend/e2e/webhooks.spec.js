@@ -177,7 +177,7 @@ for (const heldStage of ['subscription', 'template']) test(`changing credentials
   await expect(page.locator('#manage')).toBeVisible();
 });
 
-test('shows next_at in local time only for pending deliveries', async ({ page }) => {
+test('distinguishes the next processing time from recorded delivery success', async ({ page }) => {
   const nextAt = Date.UTC(2026, 10, 22, 3, 4) / 1000;
   await page.route('**/api/v1/webhooks**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -196,6 +196,9 @@ test('shows next_at in local time only for pending deliveries', async ({ page })
   await expect(rows.nth(0).locator('time')).toHaveAttribute('aria-label', `다음 처리 시각: ${expected}`);
   await expect(rows.nth(0).locator('time')).toHaveAttribute('datetime', new Date(nextAt * 1000).toISOString());
   for (const index of [1, 2, 3]) await expect(rows.nth(index).locator('td').nth(4)).toBeEmpty();
+  await expect(rows.nth(2).locator('td').nth(5).locator('time')).toHaveText(expected);
+  await expect(rows.nth(2).locator('td').nth(5).locator('time')).toHaveAttribute('aria-label', `성공 확인 시각: ${expected}`);
+  for (const index of [0, 1, 3]) await expect(rows.nth(index).locator('td').nth(5)).toBeEmpty();
 });
 
 test('management link does not authenticate if the fragment cannot be removed', async ({ page }) => {

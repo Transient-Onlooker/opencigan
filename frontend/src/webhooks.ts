@@ -98,6 +98,19 @@ async function loadDeliveries(path: string) {
       }
     }
     row.append(nextAt);
+    const completedAt = document.createElement('td');
+    if (item.state === 'delivered' && typeof item.next_at === 'number') {
+      const timestamp = new Date(item.next_at * 1000);
+      if (!Number.isNaN(timestamp.getTime())) {
+        const time = document.createElement('time');
+        time.dateTime = timestamp.toISOString();
+        const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+        time.textContent = localTime;
+        time.setAttribute('aria-label', `성공 확인 시각: ${localTime}`);
+        completedAt.append(time);
+      }
+    }
+    row.append(completedAt);
     table.append(row);
   }
 }
