@@ -5,6 +5,14 @@
 - [x] 공식 웹의 Cloudflare Pages 운영에 맞춰 GitHub Actions에서 GitHub Pages 전용 아티팩트 업로드와 배포 작업만 제거했다. 테스트와 프런트엔드 빌드는 유지한다. 커밋 `6f70213` 반영 후 [main CI](https://github.com/Transient-Onlooker/opencigan/actions/runs/46236204114)가 통과했다.
 - 기존 GitHub Pages 설정에는 사용자 정의 도메인이 남아 있고, `transient-onlooker.github.io/opencigan/`은 공식 주소로 리디렉션된다. 저장소에는 기존 출처에 대한 호환 코드가 남아 있다. 공개 코드 검색에서 기존 두 저장소 경로의 직접 참조는 발견하지 못했지만, 북마크·외부 링크 이용 여부는 확인할 수 없다. 사이트 설정, 리디렉션, CORS 및 DNS의 제거는 별도 검토한다.
 
+### 2026-11-29 개발·배포 기준선
+
+- main `88d4cf1` (#410), [main CI 46270326888](https://github.com/Transient-Onlooker/opencigan/actions/runs/46270326888) 성공. #374~#410 병합을 확인했다. #411은 미병합이며 완료로 기록하지 않는다.
+- GitHub Pages 자동 배포 제거 #375, main CI 46167438672 성공; #406 후속 기록 유지. Cloudflare Pages·Worker·Pi 구조 유지. 기존 호환 주소의 폐기는 별도 결정이다.
+- #402 Worker 자동 배포 파이프라인 구현 및 격리 검증 완료; 운영 활성화·첫 배포·실제 복구는 별도. 기존 설정·바인딩·비밀 보존과 동일 SHA CI 조건 유지.
+- 11/29 운영 담당 보고 및 저장소 핀 대조: 공식 pycomcigan 1.4.10 (`9e8dcfc`) 채택·활성 및 핀 동기화 정상 보고. 개인 알리미/감시 체계 유지. 앱·게이트웨이·웹 최신 전체 배포는 미확인.
+- #374 QA5 선택/이력 수정, #399/#401/#408~#410 잘못된 응답·오프라인 복원 경계 검증 병합. 추가 일반 리팩터링은 하지 않고 남은 실제 운영 회귀를 별도 추적한다.
+
 ### 내부 시간표 API와 검증된 릴리스 배포
 
 - 2026-11-26 [#293](https://github.com/Transient-Onlooker/opencigan/pull/293) 자동 배포의 PEP 440 버전 선택·구버전 및 동일 버전 타 SHA 차단 구현, 관련 격리 테스트 35개 통과. 명시적 롤백·기존 검증·핀 동기화 유지. 운영 적용은 미확인.
