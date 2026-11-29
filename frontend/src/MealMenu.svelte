@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Meal } from './api';
   import { allergenMatches, withoutAllergenNumbers } from './allergens';
   import { filterDishes, type MealAllergyFilter } from './meal-filter';
@@ -46,7 +47,7 @@
         <h3>{formatDate(date)}{date === today ? ' · 오늘' : ''}</h3>
         {#if onDateSelect}
           {#if date >= timetableFrom && date <= timetableTo}
-            <button type="button" onclick={() => onDateSelect?.(date)}>이 날짜 시간표</button>
+            <button type="button" onclick={() => onDateSelect?.(date)}><Icon name="today" /> 이 날짜 시간표</button>
           {/if}
         {/if}
       </header>

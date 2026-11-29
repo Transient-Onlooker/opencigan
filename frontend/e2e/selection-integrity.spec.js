@@ -1408,6 +1408,7 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.getByText('영양·원산지 정보').click();
   await expect(page.locator('.meal-source-text').first()).toContainText('탄수화물 : 90g');
   await expect(page.getByText('원산지: 쌀: 국내산')).toBeVisible();
+  await expect(page.getByRole('button', { name: '이 날짜 시간표' }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await page.getByRole('button', { name: '이 날짜 시간표' }).click();
   await expect(page.locator('#timetable-panel')).toBeVisible();
   await expect(page.locator('#today-date')).toHaveValue(week);
@@ -1605,6 +1606,7 @@ test('lesson time rules preview lunch and require explicit application and savin
   await expect(page.getByLabel('계산된 교시 시각 미리보기')).toContainText('5교시 13:05–13:55');
   await page.getByText('상세 시간 설정하기', { exact: true }).click();
   await expect(page.getByLabel('1교시 시작', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('button', { name: '계산값 입력란에 적용' }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await page.getByRole('button', { name: '계산값 입력란에 적용' }).click();
   await expect(page.getByLabel('5교시 시작', { exact: true })).toHaveValue('13:05');
   await page.getByLabel('5교시 시작', { exact: true }).fill('13:10');
