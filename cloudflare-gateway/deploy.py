@@ -6,8 +6,6 @@ import re
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError
-from urllib.request import urlopen
 
 WORKER = 'opensigan-private-api'
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
@@ -83,13 +81,16 @@ def equivalent_bindings(left, right):
 
 
 def check_http(path, expected):
-    try:
-        with urlopen('https://opencigan.mcv.kr' + path, timeout=15) as response:
-            status = response.status
-            if path.endswith('/status') and json.load(response).get('status') != 'ok':
-                raise ValueError('unexpected status payload')
-    except HTTPError as error:
-        status = error.code
+    result = subprocess.run(
+        ['curl', '-sS', '-L', '--max-time', '15', '-w', '\n%{http_code}',
+         'https://opencigan.mcv.kr' + path],
+        capture_output=True, text=True, timeout=20)
+    if result.returncode != 0:
+        raise ValueError('health request failed for ' + path + ': ' + result.stderr.strip())
+    body, _, code = result.stdout.rpartition('\n')
+    status = int(code)
+    if status < 400 and path.endswith('/status') and json.loads(body).get('status') != 'ok':
+        raise ValueError('unexpected status payload')
     if status != expected:
         raise ValueError('unexpected health status for ' + path + ': ' + str(status))
 
