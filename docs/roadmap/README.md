@@ -25,7 +25,7 @@
 
 | 순서 | 범위 | 완료 조건 |
 | --- | --- | --- |
-| 1 | P0 Worker 자동 배포 운영 활성화 | **완료 (2026-11-30):** 제한된 운영 인증(계정 토큰), 자동 배포 활성화, 최초 배포 성공([main CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757)), 검증 실패 시 자동 롤백 동작 확인, 학교별 조회 공개 경로 401 확인. 배포 상태 검증은 [#412](https://github.com/Transient-Onlooker/opencigan/pull/412)에서 curl 기반으로 교체 |
+| 1 | P0 Worker 자동 배포 운영 활성화 | **완료 (2026-11-30):** 제한된 운영 인증, 자동 배포 활성화, 최초 배포 성공([main CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757)), 검증 실패 시 자동 롤백 동작 확인, 학교별 조회 공개 경로 인증 후 200 및 항목 배열 확인. 집계·매핑 실데이터 대조는 별도다. 배포 상태 검증은 [#412](https://github.com/Transient-Onlooker/opencigan/pull/412)에서 curl 기반으로 교체 |
 | 2 | QA5 운영 후속·최신 릴리스 | [#374](https://github.com/Transient-Onlooker/opencigan/pull/374) 및 [#397](https://github.com/Transient-Onlooker/opencigan/pull/397)~[#398](https://github.com/Transient-Onlooker/opencigan/pull/398) 구현 완료 범위의 실제 학교별 조회·캐시 집계·공유/주차/교사 회귀 재확인; QA4-002 평일 안내, QA4-003 관찰 |
 | 3 | 실행 가능한 기존 P0~P4 개발 | 응답/저장 경계, 남은 API 계약·UX·다국어 등 구체적 미완료 항목 우선. 메인 화면 영어 지원은 #411에서 일부 구현 |
 | 4 | 선택적 클라우드 설정 저장·동기화 (P1/P2) | 선행 설계 및 인증·데이터 범위·충돌/삭제 정책 결정 후 격리 구현. 로컬 저장·JSON 호환 유지 |
