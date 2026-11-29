@@ -124,8 +124,13 @@ class ProxyTimeoutBoundaryTests(unittest.TestCase):
                 self.assertTrue(json.loads(body)["stale"])
                 self.assertEqual(request("stale")[0], 200)
             self.assertEqual(calls, ["1:slow", "1:stale"])
-            self.assertEqual(len(logs.output), 2)
-            self.assertTrue(all("result=success" in line for line in logs.output))
+            headers_logged = [line for line in logs.output if 'response headers' in line]
+            body_logged = [line for line in logs.output if 'response body' in line]
+            self.assertEqual(len(headers_logged), 2)
+            self.assertTrue(all('result=success' in line for line in headers_logged))
+            self.assertEqual(len(body_logged), 2)
+            self.assertTrue(all('stage=service_page result=timeout' in line for line in body_logged))
+            self.assertTrue(all('slow' not in line and 'stale' not in line for line in body_logged))
 
     def test_timeout_becomes_503_with_backoff_without_affecting_another_school(self):
         import pycomcigan.helpers as helpers

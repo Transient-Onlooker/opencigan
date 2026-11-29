@@ -1,6 +1,7 @@
 import unittest
 import threading
 import time
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
@@ -14,6 +15,21 @@ class ComciganProxyTests(unittest.TestCase):
         self.original_configured = comcigan_proxy._configured
         comcigan_proxy._configured = False
         self.addCleanup(setattr, comcigan_proxy, "_configured", self.original_configured)
+
+    def test_body_failures_are_classified_without_private_error_text(self):
+        for error, result in ((TimeoutError('private'), 'timeout'),
+                              (OSError('private'), 'network_error'),
+                              (http.client.IncompleteRead(b'private'), 'protocol_error')):
+            with self.subTest(result=result):
+                response = Mock(fp=None)
+                response.read.side_effect = error
+                wrapped = comcigan_proxy._DeadlineResponse(response, 10, 'data')
+                with self.assertLogs('opensigan.comcigan_proxy', level='WARNING') as logs:
+                    with self.assertRaises(type(error)) as caught:
+                        wrapped.read()
+                self.assertIs(caught.exception, error)
+                self.assertIn('stage=data result=' + result, logs.output[0])
+                self.assertNotIn('private', logs.output[0])
 
     def test_lock_acquired_after_deadline_is_released_without_entering(self):
         lock = Mock()

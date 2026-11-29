@@ -107,9 +107,10 @@ class _DeadlineHTTPHandler(HTTPHandler):
 class _DeadlineResponse:
     """Enforce the shared budget while the parser reads the response body."""
 
-    def __init__(self, response, deadline):
+    def __init__(self, response, deadline, stage):
         self._response = response
         self._deadline = deadline
+        self._stage = stage
 
     def __getattr__(self, name):
         return getattr(self._response, name)
@@ -122,9 +123,19 @@ class _DeadlineResponse:
         return self._response.__exit__(*args)
 
     def read(self, *args, **kwargs):
-        if self._response.fp is None:
-            return self._response.read(*args, **kwargs)
-        return _run_with_deadline(self._response, self._deadline, lambda: self._response.read(*args, **kwargs))
+        try:
+            if self._response.fp is None:
+                return self._response.read(*args, **kwargs)
+            return _run_with_deadline(self._response, self._deadline, lambda: self._response.read(*args, **kwargs))
+        except TimeoutError:
+            logger.warning("comcigan response body stage=%s result=timeout", self._stage)
+            raise
+        except OSError:
+            logger.warning("comcigan response body stage=%s result=network_error", self._stage)
+            raise
+        except http.client.HTTPException:
+            logger.warning("comcigan response body stage=%s result=protocol_error", self._stage)
+            raise
 
 
 @contextmanager
@@ -186,7 +197,7 @@ def configure_comcigan_proxy():
             try:
                 response = opener.open(request, timeout=timeout)
                 result = "success"
-                return _DeadlineResponse(response, deadline) if deadline is not None else response
+                return _DeadlineResponse(response, deadline, stage) if deadline is not None else response
             except HTTPError as error:
                 result = "http_error"
                 if error.code in (403, 429):
