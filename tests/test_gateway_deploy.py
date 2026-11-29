@@ -69,6 +69,11 @@ class GatewayDeployTests(unittest.TestCase):
         new['resources']['script_runtime']['compatibility_date'] = '2027-01-01'
         self.assertFalse(gateway.equivalent_bindings(old, new))
 
+    def test_unknown_resources_fail_closed(self):
+        old = snapshot()
+        old['resources']['other'] = {'unexpected': True}
+        with self.assertRaises(ValueError):
+            gateway.binding_config(old)
     def test_candidate_drift_does_not_switch_traffic(self):
         old, new = snapshot(), candidate()
         new['resources']['bindings'][0]['service_id'] = 'other'

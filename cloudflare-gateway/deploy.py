@@ -42,6 +42,8 @@ def version(version_id):
 
 def binding_config(old):
     resources = old['resources']
+    if set(resources) - {'script', 'script_runtime', 'bindings'}:
+        raise ValueError('unsupported live worker resources')
     runtime = resources['script_runtime']
     config = {'name': WORKER, 'main': str(HERE / 'src/index.mjs'),
               'compatibility_date': runtime['compatibility_date'], 'workers_dev': False,
@@ -76,7 +78,8 @@ def binding_config(old):
 def equivalent_bindings(left, right):
     def normalized(data):
         return sorted((json.dumps(item, sort_keys=True, separators=(',', ':')) for item in data['resources']['bindings']))
-    return normalized(left) == normalized(right) and left['resources']['script_runtime'] == right['resources']['script_runtime']
+    return (set(left['resources']) == set(right['resources']) and
+            normalized(left) == normalized(right) and left['resources']['script_runtime'] == right['resources']['script_runtime'])
 
 
 def check_http(path, expected):
