@@ -250,6 +250,39 @@ class ComciganProxyTests(unittest.TestCase):
             server.server_close()
             thread.join()
 
+    def test_truncated_body_logs_protocol_failure_without_contents(self):
+        import pycomcigan.helpers as helpers
+        original = helpers.urlopen
+        self.addCleanup(setattr, helpers, 'urlopen', original)
+
+        class TruncatedResponse(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', '20')
+                self.end_headers()
+                self.wfile.write(b'private')
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), TruncatedResponse)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch.dict('os.environ', {'OPENCIGAN_COMCIGAN_PROXY': f'http://127.0.0.1:{server.server_port}'}):
+                comcigan_proxy.configure_comcigan_proxy()
+                with self.assertLogs('opensigan.comcigan_proxy', level='INFO') as logs:
+                    with comcigan_proxy.comcigan_budget():
+                        with self.assertRaises(http.client.IncompleteRead):
+                            with helpers.urlopen(Request('http://comci.net:4082/st')) as response:
+                                response.read()
+                self.assertTrue(any('stage=service_page result=protocol_error' in line for line in logs.output))
+                self.assertTrue(all('private' not in line for line in logs.output))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
     def test_remote_proxy_is_rejected(self):
         with patch.dict("os.environ", {"OPENCIGAN_COMCIGAN_PROXY": "http://example.org:8080"}):
             with self.assertRaises(ValueError):
