@@ -1,4 +1,5 @@
 import { apiError } from './api-error';
+import { isTimetableRecord } from './timetable-cache';
 
 export interface School { id: string; name: string; region: string }
 export interface NeisSchool { id: string; name: string; region: string | null; address: string | null }
@@ -22,9 +23,9 @@ function validItem(collection: 'schools' | 'records' | 'meals' | 'changes', item
     (!neis || typeof item.address === 'string' || item.address === null);
   if (collection === 'meals') return typeof item.date === 'string' && typeof item.type === 'string' && Array.isArray(item.dishes) && item.dishes.every((dish: unknown) => typeof dish === 'string') &&
     ['calories', 'nutrition', 'origin'].every((key) => item[key] === undefined || item[key] === null || typeof item[key] === 'string');
+  if (collection === 'records') return isTimetableRecord(item);
   if (typeof item.grade !== 'number' || !Number.isInteger(item.grade) || !classValue(item.class) ||
       typeof item.date !== 'string' || typeof item.period !== 'number' || !Number.isInteger(item.period) || item.period < 1) return false;
-  if (collection === 'records') return lesson(item) && typeof item.isChanged === 'boolean';
   return typeof item.observedAt === 'string' && ['added', 'changed', 'deleted'].includes(String(item.type)) &&
     (item.before === null || lesson(item.before)) && (item.after === null || lesson(item.after));
 }
