@@ -1,12 +1,17 @@
 import type { TimetableResponse } from './api';
 
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
 export function isTimetableRecord(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
-  const day = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? new Date(item.date + 'T00:00:00Z') : null;
   return typeof item.grade === 'number' && Number.isInteger(item.grade) && item.grade >= 0 &&
     (typeof item.class === 'string' || (typeof item.class === 'number' && Number.isInteger(item.class))) &&
-    !!day && Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === item.date &&
+    isCalendarDate(item.date) &&
     typeof item.period === 'number' && Number.isInteger(item.period) && item.period > 0 &&
     typeof item.subject === 'string' && (item.teacher === null || typeof item.teacher === 'string') && typeof item.isChanged === 'boolean';
 }

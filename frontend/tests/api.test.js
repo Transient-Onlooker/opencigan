@@ -52,7 +52,9 @@ test('정규 API 경로, 매개변수와 오류를 처리한다', async (t) => {
       [{ records: [null] }, () => api.getTimetable('1:학교', '2026-11-09')],
       [{ records: [{ grade: 1, class: 1, date: '2026-11-09', period: 1, subject: '수학', teacher: null }] }, () => api.getTimetable('1:학교', '2026-11-09')],
       [{ meals: [{ date: '2026-11-09', type: '중식', dishes: [null] }] }, () => api.getMeals('1:학교', '2026-11-09', '2026-11-09')],
+      [{ meals: [{ date: '2026-02-30', type: '중식', dishes: [] }] }, () => api.getMeals('1:학교', '2026-02-28', '2026-02-28')],
       [{ changes: [{ observedAt: '2026-11-09T00:00:00Z', grade: 1, class: 1, date: '2026-11-09', period: 1, type: 'changed', before: null, after: { subject: '수학', teacher: 3 } }] }, () => api.getTimetableHistory('1:학교', '2026-11-09')],
+      [{ changes: [{ observedAt: '2026-11-09T00:00:00Z', grade: 1, class: 1, date: 'not-a-date', period: 1, type: 'changed', before: null, after: null }] }, () => api.getTimetableHistory('1:학교', '2026-11-09')],
     ]) {
       globalThis.fetch = async () => Response.json(body);
       await assert.rejects(request(), /서버 응답을 읽을 수 없어요/);
