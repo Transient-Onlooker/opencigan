@@ -33,6 +33,10 @@ test('정규 API 경로, 매개변수와 오류를 처리한다', async (t) => {
     await assert.rejects(api.getTimetableHistory('school', '2026-11-09'), (error) => error.code === 'history_disabled');
     globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
     await assert.rejects(api.searchSchools('서울'), /서버에 연결할 수 없어요/);
+    globalThis.fetch = async () => new Response('<html>invalid response</html>', { status: 200 });
+    await assert.rejects(api.searchSchools('서울'), /서버 응답을 읽을 수 없어요/);
+    globalThis.fetch = async () => ({ ok: true, json: async () => { throw new TypeError('body stream failed'); } });
+    await assert.rejects(api.searchSchools('서울'), /서버에 연결할 수 없어요/);
 
     const deadline = new AbortController();
     t.mock.method(AbortSignal, 'timeout', () => deadline.signal);

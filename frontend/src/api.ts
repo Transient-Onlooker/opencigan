@@ -23,7 +23,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     if (!response.ok) {
       throw await apiError(response);
     }
-    return await response.json() as T;
+    try {
+      return await response.json() as T;
+    } catch (error) {
+      if (error instanceof SyntaxError && !signal?.aborted && !timeout.aborted) {
+        throw new Error('서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.');
+      }
+      throw error;
+    }
   } catch (error) {
     if (signal?.aborted) throw error;
     if (timeout.aborted) throw new Error('서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.');
