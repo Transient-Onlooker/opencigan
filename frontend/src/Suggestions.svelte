@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { mainLocale } from './main-locale';
+  import { localizeStatus } from './main-messages';
   type Suggestion = { id: string; title: string; description: string; context: string | null };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
   let available = false, busy = false, open = false;
@@ -53,25 +55,25 @@
 
 {#if available}
   <details class="suggestions" bind:open>
-    <summary>만들어주세요</summary>
+    <summary>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</summary>
     {#if open}
       <form class="search" onsubmit={(event) => { event.preventDefault(); void search(); }}>
-        <label>공개 제안 검색<input type="search" maxlength="100" bind:value={query} /></label>
-        <button type="submit" disabled={busy}><Icon name="search" /> 검색</button>
+        <label>{$mainLocale === 'en' ? 'Search public suggestions' : '공개 제안 검색'}<input type="search" maxlength="100" bind:value={query} /></label>
+        <button type="submit" disabled={busy}><Icon name="search" /> {$mainLocale === 'en' ? 'Search' : '검색'}</button>
       </form>
       {#if suggestions.length}
         <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}</li>{/each}</ul>
-        {#if cursor}<button type="button" onclick={() => search(true)} disabled={busy}>더 보기</button>{/if}
-      {:else}<p>공개된 제안이 없어요.</p>{/if}
+        {#if cursor}<button type="button" onclick={() => search(true)} disabled={busy}>{$mainLocale === 'en' ? 'Load more' : '더 보기'}</button>{/if}
+      {:else}<p>{$mainLocale === 'en' ? 'No public suggestions.' : '공개된 제안이 없어요.'}</p>{/if}
       <form class="submit" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <h3>새 제안</h3>
-        <label>제목<input required maxlength="100" bind:value={title} /></label>
-        <label>내용<textarea required maxlength="2000" rows="4" bind:value={description}></textarea></label>
-        <label>어떻게 사용할 건가요? (선택)<textarea maxlength="500" rows="2" bind:value={context}></textarea></label>
-        <p>개인정보를 입력하지 말아 주세요. 제안은 검토 후 공개될 수 있어요.</p>
-        <button type="submit" disabled={busy}>제안 보내기</button>
+        <h3>{$mainLocale === 'en' ? 'New suggestion' : '새 제안'}</h3>
+        <label>{$mainLocale === 'en' ? 'Title' : '제목'}<input required maxlength="100" bind:value={title} /></label>
+        <label>{$mainLocale === 'en' ? 'Description' : '내용'}<textarea required maxlength="2000" rows="4" bind:value={description}></textarea></label>
+        <label>{$mainLocale === 'en' ? 'How would you use it? (optional)' : '어떻게 사용할 건가요? (선택)'}<textarea maxlength="500" rows="2" bind:value={context}></textarea></label>
+        <p>{$mainLocale === 'en' ? 'Do not include personal information. Suggestions may be published after review.' : '개인정보를 입력하지 말아 주세요. 제안은 검토 후 공개될 수 있어요.'}</p>
+        <button type="submit" disabled={busy}>{$mainLocale === 'en' ? 'Send suggestion' : '제안 보내기'}</button>
       </form>
-      <p role="status" aria-live="polite">{status}</p>
+      <p role="status" aria-live="polite">{localizeStatus(status, $mainLocale)}</p>
     {/if}
   </details>
 {/if}

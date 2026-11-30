@@ -38,6 +38,14 @@ const fixedMessages: Record<string, string> = {
   'PDF 파일을 만드는 중…': 'Creating PDF file…',
   'PNG 다운로드를 시작했어요.': 'PNG download started.',
   'PDF 다운로드를 시작했어요.': 'PDF download started.',
+  '제안 목록을 불러오지 못했어요. 다시 시도해 주세요.': 'Could not load suggestions. Please try again.',
+  '목록을 불러오지 못했어요.': 'Could not load suggestions.',
+  '제목과 내용을 입력해 주세요.': 'Enter a title and description.',
+  '비슷한 제안이 최근에 접수됐어요.': 'A similar suggestion was submitted recently.',
+  '요청이 많아요. 잠시 후 다시 시도해 주세요.': 'Too many requests. Please try again shortly.',
+  '제안을 보내지 못했어요. 다시 시도해 주세요.': 'Could not send your suggestion. Please try again.',
+  '제안을 접수했어요. 검토 후 공개 목록에 표시될 수 있어요.': 'Suggestion received. It may appear in the public list after review.',
+  '연결하지 못했어요. 다시 시도해 주세요.': 'Could not connect. Please try again.',
 };
 
 const retryPrefixes: Record<string, string> = {
