@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addDays, pasteDate } from './date';
   import { mainLocale } from './main-locale';
+  import { localizeStatus } from './main-messages';
   import { displaySubject, displayTeacher, type DisplaySettings } from './personalization';
   import type { TimetableRecord } from './api';
   import type { LessonTimes, dailyLessonOverview } from './lesson-times';
@@ -19,7 +20,7 @@
 </script>
 
 <div class="day-picker"><label for="today-date">{$mainLocale === 'en' ? 'Date' : '날짜'}</label><input id="today-date" type="date" min={week} max={addDays(week, 6)} value={selectedDay} aria-invalid={!!timetableDateError} aria-describedby={timetableDateError ? 'today-date-error' : undefined} onpaste={pasteDate} oninput={(event) => selectTimetableDate(event, true)} onchange={(event) => selectTimetableDate(event, true)} onblur={selectTimetableDate} onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /><span>{selectedDay === today ? ($mainLocale === 'en' ? 'Today' : '오늘') : dateText(selectedDay, { weekday: 'long' })}</span></div>
-            {#if timetableDateError}<p id="today-date-error" role="alert">{timetableDateError}</p>{/if}
+            {#if timetableDateError}<p id="today-date-error" role="alert">{localizeStatus(timetableDateError, $mainLocale)}</p>{/if}
             {#if selectedClassLessons.length}
               <div class="day-summary" aria-live="polite">
                 <span>{$mainLocale === 'en' ? `${dayOverview.total} periods` : `총 ${dayOverview.total}교시`}</span>

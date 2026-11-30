@@ -128,6 +128,22 @@ test('grade reconciliation write failure preserves the previous saved selection'
   expect(saved).toEqual([JSON.stringify(school), '1', '2']);
 });
 
+test('today and grade date errors follow the selected language', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/' + sharedHash(1));
+  await page.getByLabel('Language / 언어').selectOption('en');
+  const views = page.locator('#timetable-panel').getByRole('group', { name: 'Timetable view' });
+  for (const [view, id] of [['Today', 'today-date'], ['Grade 1', 'grade-date']]) {
+    await views.getByRole('button', { name: view, exact: true }).click();
+    const input = page.locator(`#${id}`);
+    await input.fill('2026-11-30');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator(`#${id}-error`)).toHaveText('Enter a date in the selected week.');
+    await input.blur();
+    await expect(input).toHaveValue(week);
+  }
+});
+
 test('out-of-range timetable dates show an accessible error until restored', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(1));
