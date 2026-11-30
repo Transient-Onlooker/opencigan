@@ -1,5 +1,25 @@
 import { expect, test } from '@playwright/test';
 
+test('webhook language switch preserves input and localizes management feedback', async ({ page }) => {
+  await page.goto('/webhooks.html');
+  await page.locator('#id').fill('a'.repeat(24));
+  await page.locator('#token').fill('b'.repeat(43));
+  await page.locator('#language').selectOption('en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: 'Timetable Change Notifications' })).toBeVisible();
+  await expect(page.locator('#id')).toHaveValue('a'.repeat(24));
+  await expect(page.locator('#token')).toHaveValue('b'.repeat(43));
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(page.locator('#token')).toHaveValue('');
+  await expect(page.locator('#state')).toHaveText('Management credentials cleared.');
+  await page.locator('#language').selectOption('ko');
+  await expect(page.locator('#state')).toHaveText('관리 정보를 지웠어요.');
+  await page.locator('#language').selectOption('en');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: 'Timetable Change Notifications' })).toBeVisible();
+});
+
 test('direct webhook entry returns to settings on mobile and desktop', async ({ page }) => {
   for (const width of [320, 1366]) {
     await page.setViewportSize({ width, height: 844 });
