@@ -35,6 +35,9 @@ test('language selection persists without changing school data', async ({ page }
   await expect(page.getByRole('heading', { name: 'School meals' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Calendar menu' }).getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await page.getByText('School period times', { exact: true }).click();
+  await page.getByRole('button', { name: 'Reset times' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Period times have been reset.' })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Language / 언어')).toHaveValue('en');
   await expect(page.getByRole('navigation', { name: 'Calendar menu' })).toBeVisible();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localizeStatus } from './main-messages';
   import { mealTypeLabel } from './main-locale';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
@@ -335,7 +336,7 @@
                </details>
                <p class="display-settings-hint">{$mainLocale === 'en' ? 'Resetting times clears saved default period times and weekday overrides. Calculation inputs above are kept.' : '시각 초기화는 저장된 기본 교시 시각과 요일별 예외를 지워요. 위의 계산 입력값은 유지돼요.'}</p>
                <div class="lesson-time-actions"><button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? 'Save times' : '시각 저장'} onclick={(event) => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); event.currentTarget.focus(); submitLessonTimes(); }}><Icon name="save" /> {$mainLocale === 'en' ? 'Save times' : '시각 저장'}</button><button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? 'Reset times' : '시각 초기화'} onclick={() => { timeError = null; clearLessonTimes(); }}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Reset times' : '시각 초기화'}</button></div>
-               {#if lessonTimeState}<p class="state-inline" role="status">{lessonTimeState}</p>{/if}
+               {#if lessonTimeState}<p class="state-inline" role="status">{localizeStatus(lessonTimeState, $mainLocale)}</p>{/if}
              </details>
              <details class="settings-backup" hidden={!settingsMatch('설정 백업 복원 파일 저장 가져오기 내보내기 초기화 backup restore import export', settingsQuery)} bind:open={settingsOpen.backup}>
                <summary><Icon name="share" /> {$mainLocale === 'en' ? 'Settings backup and restore' : '설정 백업·복원'}</summary>
@@ -347,7 +348,7 @@
                  <label class="settings-import"><Icon name="share" /> {$mainLocale === 'en' ? 'Import settings file' : '설정 파일 불러오기'} <input type="file" accept=".json,application/json" aria-label={$mainLocale === 'en' ? 'Import Opencigan settings JSON file' : 'Opencigan 설정 JSON 파일 불러오기'} onchange={importSettingsFile} /></label>
                  <button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? (useClassDisplay ? 'Apply school defaults to this class' : 'Reset school display settings') : (useClassDisplay ? '이 학급에 학교 기본 설정 적용' : '학교 표시 설정 초기화')} onclick={resetDisplaySettings}><Icon name="refresh" /> {useClassDisplay ? ($mainLocale === 'en' ? 'Apply school defaults to this class' : '이 학급에 학교 기본 설정 적용') : ($mainLocale === 'en' ? 'Reset school display settings' : '학교 표시 설정 초기화')}</button>
                </div>
-               {#if settingsBackupState}<p class="state-inline" role="status">{settingsBackupState}</p>{/if}
+               {#if settingsBackupState}<p class="state-inline" role="status">{localizeStatus(settingsBackupState, $mainLocale)}</p>{/if}
              </details>
            {/if}
           {#if !school}<p class="display-settings-hint">{$mainLocale === 'en' ? 'Choose a school to change timetable settings.' : '학교를 선택하면 시간표 설정을 바꿀 수 있어요.'}</p>{/if}

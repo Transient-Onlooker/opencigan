@@ -16,6 +16,13 @@ test('localizes fixed school search and meal connection statuses', () => {
   assert.equal(localizeStatus('같은 이름의 학교가 여러 곳이에요. 주소만 확인해 주세요.', 'en'), 'Several schools have the same name. Check the address to choose the right one.');
 });
 
+test('localizes settings restore and period-time warnings without losing Korean', () => {
+  assert.equal(localizeStatus('학교가 변경되어 설정을 적용하지 않았어요.', 'en'), 'Settings were not applied because the school changed.');
+  assert.equal(localizeStatus('현재 학급의 표시 설정을 복원했어요.', 'en'), 'Display settings for this class have been restored.');
+  assert.equal(localizeStatus('각 교시의 시작·종료 시각을 모두 입력하고, 시간 순서와 겹침 여부를 확인해 주세요.', 'en'), 'Enter start and end times for each period and check their order and overlaps.');
+  assert.equal(localizeStatus('교시 시각을 초기화했어요.', 'ko'), '교시 시각을 초기화했어요.');
+});
+
 test('localizes refresh and sharing results without changing Korean', () => {
   assert.equal(localizeStatus('새로고침 완료', 'en'), 'Refresh complete');
   assert.equal(localizeStatus('서버에 연결했어요. 저장된 시간표를 표시 중이에요.', 'en'), 'Connected to the server. Showing the saved timetable.');
