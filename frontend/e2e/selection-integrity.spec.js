@@ -959,6 +959,19 @@ test('grade comparison accepts a pasted date in the selected week', async ({ pag
   await expect(page.getByText('비교할 시간표가 없어요')).toBeVisible();
 });
 
+test('meal date validation follows selected language', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/' + sharedHash(1));
+  await page.getByRole('button', { name: '급식', exact: true }).click();
+  await page.getByLabel('Language / 언어').selectOption('en');
+  const input = page.getByLabel('Choose date');
+  await input.fill('1899-01-01');
+  await input.blur();
+  await expect(page.locator('#meal-date-error')).toHaveText('Choose a valid date on or after January 1, 1900.');
+  await page.getByLabel('Language / 언어').selectOption('ko');
+  await expect(page.locator('#meal-date-error')).toHaveText('1900년 이후의 올바른 날짜를 선택해 주세요.');
+});
+
 test('meal date accepts continuous keyboard entry', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Native date keyboard entry varies by browser and locale.');
   await mockApi(page);

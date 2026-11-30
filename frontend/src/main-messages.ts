@@ -66,6 +66,8 @@ const fixedMessages: Record<string, string> = {
   '교시 시각을 초기화했어요.': 'Period times have been reset.',
   '현재 화면에만 적용됐어요. 브라우저 저장소를 확인해 주세요.': 'Applied only to this screen. Check browser storage.',
   '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.': 'Could not verify the school in the shared link. Your previous school was kept.',
+  '선택한 주의 날짜를 입력해 주세요.': 'Enter a date in the selected week.',
+  '1900년 이후의 올바른 날짜를 선택해 주세요.': 'Choose a valid date on or after January 1, 1900.',
 };
 
 const retryPrefixes: Record<string, string> = {
