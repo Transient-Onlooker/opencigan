@@ -5,7 +5,13 @@
 - [x] 공식 웹의 Cloudflare Pages 운영에 맞춰 GitHub Actions에서 GitHub Pages 전용 아티팩트 업로드와 배포 작업만 제거했다. 테스트와 프런트엔드 빌드는 유지한다. 커밋 `6f70213` 반영 후 [main CI](https://github.com/Transient-Onlooker/opencigan/actions/runs/46236204114)가 통과했다.
 - 기존 GitHub Pages 설정에는 사용자 정의 도메인이 남아 있고, `transient-onlooker.github.io/opencigan/`은 공식 주소로 리디렉션된다. 저장소에는 기존 출처에 대한 호환 코드가 남아 있다. 공개 코드 검색에서 기존 두 저장소 경로의 직접 참조는 발견하지 못했지만, 북마크·외부 링크 이용 여부는 확인할 수 없다. 사이트 설정, 리디렉션, CORS 및 DNS의 제거는 별도 검토한다.
 
-### 2026-11-29 개발·배포 기준선
+### 2026-11-30 개발·배포 기준선
+
+- main `49a0856` (#416), [main CI 46419068065](https://github.com/Transient-Onlooker/opencigan/actions/runs/46419068065)의 check 및 deploy-gateway 성공. #411~#416 병합 확인. #411 주요 메인 UI 한영 지원, #415 새로고침·공유 피드백 번역, #414 공통 아이콘, #416 API 문서 홈 링크 개선. 다국어·UI 전체 완료는 아님.
+- #402/#412 Worker 자동 배포 운영 활성화 및 최초 성공 [CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757). 최초 성공 전 검증 실패 후 이전 버전 복구 보고. #413 인증된 학교별 조회 HTTP 200·항목 배열 기록. 소스 불변 시 배포 생략 가능; 실제 집계 및 Pages·Pi 전체 최신 적용은 별도 확인한다.
+- 다음 릴리스 게이트는 QA5의 실제 운영 회귀와 집계 대조를 집중 확인하는 것이다. 새 인프라 개편과 전체 리팩터링 반복은 하지 않는다. 기존 개인 알리미·파서 복구 및 데이터 보존 절차를 유지한다.
+
+### 2026-11-29 개발·배포 기준선 (당시 기록)
 
 - main `88d4cf1` (#410), [main CI 46270326888](https://github.com/Transient-Onlooker/opencigan/actions/runs/46270326888) 성공. #374~#410 병합을 확인했다. #411은 미병합이며 완료로 기록하지 않는다.
 - GitHub Pages 자동 배포 제거 #375, main CI 46167438672 성공; #406 후속 기록 유지. Cloudflare Pages·Worker·Pi 구조 유지. 기존 호환 주소의 폐기는 별도 결정이다.
