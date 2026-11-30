@@ -1,6 +1,7 @@
 export function mountSchoolUsage(container: HTMLElement, token: string, base: string): () => void {
   let activeToken = token;
   let controller: AbortController | undefined;
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
   const heading = document.createElement('h2'); heading.textContent = '학교별 조회';
   const note = document.createElement('p'); note.textContent = '보존된 접속 로그의 조회 건수입니다. 시간표와 급식은 서로 다른 학교 식별자를 사용합니다.';
@@ -11,7 +12,13 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
     const option = document.createElement('option'); option.value = value; option.textContent = text; select.append(option);
   }
   label.append(select);
-  const button = document.createElement('button'); button.type = 'submit'; button.textContent = '조회'; form.append(label, button);
+  const button = document.createElement('button'); button.type = 'submit'; button.textContent = '조회';
+  const refreshLabel = document.createElement('label'); refreshLabel.textContent = '자동 갱신';
+  const refreshSelect = document.createElement('select');
+  for (const [value, text] of [['0', '사용 안 함'], ['60', '1분'], ['300', '5분']]) {
+    const option = document.createElement('option'); option.value = value; option.textContent = text; refreshSelect.append(option);
+  }
+  refreshLabel.append(refreshSelect); form.append(label, button, refreshLabel);
   const state = document.createElement('p'); state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
   const results = document.createElement('div'); container.replaceChildren(heading, note, form, state, results);
 
@@ -68,6 +75,14 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
     } finally { if (!disposed && controller === current) button.disabled = false; }
   }
   form.addEventListener('submit', (event) => { event.preventDefault(); void load(); });
+  refreshSelect.addEventListener('change', () => {
+    if (refreshTimer !== undefined) clearInterval(refreshTimer);
+    refreshTimer = undefined;
+    const seconds = Number(refreshSelect.value);
+    if (seconds === 60 || seconds === 300) refreshTimer = setInterval(() => {
+      if (!disposed && activeToken && !button.disabled && document.visibilityState === 'visible') void load();
+    }, seconds * 1000);
+  });
   void load();
-  return () => { disposed = true; controller?.abort(); activeToken = ''; container.replaceChildren(); };
+  return () => { disposed = true; if (refreshTimer !== undefined) clearInterval(refreshTimer); controller?.abort(); activeToken = ''; container.replaceChildren(); };
 }

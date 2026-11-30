@@ -1,5 +1,59 @@
 import { test, expect } from '@playwright/test';
 
+test('school usage auto refresh is opt-in and stops when locked', async ({ page }) => {
+  let requests = 0;
+  await page.clock.install();
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/school-usage?**', route => {
+    requests++;
+    return route.fulfill({ json: { start_day: '2026-11-21', end_day: '2026-11-27', has_more: false, items: [] } });
+  });
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect(page.locator('#admin-content [role="status"]')).toContainText('0개 항목');
+  const refresh = page.getByLabel('자동 갱신');
+  await expect(refresh).toHaveValue('0');
+  await page.clock.fastForward(60000);
+  expect(requests).toBe(1);
+  await refresh.selectOption('60');
+  await page.clock.fastForward(60000);
+  await expect.poll(() => requests).toBe(2);
+  await page.getByRole('button', { name: '잠금', exact: true }).click();
+  await page.clock.fastForward(120000);
+  expect(requests).toBe(2);
+  await expect(page.locator('#admin-content')).toBeEmpty();
+});
+
+test('school usage auto refresh skips an in-flight request and stops on navigation', async ({ page }) => {
+  let requests = 0, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.clock.install();
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/status', route => route.fulfill({ json: { status: 'ok', scope: 'process liveness' } }));
+  await page.route('**/api/v1/admin/school-usage?**', async route => {
+    requests++;
+    if (requests === 2) await pending;
+    await route.fulfill({ json: { start_day: '2026-11-21', end_day: '2026-11-27', has_more: false, items: [] } }).catch(() => {});
+  });
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect(page.locator('#admin-content [role="status"]')).toContainText('0개 항목');
+  await page.getByLabel('자동 갱신').selectOption('60');
+  await page.clock.fastForward(60000);
+  await expect.poll(() => requests).toBe(2);
+  await page.clock.fastForward(60000);
+  expect(requests).toBe(2);
+  await page.getByRole('button', { name: '서비스 상태' }).click();
+  release();
+  await page.clock.fastForward(120000);
+  expect(requests).toBe(2);
+  await expect(page.getByRole('button', { name: '서비스 상태' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('admin login, charts, navigation and lock keep credentials out of URLs and storage', async ({ page }) => {
   const requests = [];
   await page.route('**/api/v1/admin/analytics?**', async (route) => {
