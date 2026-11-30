@@ -2,6 +2,23 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test('suggestions follow the selected language without translating user content', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  await page.route('**/api/v1/suggestions**', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { code: 'duplicate_suggestion' } })
+    : route.fulfill({ json: { suggestions: [{ id: '1', title: '급식 개선', description: '원본 내용', context: null }], nextCursor: null } }));
+  await page.goto('/?view=settings');
+  await page.getByLabel('Language / 언어').selectOption('en');
+  await page.getByText('Suggest a feature', { exact: true }).click();
+  await expect(page.getByText('급식 개선')).toBeVisible();
+  await page.getByLabel('Title', { exact: true }).fill('Example');
+  await page.getByLabel('Description', { exact: true }).fill('Example description');
+  await page.getByRole('button', { name: 'Send suggestion' }).click();
+  await expect(page.locator('.suggestions [role="status"]')).toHaveText('A similar suggestion was submitted recently.');
+  await page.getByLabel('Language / 언어').selectOption('ko');
+  await expect(page.locator('.suggestions [role="status"]')).toHaveText('비슷한 제안이 최근에 접수됐어요.');
+});
+
 test('suggestion UI is hidden when the API is disabled', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
   let requests = 0;
