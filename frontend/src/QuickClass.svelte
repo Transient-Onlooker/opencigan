@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { mainLocale } from './main-locale';
 
   export let grade: number;
@@ -12,7 +13,7 @@
 </script>
 
 <div class="quick-class" aria-label={$mainLocale === 'en' ? 'Quick class selection' : '학급 빠른 전환'}>
-  <label>{$mainLocale === 'en' ? 'Grade' : '학년'} <select value={grade} onchange={selectGrade}>{#each gradeOptions as n}<option value={n}>{$mainLocale === 'en' ? `Grade ${n}` : `${n}학년`}</option>{/each}</select></label>
+  <label><Icon name="grade" /> {$mainLocale === 'en' ? 'Grade' : '학년'} <select value={grade} onchange={selectGrade}>{#each gradeOptions as n}<option value={n}>{$mainLocale === 'en' ? `Grade ${n}` : `${n}학년`}</option>{/each}</select></label>
   {#if showClass}<label>{$mainLocale === 'en' ? 'Class' : '반'} <select value={classroom} onchange={selectClass}>{#if !availableClasses.length}<option value={Number(classroom)}>{$mainLocale === 'en' ? `Class ${classroom}` : `${classroom}반`}</option>{/if}{#each availableClasses as n}<option value={n}>{$mainLocale === 'en' ? `Class ${n}` : `${n}반`}</option>{/each}</select></label>{/if}
   {#if !availableClasses.length}<span class="quick-class-hint">{tableLoading ? ($mainLocale === 'en' ? 'Loading class information...' : '학급 정보를 불러오는 중이에요.') : ($mainLocale === 'en' ? 'No class information is available for this grade.' : '이 학년의 학급 정보가 없어요.')}</span>{/if}
 </div>

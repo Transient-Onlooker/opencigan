@@ -44,7 +44,7 @@
                   {:else}
                     <p class="state-inline">{$mainLocale === 'en' ? (historyCursor ? 'No changes for this class in the loaded records.' : 'No changes were observed for this class this week.') : (historyCursor ? '불러온 기록에 현재 학급의 변경이 없어요.' : '이 주에 수집된 현재 학급의 변경 기록이 없어요.')}</p>
                   {/if}
-                  {#if historyCursor}<button class="secondary-button history-more" disabled={historyLoading} onclick={() => loadHistory(true)}>{$mainLocale === 'en' ? (historyLoading ? 'Loading…' : 'Load earlier changes') : (historyLoading ? '불러오는 중…' : '이전 변경 더 보기')}</button>{/if}
+                  {#if historyCursor}<button class="secondary-button history-more" disabled={historyLoading} onclick={() => loadHistory(true)}><Icon name="week" /> {$mainLocale === 'en' ? (historyLoading ? 'Loading…' : 'Load earlier changes') : (historyLoading ? '불러오는 중…' : '이전 변경 더 보기')}</button>{/if}
                 {:else if !historyLoading}<p class="state-inline">{$mainLocale === 'en' ? 'No changes were observed this week.' : '이 주에 수집된 변경 기록이 없어요.'}</p>{/if}
             </section>
 {/if}
