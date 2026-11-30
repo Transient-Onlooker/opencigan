@@ -783,6 +783,22 @@ test('this week selection wins over a delayed next week and history stays consis
   await expect(panel.getByRole('table')).toContainText('2026-11-09 반2');
 });
 
+test('invalid shared classroom localizes recovery while preserving the saved class', async ({ page }) => {
+  await mockApi(page);
+  await page.addInitScript((saved) => {
+    localStorage.setItem('opensigan-school', JSON.stringify(saved));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '2');
+  }, school);
+  await page.goto('/' + sharedHash(99));
+  await expect(page.getByRole('status').filter({ hasText: '공유 링크의 1학년 99반' })).toBeVisible();
+  await page.getByLabel('Language / 언어').selectOption('en');
+  await expect(page.getByRole('status').filter({ hasText: 'The shared Grade 1, Class 99' })).toContainText('Kept 봄빛고등학교, Grade 1, Class 2.');
+  expect(await page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
+  await page.getByLabel('Language / 언어').selectOption('ko');
+  await expect(page.getByRole('status').filter({ hasText: '공유 링크의 1학년 99반' })).toBeVisible();
+});
+
 test('invalid shared classroom explains why the saved class is retained', async ({ page }) => {
   await mockApi(page);
   await page.addInitScript((saved) => {

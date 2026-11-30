@@ -57,3 +57,11 @@ test('returns Korean and unknown messages unchanged', () => {
   assert.equal(localizeStatus(original, 'ko'), original);
   assert.equal(localizeStatus('새 기능에서 전달된 상태 문구입니다.', 'en'), '새 기능에서 전달된 상태 문구입니다.');
 });
+
+test('localizes shared link recovery without changing school names or class numbers', () => {
+  const value = '공유 링크의 2학년 3반은 선택한 주의 시간표에 없어요. 기존 봄빛고등학교 1학년 4반을 유지했어요.';
+  assert.equal(localizeStatus(value, 'en'), "The shared Grade 2, Class 3 is not in the selected week's timetable. Kept 봄빛고등학교, Grade 1, Class 4.");
+  assert.equal(localizeStatus(value, 'ko'), value);
+  assert.equal(localizeStatus('공유 링크의 필수 정보가 빠졌거나 중복됐어요. 학교와 학급을 직접 선택해 주세요.', 'en'), 'The shared link has missing or duplicate fields. Select a school and class.');
+  assert.equal(localizeStatus('시간표 데이터가 없어 공유 링크의 학년·반을 확인하지 못했어요. 시간표에서 확인할 수 있는 학급을 선택해 주세요.', 'en'), 'Could not verify the shared grade and class because timetable data is unavailable. Select a class available in the timetable.');
+});
