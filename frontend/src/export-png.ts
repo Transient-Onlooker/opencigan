@@ -13,6 +13,7 @@ export interface ExportOptions {
   teacherName: string;
   records: TimetableRecord[];
   dark: boolean;
+  locale?: 'ko' | 'en';
   displaySettings?: DisplaySettings;
 }
 
@@ -23,10 +24,10 @@ function sanitizeFilenamePart(value: string): string {
 }
 
 export function buildExportFilename(options: ExportOptions, extension: 'png' | 'pdf' = 'png'): string {
-  const safeSchool = sanitizeFilenamePart(options.schoolName) || '학교';
+  const safeSchool = sanitizeFilenamePart(options.schoolName) || (options.locale === 'en' ? 'School' : '학교');
   const target = options.view === 'teacher'
-    ? sanitizeFilenamePart(options.teacherName) || '선생님'
-    : `${options.grade || 1}학년${options.classroom || 1}반`;
+    ? sanitizeFilenamePart(options.teacherName) || (options.locale === 'en' ? 'Teacher' : '선생님')
+    : options.locale === 'en' ? `Grade${options.grade || 1}_Class${options.classroom || 1}` : `${options.grade || 1}학년${options.classroom || 1}반`;
   const dateOrWeek = sanitizeFilenamePart(options.view === 'today' ? options.selectedDay : options.week);
   const suffix = `_${options.view}_${dateOrWeek}.${extension}`;
   const available = Math.max(0, 120 - 'Opencigan_'.length - suffix.length - 1);
@@ -43,13 +44,15 @@ function addDate(date: string, offset: number) {
   return value.toISOString().slice(0, 10);
 }
 
-function labelDate(date: string) {
-  return new Intl.DateTimeFormat('ko-KR', { timeZone: 'UTC', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(date + 'T00:00:00Z'));
+function labelDate(date: string, locale: 'ko' | 'en') {
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ko-KR', { timeZone: 'UTC', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(date + 'T00:00:00Z'));
 }
 
 export function createExportGrid(options: ExportOptions) {
   const { view, records, grade, classroom, teacherName, schoolName, selectedDay, week } = options;
   const settings = options.displaySettings ?? defaultDisplaySettings();
+  const locale = options.locale ?? 'ko';
+  const classLabel = (grade: number | string, classroom: number | string) => locale === 'en' ? `Grade ${grade}, Class ${classroom}` : `${grade}학년 ${classroom}반`;
   const dates = view === 'today' ? [selectedDay] : Array.from({ length: 5 }, (_, index) => addDate(week, index));
   const selected = records.filter((lesson) => view === 'teacher'
     ? !!teacherName.trim() && lesson.teacher?.trim() === teacherName.trim() && dates.includes(lesson.date)
@@ -58,17 +61,17 @@ export function createExportGrid(options: ExportOptions) {
   const rows = periods.map((period) => dates.map((date): ExportLesson[] => selected
     .filter((lesson) => lesson.date === date && Number(lesson.period) === period)
     .map((lesson) => ({
-      title: view === 'teacher' ? `${lesson.grade}학년 ${lesson.class}반` : displaySubject(lesson.subject, settings),
+      title: view === 'teacher' ? classLabel(lesson.grade, lesson.class) : displaySubject(lesson.subject, settings),
       detail: view === 'teacher' ? displaySubject(lesson.subject, settings) : settings.showTeachers && lesson.teacher ? displayTeacher(lesson.teacher, settings) : '',
       color: subjectColor(lesson.subject, settings),
     }))));
   return {
     title: schoolName,
-    subtitle: view === 'teacher' ? `${displayTeacher(teacherName.trim(), settings)} 선생님 · ${labelDate(dates[0])} ~ ${labelDate(dates[dates.length - 1])}`
-      : `${grade}학년 ${classroom}반 · ${view === 'today' ? labelDate(selectedDay) : `${labelDate(dates[0])} ~ ${labelDate(dates[dates.length - 1])}`}`,
+    subtitle: view === 'teacher' ? `${displayTeacher(teacherName.trim(), settings)}${locale === 'en' ? ' (Teacher)' : ' 선생님'} · ${labelDate(dates[0], locale)} ~ ${labelDate(dates[dates.length - 1], locale)}`
+      : `${classLabel(grade, classroom)} · ${view === 'today' ? labelDate(selectedDay, locale) : `${labelDate(dates[0], locale)} ~ ${labelDate(dates[dates.length - 1], locale)}`}`,
     columns: dates.map((date) => settings.showDates || view === 'today'
-      ? labelDate(date)
-      : new Intl.DateTimeFormat('ko-KR', { timeZone: 'UTC', weekday: 'short' }).format(new Date(date + 'T00:00:00Z'))),
+      ? labelDate(date, locale)
+      : new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ko-KR', { timeZone: 'UTC', weekday: 'short' }).format(new Date(date + 'T00:00:00Z'))),
     periods,
     rows,
   };
@@ -174,7 +177,7 @@ export async function createTimetablePng(options: ExportOptions) {
   ctx.textAlign = 'center';
   ctx.fillStyle = colors.text;
   ctx.font = `700 17px ${font}`;
-  ctx.fillText('교시', padding + periodWidth / 2, y + 15);
+  ctx.fillText(options.locale === 'en' ? 'Period' : '교시', padding + periodWidth / 2, y + 15);
   grid.columns.forEach((column, index) => ctx.fillText(column, padding + periodWidth + cellWidth * (index + .5), y + 15));
   y += 52;
   const verticals = [padding, padding + periodWidth, ...grid.columns.map((_, index) => padding + periodWidth + cellWidth * (index + 1))];
@@ -284,7 +287,7 @@ export async function shareTimetablePng(options: ExportOptions): Promise<'shared
     const file = new File([blob], filename, { type: 'image/png' });
     try {
       if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: `${options.schoolName} 시간표` });
+        await navigator.share({ files: [file], title: `${options.schoolName} ${options.locale === 'en' ? 'Timetable' : '시간표'}` });
         return 'shared';
       }
     } catch (error) {

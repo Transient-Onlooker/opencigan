@@ -768,7 +768,7 @@
     return {
       view: timetableView as ExportOptions['view'], schoolName: school.name,
       grade: Number(grade), classroom: Number(classroom), week, selectedDay,
-      teacherName: selectedTeacherName, records: timetable.records, dark: isDark, displaySettings,
+      teacherName: selectedTeacherName, records: timetable.records, dark: isDark, displaySettings, locale: $mainLocale,
     };
   }
   async function exportTimetable(format: 'PNG' | 'PDF') {

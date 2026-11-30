@@ -46,6 +46,21 @@ test('teacher view retains all classes at the same period', () => {
   assert.equal(unselected.periods.length, 0);
 });
 
+test('English export localizes labels but preserves school, subject and teacher names', () => {
+  const english = { ...options, locale: 'en' };
+  const grid = createExportGrid(english);
+  assert.equal(grid.title, 'A고등학교');
+  assert.match(grid.subtitle, /Grade 1, Class 2/);
+  assert.match(grid.columns[0], /Mon/);
+  assert.equal(grid.rows[0][0][0].title, '긴 과목명');
+  assert.equal(grid.rows[0][0][0].detail, '김철수');
+  assert.match(buildExportFilename(english, 'pdf'), /Grade1_Class2/);
+  const teacherGrid = createExportGrid({ ...english, view: 'teacher', teacherName: '김철수' });
+  assert.equal(teacherGrid.rows[0][0][0].title, 'Grade 1, Class 2');
+  assert.match(teacherGrid.subtitle, /김철수 \(Teacher\)/);
+  assert.match(createExportGrid(options).subtitle, /1학년 2반/);
+});
+
 test('today view exports only the chosen date', () => {
   const grid = createExportGrid({ ...options, view: 'today', selectedDay: '2026-11-10' });
   assert.equal(grid.columns.length, 1);
@@ -226,6 +241,10 @@ test('createTimetablePng handles empty periods and multiple lessons without thro
   assert.ok(filledTexts.includes('—'), '빈 교시에 em-dash 플레이스홀더가 그려져야 합니다.');
   assert.ok(filledTexts.includes('인공지능 수학'));
   assert.ok(filledTexts.includes('심화 정보통신'));
+  filledTexts.length = 0;
+  await sandbox.exports.createTimetablePng({ ...multiOptions, locale: 'en' });
+  assert.ok(filledTexts.includes('Period'));
+  assert.ok(filledTexts.includes('인공지능 수학'));
   await sandbox.exports.createTimetablePng({ ...multiOptions, records: [
     { ...multipleLessons[0], subject: '가'.repeat(1000) },
   ] });
