@@ -1,6 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
+test('home link uses the navigation style and remains keyboard accessible', async ({ page }) => {
+  await page.goto('/api-docs.html');
+  const home = page.getByRole('link', { name: '← Opencigan' });
+  await expect(home).toHaveAttribute('href', '/');
+  await expect(home).toHaveCSS('text-decoration-line', 'none');
+  await page.keyboard.press('Tab');
+  await expect(home).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test('playground sends timetable filters and timed calendar parameters safely', async ({ page }) => {
   const requests = [];
   await page.route('https://api.example.test/api/v1/**', async (route) => {
