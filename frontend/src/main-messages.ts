@@ -48,6 +48,23 @@ const fixedMessages: Record<string, string> = {
   '제안을 보내지 못했어요. 다시 시도해 주세요.': 'Could not send your suggestion. Please try again.',
   '제안을 접수했어요. 검토 후 공개 목록에 표시될 수 있어요.': 'Suggestion received. It may appear in the public list after review.',
   '연결하지 못했어요. 다시 시도해 주세요.': 'Could not connect. Please try again.',
+  '현재 학급에 학교 기본 설정을 다시 적용했어요.': 'School defaults have been restored for this class.',
+  '현재 학교의 시간표 표시 설정을 초기화했어요.': 'Timetable display settings for this school have been reset.',
+  '현재 학급의 표시 설정을 파일로 저장했어요.': 'Display settings for this class have been saved to a file.',
+  '현재 학교의 표시 설정과 교시 시각을 파일로 저장했어요.': 'Display settings and period times for this school have been saved to a file.',
+  '설정 파일은 64KB 이하여야 해요.': 'The settings file must be no larger than 64 KB.',
+  '학교가 변경되어 설정을 적용하지 않았어요.': 'Settings were not applied because the school changed.',
+  '학급이 변경되어 설정을 적용하지 않았어요.': 'Settings were not applied because the class changed.',
+  '브라우저 저장소에 설정을 저장하지 못했어요.': 'Could not save settings to browser storage.',
+  '현재 학급의 표시 설정을 복원했어요.': 'Display settings for this class have been restored.',
+  '기존 요일별 시각이 백업의 공통 시각과 겹쳐 복원하지 않았어요.': 'Settings were not restored because existing weekday times conflict with the backup’s common times.',
+  '현재 학교의 설정을 복원했어요.': 'Settings for this school have been restored.',
+  '계산된 시각을 입력했어요. 확인 후 시각 저장을 눌러 주세요.': 'Calculated times have been entered. Check them and save the times.',
+  '각 교시의 시작·종료 시각을 모두 입력하고, 시간 순서와 겹침 여부를 확인해 주세요.': 'Enter start and end times for each period and check their order and overlaps.',
+  '요일별 시작·종료 시각과 공통 시각의 순서·겹침을 확인해 주세요.': 'Check the order and overlaps of weekday and common start and end times.',
+  '이 학교의 교시 시각을 저장했어요.': 'Period times for this school have been saved.',
+  '교시 시각을 초기화했어요.': 'Period times have been reset.',
+  '현재 화면에만 적용됐어요. 브라우저 저장소를 확인해 주세요.': 'Applied only to this screen. Check browser storage.',
 };
 
 const retryPrefixes: Record<string, string> = {
