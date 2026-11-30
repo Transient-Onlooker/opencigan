@@ -38,6 +38,8 @@ const fixedMessages: Record<string, string> = {
   'PDF 파일을 만드는 중…': 'Creating PDF file…',
   'PNG 다운로드를 시작했어요.': 'PNG download started.',
   'PDF 다운로드를 시작했어요.': 'PDF download started.',
+  '저장할 수업 정보가 없어요.': 'There are no lessons to save.',
+  '이 브라우저에서는 이미지 저장을 지원하지 않아요.': 'This browser does not support saving images.',
   '제안 목록을 불러오지 못했어요. 다시 시도해 주세요.': 'Could not load suggestions. Please try again.',
   '목록을 불러오지 못했어요.': 'Could not load suggestions.',
   '제목과 내용을 입력해 주세요.': 'Enter a title and description.',

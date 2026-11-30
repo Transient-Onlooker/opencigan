@@ -22,6 +22,9 @@ test('language selection persists without changing school data', async ({ page }
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { name: '봄빛고등학교' })).toBeVisible();
   await expect(page.getByText('수학', { exact: true }).first()).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save or share image' }).click();
+  expect((await download).suggestedFilename()).toMatch(/봄빛고등학교_Grade1_Class1.*\.png$/);
   const dateHelp = page.getByRole('button', { name: 'Timetable date range help' });
   await expect(dateHelp).toBeVisible();
   await dateHelp.click();
