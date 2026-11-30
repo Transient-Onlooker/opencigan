@@ -1,12 +1,15 @@
 import './admin.css';
 import './webhooks.css';
 import './standalone-theme';
+import { readLocale, saveLocale, type Locale } from './locale';
+import { applyWebhookLocale } from './webhooks-i18n';
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 const input = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
 const scheduleSubjects = () => document.querySelector<HTMLTextAreaElement>('#schedule-subjects')!;
 const select = (id: string) => document.querySelector<HTMLSelectElement>(`#${id}`)!;
 const state = document.querySelector<HTMLElement>('#state')!;
+const languageSelect = select('language');
 const manage = document.querySelector<HTMLElement>('#manage')!;
 const table = document.querySelector<HTMLElement>('#deliveries')!;
 const templateBody = document.querySelector<HTMLTextAreaElement>('#template-body')!;
@@ -25,6 +28,140 @@ let controller = new AbortController();
 let rotationToken = '';
 let actionRunning = false;
 let scheduleSubjectsContract = false;
+let locale: Locale = 'ko';
+try { locale = readLocale(window.localStorage); } catch { /* Storage may be unavailable. */ }
+let stateMessage = '';
+let templatePreviewError = '';
+let scopeParts: { school: string; grade: number; classroom: number; provider: string; dropped: number } | null = null;
+let deliveryItems: Array<{ event_id: string; state: string; attempts: number; last_status?: number | null; next_at?: number | null }> = [];
+
+const englishMessages: Record<string, string> = {
+  'API가 연결된 배포 주소에서 이용해 주세요.': 'Please use a deployment connected to the API.',
+  '구독 ID와 관리 토큰을 확인해 주세요.': 'Check the subscription ID and management token.',
+  '요청이 많아요. 잠시 후 다시 시도해 주세요.': 'There have been too many requests. Please try again shortly.',
+  '서버에서 알림 기능을 사용할 수 없어요.': 'Notifications are unavailable on the server.',
+  '요청을 처리하지 못했어요.': 'Could not complete the request.',
+  '요청을 처리하지 못했어요. ({status})': 'Could not complete the request. ({status})',
+  '요청을 처리하지 못했어요. ({statusCode})': 'Could not complete the request. ({statusCode})',
+  '다음 처리 시각': 'Next processing time', '성공 확인 시각': 'Delivery confirmed',
+  '대기': 'Pending', '전송 중': 'Sending', '성공': 'Delivered', '실패': 'Failed', '취소': 'Canceled',
+  '구독 정보를 불러왔어요.': 'Subscription loaded.',
+  '원본 과목명과 정확히 일치하는 오늘 수업을 모아 알립니다. 선택한 요일·교시·과목·교사 조건도 적용됩니다.': 'Sends one reminder for today’s lessons whose original subject names exactly match. Selected weekday, period, subject, and teacher filters also apply.',
+  '선택한 조건에 맞는 당일 관측 변경을 모아 알립니다. 변경이 없으면 보내지 않습니다.': 'Sends a summary of observed changes today that match the selected filters. Nothing is sent when there are no changes.',
+  '선택한 조건에 맞는 변경이 관측되면 알림을 대기열에 추가합니다.': 'Queues a notification when an observed change matches the selected filters.',
+  '준비할 과목을 한 개 이상 입력해 주세요.': 'Enter at least one subject to prepare for.',
+  '준비할 과목은 최대 10개까지 입력할 수 있어요.': 'You can enter up to 10 subjects.',
+  '과목명은 각각 50자 이내로 입력해 주세요.': 'Each subject name must be 50 characters or fewer.',
+  '중복된 과목을 제거해 주세요.': 'Remove duplicate subjects.',
+  '알림 일정을 저장했어요.': 'Notification schedule saved.',
+  '예약 알림을 껐어요.': 'Scheduled notifications turned off.',
+  '클립보드를 사용할 수 없는 환경입니다.': 'Clipboard access is unavailable in this environment.',
+  '관리 링크를 클립보드에 복사했어요. 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있으니 주의하세요.': 'Management link copied. Sharing or bookmarking the link or token may expose access to this subscription.',
+  '템플릿 내용을 입력해 주세요.': 'Enter template text.',
+  '템플릿은 1,200자 이내로 입력해 주세요.': 'Template text must be 1,200 characters or fewer.',
+  '닫는 중괄호가 없는 변수가 있어요.': 'A variable is missing its closing brace.',
+  '지원하지 않는 변수예요: {variable}': 'Unsupported variable: {variable}',
+  '짝이 맞지 않는 중괄호가 있어요.': 'There is an unmatched brace.',
+  'Discord 임베드 미리보기': 'Discord embed preview',
+  'Google Chat 메시지 미리보기': 'Google Chat message preview',
+  'Discord 메시지 미리보기': 'Discord message preview',
+  '입력한 템플릿을 확인해 주세요.': 'Check the template text.',
+  '미리보기를 불러오지 못했어요.': 'Could not load the preview.',
+  '템플릿 응답을 확인하지 못했어요.': 'Could not validate the template response.',
+  '기본 템플릿으로 초기화했어요.': 'Reset to the default template.',
+  '알림 템플릿을 저장했어요.': 'Notification template saved.',
+  '주소에서 관리 정보를 지우지 못했어요. 주소를 직접 지우고 다시 시도해 주세요.': 'Could not remove management credentials from the address. Remove them manually and try again.',
+  '관리 링크의 형식이 올바르지 않아요.': 'The management link is invalid.',
+  '구독을 만들었어요. 관리 링크 복사 버튼을 누르거나 아래 ID와 관리 토큰을 안전한 곳에 보관하세요. 관리 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있어요. 토큰은 다시 표시되지 않아요.': 'Subscription created. Copy the management link or store the ID and token below somewhere safe. Sharing or bookmarking the link or token may expose access. The token will not be shown again.',
+  '관리 정보를 변경했어요. 진행 중이던 변경 요청은 처리 여부를 다시 확인해 주세요.': 'Management credentials changed. Check whether the in-progress request completed.',
+  '새 링크를 안전하게 보관한 다음 교체하세요.': 'Save the new link somewhere safe before replacing the current one.',
+  '새 관리 링크를 준비하지 못했어요.': 'Could not prepare a new management link.',
+  '새 링크를 복사했어요. 다른 사람과 공유하지 마세요.': 'New link copied. Do not share it with anyone.',
+  '새 링크를 먼저 안전하게 보관해 주세요.': 'Save the new link somewhere safe first.',
+  '기존 관리 링크가 작동하지 않게 됩니다. 교체할까요?': 'The current management link will stop working. Replace it?',
+  '이전 구독의 관리 링크가 교체됐어요. 보관한 새 링크를 사용해 주세요.': 'The previous subscription’s management link was replaced. Use the new link you saved.',
+  '관리 링크를 교체했어요. 이전 링크는 작동하지 않습니다.': 'Management link replaced. The previous link no longer works.',
+  '교체 결과를 확인하지 못했어요. 보관한 새 링크와 기존 링크로 각각 확인해 주세요.': 'Could not confirm the replacement. Check using both the saved new link and the previous link.',
+  '방해 금지 시작과 종료를 서로 다르게 입력해 주세요.': 'Quiet hours must have different start and end times.',
+  '알림 조건을 저장했어요.': 'Notification filters saved.',
+  '전송 주소를 변경했어요.': 'Destination address updated.',
+  '테스트 알림을 대기열에 넣었어요. 전송 상태를 확인해 주세요.': 'Test notification queued. Check its delivery status.',
+  '전송 상태를 새로 불러왔어요.': 'Delivery status refreshed.',
+  '이 구독과 대기 중인 알림을 삭제할까요?': 'Delete this subscription and its pending notifications?',
+  '구독을 삭제했어요.': 'Subscription deleted.',
+  '관리 정보를 지웠어요.': 'Management credentials cleared.',
+  '구독 범위: {school} · Grade {grade}, Class {classroom} · {provider} · {dropped} dropped': 'Subscription: {school} · Grade {grade}, Class {classroom} · {provider} · {dropped} dropped',
+};
+
+function t(message: string): string {
+  if (locale === 'ko') return message;
+  const exact = englishMessages[message];
+  if (exact) return exact;
+  const requestStatus = message.match(/^요청을 처리하지 못했어요\. \((\d+)\)$/);
+  if (requestStatus) return `Could not complete the request. (${requestStatus[1]})`;
+  const unsupportedVariable = message.match(/^지원하지 않는 변수예요: (.+)$/);
+  if (unsupportedVariable) return `Unsupported variable: ${unsupportedVariable[1]}`;
+  return message;
+}
+
+function setState(message: string) {
+  stateMessage = message;
+  state.textContent = t(message);
+}
+
+function renderScope() {
+  if (!scopeParts) return;
+  const { school, grade, classroom, provider, dropped } = scopeParts;
+  document.querySelector('#scope')!.textContent = locale === 'en'
+    ? `Subscription: ${school} · Grade ${grade}, Class ${classroom} · ${provider} · ${dropped} dropped`
+    : `${school} · ${grade}학년 ${classroom}반 · ${provider} · 누락 ${dropped}건`;
+}
+
+function renderDeliveries() {
+  table.replaceChildren();
+  const states: Record<string, string> = { pending: '대기', leased: '전송 중', delivered: '성공', failed: '실패', canceled: '취소' };
+  for (const item of deliveryItems) {
+    const row = document.createElement('tr');
+    for (const value of [item.event_id, t(states[item.state] ?? item.state), item.attempts, item.last_status ?? '—']) {
+      const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
+    }
+    const appendTime = (kind: 'next' | 'success', timestampValue: number | null | undefined) => {
+      const cell = document.createElement('td');
+      if (timestampValue !== null && timestampValue !== undefined &&
+          ((kind === 'next' && item.state === 'pending') || (kind === 'success' && item.state === 'delivered'))) {
+        const timestamp = new Date(timestampValue * 1000);
+        if (!Number.isNaN(timestamp.getTime())) {
+          const time = document.createElement('time');
+          time.dateTime = timestamp.toISOString();
+          const localTime = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+          time.textContent = localTime;
+          time.setAttribute('aria-label', `${t(kind === 'next' ? '다음 처리 시각' : '성공 확인 시각')}: ${localTime}`);
+          cell.append(time);
+        }
+      }
+      row.append(cell);
+    };
+    appendTime('next', item.next_at);
+    appendTime('success', item.next_at);
+    table.append(row);
+  }
+}
+
+function setLocale(next: Locale) {
+  locale = next;
+  languageSelect.value = locale;
+  try { saveLocale(window.localStorage, locale); } catch { /* Language remains usable without storage. */ }
+  applyWebhookLocale(locale);
+  setState(stateMessage);
+  renderScope();
+  renderDeliveries();
+  updateScheduleFields();
+  const templateError = validateTemplate(templateBody.value);
+  templateErrors.textContent = t(templateError);
+  if (templatePreviewError) templatePreview.textContent = t(templatePreviewError);
+  if (templatePreview.dataset.format === 'embed') templatePreviewFormat.textContent = t('Discord 임베드 미리보기');
+  else templatePreviewFormat.textContent = t(templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
+}
 
 async function call(path: string, method = 'GET', payload?: unknown, authenticated = true) {
   const active = controller;
@@ -50,7 +187,7 @@ async function run(action: () => Promise<void>) {
   actionRunning = true;
   buttons.forEach((button) => { if (button.id !== 'lock') button.disabled = true; });
   const active = controller;
-  try { await action(); } catch (error) { if (!active.signal.aborted) state.textContent = error instanceof Error ? error.message : '요청을 처리하지 못했어요.'; }
+  try { await action(); } catch (error) { if (!active.signal.aborted) setState(error instanceof Error ? error.message : '요청을 처리하지 못했어요.'); }
   finally { if (active === controller) { actionRunning = false; buttons.forEach((button) => { button.disabled = false; }); } }
 }
 
@@ -61,10 +198,10 @@ function reset() {
   previewRevision += 1;
   input('id').value = ''; input('token').value = ''; input('destination').value = ''; input('new-destination').value = '';
   clearRotation();
-  manage.hidden = true; table.replaceChildren();
+  manage.hidden = true; table.replaceChildren(); deliveryItems = []; scopeParts = null;
   document.querySelector<HTMLFormElement>('#filters')!.reset(); document.querySelector('#scope')!.textContent = '';
   templateProvider = ''; templateBody.value = templateDefaults; templateFormat.value = 'text';
-  templateFormat.disabled = false; templateSave.disabled = true; templateErrors.textContent = '';
+  templateFormat.disabled = false; templateSave.disabled = true; templateErrors.textContent = ''; templatePreviewError = '';
   templateBody.removeAttribute('aria-invalid'); templatePreview.textContent = '';
   templatePreview.dataset.format = 'text'; templatePreview.dataset.invalid = 'false'; templatePreviewFormat.textContent = '';
   document.querySelector<HTMLElement>('#schedule-editor')!.hidden = true;
@@ -81,41 +218,8 @@ function clearRotation() {
 
 async function loadDeliveries(path: string) {
   const result = await call(`${path}/deliveries`);
-  table.replaceChildren();
-  const states: Record<string, string> = { pending: '대기', leased: '전송 중', delivered: '성공', failed: '실패', canceled: '취소' };
-  for (const item of result.deliveries) {
-    const row = document.createElement('tr');
-    for (const value of [item.event_id, states[item.state] ?? item.state, item.attempts, item.last_status ?? '—']) {
-      const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
-    }
-    const nextAt = document.createElement('td');
-    if (item.state === 'pending' && typeof item.next_at === 'number') {
-      const timestamp = new Date(item.next_at * 1000);
-      if (!Number.isNaN(timestamp.getTime())) {
-        const time = document.createElement('time');
-        time.dateTime = timestamp.toISOString();
-        const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
-        time.textContent = localTime;
-        time.setAttribute('aria-label', `다음 처리 시각: ${localTime}`);
-        nextAt.append(time);
-      }
-    }
-    row.append(nextAt);
-    const completedAt = document.createElement('td');
-    if (item.state === 'delivered' && typeof item.next_at === 'number') {
-      const timestamp = new Date(item.next_at * 1000);
-      if (!Number.isNaN(timestamp.getTime())) {
-        const time = document.createElement('time');
-        time.dateTime = timestamp.toISOString();
-        const localTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
-        time.textContent = localTime;
-        time.setAttribute('aria-label', `성공 확인 시각: ${localTime}`);
-        completedAt.append(time);
-      }
-    }
-    row.append(completedAt);
-    table.append(row);
-  }
+  deliveryItems = result.deliveries;
+  renderDeliveries();
 }
 
 async function load() {
@@ -139,9 +243,10 @@ async function load() {
   input('subject').value = f.subject ?? ''; input('teacher').value = f.teacher ?? '';
   select('weekday').value = String(f.weekday ?? ''); input('period').value = String(f.period ?? ''); select('kind').value = f.type ?? '';
   input('quiet-start').value = f.quietHours?.start ?? ''; input('quiet-end').value = f.quietHours?.end ?? '';
-  document.querySelector('#scope')!.textContent = `${result.school} · ${result.grade}학년 ${result.classroom}반 · ${result.provider} · 누락 ${result.dropped_events}건`;
+  scopeParts = { school: result.school, grade: result.grade, classroom: result.classroom, provider: result.provider, dropped: result.dropped_events };
+  renderScope();
   await loadDeliveries(path); manage.hidden = false;
-  state.textContent = '구독 정보를 불러왔어요.';
+  setState('구독 정보를 불러왔어요.');
 }
 
 async function loadSchedule(path: string, token: string, active: AbortController) {
@@ -175,11 +280,11 @@ async function loadSchedule(path: string, token: string, active: AbortController
 function updateScheduleFields() {
   const mode = select('schedule-mode').value;
   const subject = mode === 'subject_prep';
-  document.querySelector<HTMLElement>('#schedule-explanation')!.textContent = subject
+  document.querySelector<HTMLElement>('#schedule-explanation')!.textContent = t(subject
     ? '원본 과목명과 정확히 일치하는 오늘 수업을 모아 알립니다. 선택한 요일·교시·과목·교사 조건도 적용됩니다.'
     : mode === 'daily_summary'
       ? '선택한 조건에 맞는 당일 관측 변경을 모아 알립니다. 변경이 없으면 보내지 않습니다.'
-      : '선택한 조건에 맞는 변경이 관측되면 알림을 대기열에 추가합니다.';
+      : '선택한 조건에 맞는 변경이 관측되면 알림을 대기열에 추가합니다.');
   document.querySelector<HTMLElement>('#schedule-time-label')!.hidden = mode === 'immediate';
   input('schedule-time').required = mode !== 'immediate';
   document.querySelector<HTMLElement>('#schedule-subject-label')!.hidden = !subject;
@@ -210,7 +315,7 @@ document.querySelector('#schedule-form')!.addEventListener('submit', (event) => 
     await call(`${path}/schedule`, 'PUT', payload);
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
     scheduleSubjectsContract = Boolean(subjects && subjects.length > 1);
-    state.textContent = '알림 일정을 저장했어요.';
+    setState('알림 일정을 저장했어요.');
   });
 });
 document.querySelector('#schedule-reset')!.addEventListener('click', () => {
@@ -220,7 +325,7 @@ document.querySelector('#schedule-reset')!.addEventListener('click', () => {
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
     select('schedule-mode').value = 'immediate'; input('schedule-time').value = '07:30';
     scheduleSubjectsContract = false; scheduleSubjects().value = '체육'; updateScheduleFields();
-    state.textContent = '예약 알림을 껐어요.';
+    setState('예약 알림을 껐어요.');
   });
 });
 
@@ -233,7 +338,7 @@ async function copyLink() {
   const link = `${location.origin}${location.pathname}#id=${id}&token=${token}`;
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(link);
-    state.textContent = '관리 링크를 클립보드에 복사했어요. 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있으니 주의하세요.';
+    setState('관리 링크를 클립보드에 복사했어요. 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있으니 주의하세요.');
   } else {
     throw new Error('클립보드를 사용할 수 없는 환경입니다.');
   }
@@ -267,18 +372,20 @@ function setPreview(payload: Record<string, unknown>) {
     ? (payload.embeds[0] as Record<string, unknown> | undefined)?.description
     : '');
   templatePreview.textContent = typeof content === 'string' ? content : '';
+  templatePreviewError = '';
   templatePreview.dataset.format = embed ? 'embed' : 'text';
   templatePreview.dataset.invalid = 'false';
-  templatePreviewFormat.textContent = embed ? 'Discord 임베드 미리보기' : templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기';
+  templatePreviewFormat.textContent = t(embed ? 'Discord 임베드 미리보기' : templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
 }
 
 async function previewTemplate() {
   const revision = ++previewRevision;
   const invalid = validateTemplate(templateBody.value);
-  templateErrors.textContent = invalid;
+  templateErrors.textContent = t(invalid);
   templateBody.setAttribute('aria-invalid', String(Boolean(invalid)));
   if (invalid) {
-    templatePreview.textContent = '입력한 템플릿을 확인해 주세요.';
+    templatePreviewError = '입력한 템플릿을 확인해 주세요.';
+    templatePreview.textContent = t(templatePreviewError);
     templatePreview.dataset.invalid = 'true';
     return;
   }
@@ -287,7 +394,8 @@ async function previewTemplate() {
     if (revision === previewRevision) setPreview(result.payload);
   } catch (error) {
     if (!controller.signal.aborted && revision === previewRevision) {
-      templatePreview.textContent = error instanceof Error ? error.message : '미리보기를 불러오지 못했어요.';
+      templatePreviewError = error instanceof Error ? error.message : '미리보기를 불러오지 못했어요.';
+      templatePreview.textContent = t(templatePreviewError);
       templatePreview.dataset.invalid = 'true';
     }
   }
@@ -327,18 +435,18 @@ document.querySelector('#template-reset')!.addEventListener('click', () => {
     await call(`${path}/template`, 'DELETE');
     templateBody.value = templateDefaults; templateFormat.value = 'text';
     await previewTemplate();
-    state.textContent = '기본 템플릿으로 초기화했어요.';
+    setState('기본 템플릿으로 초기화했어요.');
   });
 });
 templateSave.addEventListener('click', () => {
   void run(async () => {
     const invalid = validateTemplate(templateBody.value);
-    templateErrors.textContent = invalid;
+    templateErrors.textContent = t(invalid);
     templateBody.setAttribute('aria-invalid', String(Boolean(invalid)));
     if (invalid) return;
     await call(`${subscriptionPath()}/template`, 'PUT', templatePayload());
     await previewTemplate();
-    state.textContent = '알림 템플릿을 저장했어요.';
+    setState('알림 템플릿을 저장했어요.');
   });
 });
 
@@ -349,7 +457,7 @@ function initFromFragment() {
     history.replaceState(null, '', location.pathname + location.search);
   } catch {
     reset(); input('token').type = 'password';
-    state.textContent = '주소에서 관리 정보를 지우지 못했어요. 주소를 직접 지우고 다시 시도해 주세요.';
+    setState('주소에서 관리 정보를 지우지 못했어요. 주소를 직접 지우고 다시 시도해 주세요.');
     return;
   }
   const raw = hash.replace(/^#/, '');
@@ -362,7 +470,7 @@ function initFromFragment() {
     input('id').value = id; input('token').value = token; void run(load);
   } else {
     reset(); input('token').type = 'password';
-    state.textContent = '관리 링크의 형식이 올바르지 않아요.';
+    setState('관리 링크의 형식이 올바르지 않아요.');
   }
 }
 
@@ -371,7 +479,7 @@ document.querySelector('#create')!.addEventListener('submit', (event) => {
   void run(async () => {
     const result = await call('', 'POST', { school: input('school').value.trim(), grade: Number(input('grade').value), class: Number(input('classroom').value), destination: input('destination').value }, false);
     input('destination').value = ''; input('id').value = result.id; input('token').value = result.token; input('token').type = 'text';
-    state.textContent = '구독을 만들었어요. 관리 링크 복사 버튼을 누르거나 아래 ID와 관리 토큰을 안전한 곳에 보관하세요. 관리 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있어요. 토큰은 다시 표시되지 않아요.';
+    setState('구독을 만들었어요. 관리 링크 복사 버튼을 누르거나 아래 ID와 관리 토큰을 안전한 곳에 보관하세요. 관리 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있어요. 토큰은 다시 표시되지 않아요.');
   });
 });
 document.querySelector('#connect')!.addEventListener('submit', (event) => { event.preventDefault(); input('token').type = 'password'; void run(load); });
@@ -383,7 +491,7 @@ for (const id of ['id', 'token']) input(id).addEventListener('input', () => {
   window.clearTimeout(previewTimer); previewRevision += 1;
   manage.hidden = true; table.replaceChildren(); clearRotation();
   buttons.forEach((button) => { button.disabled = false; });
-  if (wasBusy) state.textContent = '관리 정보를 변경했어요. 진행 중이던 변경 요청은 처리 여부를 다시 확인해 주세요.';
+  if (wasBusy) setState('관리 정보를 변경했어요. 진행 중이던 변경 요청은 처리 여부를 다시 확인해 주세요.');
 });
 document.querySelector('#prepare-rotation')!.addEventListener('click', () => {
   try {
@@ -393,16 +501,16 @@ document.querySelector('#prepare-rotation')!.addEventListener('click', () => {
     input('rotation-link').value = `${location.origin}${location.pathname}#id=${input('id').value.trim()}&token=${rotationToken}`;
     input('rotation-saved').checked = false;
     document.querySelector<HTMLElement>('#rotation')!.hidden = false;
-    state.textContent = '새 링크를 안전하게 보관한 다음 교체하세요.';
-  } catch { state.textContent = '새 관리 링크를 준비하지 못했어요.'; }
+    setState('새 링크를 안전하게 보관한 다음 교체하세요.');
+  } catch { setState('새 관리 링크를 준비하지 못했어요.'); }
 });
 document.querySelector('#copy-rotation')!.addEventListener('click', () => { void run(async () => {
   await navigator.clipboard.writeText(input('rotation-link').value);
-  state.textContent = '새 링크를 복사했어요. 다른 사람과 공유하지 마세요.';
+  setState('새 링크를 복사했어요. 다른 사람과 공유하지 마세요.');
 }); });
 document.querySelector('#rotate-token')!.addEventListener('click', () => {
-  if (!rotationToken || !input('rotation-saved').checked) { state.textContent = '새 링크를 먼저 안전하게 보관해 주세요.'; return; }
-  if (!window.confirm('기존 관리 링크가 작동하지 않게 됩니다. 교체할까요?')) return;
+  if (!rotationToken || !input('rotation-saved').checked) { setState('새 링크를 먼저 안전하게 보관해 주세요.'); return; }
+  if (!window.confirm(t('기존 관리 링크가 작동하지 않게 됩니다. 교체할까요?'))) return;
   void run(async () => {
     const newToken = rotationToken;
     const active = controller;
@@ -413,13 +521,13 @@ document.querySelector('#rotate-token')!.addEventListener('click', () => {
       if (active.signal.aborted) return;
       if (result?.rotated !== true) throw new Error('invalid rotation response');
       if (input('id').value !== originalId || input('token').value !== originalToken) {
-        state.textContent = '이전 구독의 관리 링크가 교체됐어요. 보관한 새 링크를 사용해 주세요.';
+        setState('이전 구독의 관리 링크가 교체됐어요. 보관한 새 링크를 사용해 주세요.');
         return;
       }
       input('token').value = newToken; input('token').type = 'password'; clearRotation();
-      state.textContent = '관리 링크를 교체했어요. 이전 링크는 작동하지 않습니다.';
+      setState('관리 링크를 교체했어요. 이전 링크는 작동하지 않습니다.');
     } catch {
-      if (!active.signal.aborted) state.textContent = '교체 결과를 확인하지 못했어요. 보관한 새 링크와 기존 링크로 각각 확인해 주세요.';
+      if (!active.signal.aborted) setState('교체 결과를 확인하지 못했어요. 보관한 새 링크와 기존 링크로 각각 확인해 주세요.');
     }
   });
 });
@@ -432,20 +540,23 @@ document.querySelector('#filters')!.addEventListener('submit', (event) => {
     if (select('kind').value) filters.type = select('kind').value;
     const start = input('quiet-start').value, end = input('quiet-end').value;
     if (start || end) { if (!start || !end || start === end) throw new Error('방해 금지 시작과 종료를 서로 다르게 입력해 주세요.'); filters.quietHours = { start, end }; }
-    await call(subscriptionPath(), 'PUT', { filters }); state.textContent = '알림 조건을 저장했어요.';
+    await call(subscriptionPath(), 'PUT', { filters }); setState('알림 조건을 저장했어요.');
   });
 });
 document.querySelector('#destination-form')!.addEventListener('submit', (event) => {
   event.preventDefault(); void run(async () => {
     await call(subscriptionPath(), 'PUT', { destination: input('new-destination').value });
     input('new-destination').value = '';
-    state.textContent = '전송 주소를 변경했어요.';
+    setState('전송 주소를 변경했어요.');
   });
 });
-document.querySelector('#test')!.addEventListener('click', () => { void run(async () => { const path = subscriptionPath(); await call(`${path}/test`, 'POST'); await loadDeliveries(path); state.textContent = '테스트 알림을 대기열에 넣었어요. 전송 상태를 확인해 주세요.'; }); });
-document.querySelector('#refresh')!.addEventListener('click', () => { void run(async () => { await loadDeliveries(subscriptionPath()); state.textContent = '전송 상태를 새로 불러왔어요.'; }); });
-document.querySelector('#delete')!.addEventListener('click', () => { if (!window.confirm('이 구독과 대기 중인 알림을 삭제할까요?')) return; void run(async () => { await call(subscriptionPath(), 'DELETE'); reset(); state.textContent = '구독을 삭제했어요.'; }); });
-document.querySelector('#lock')!.addEventListener('click', () => { reset(); input('token').type = 'password'; state.textContent = '관리 정보를 지웠어요.'; });
+document.querySelector('#test')!.addEventListener('click', () => { void run(async () => { const path = subscriptionPath(); await call(`${path}/test`, 'POST'); await loadDeliveries(path); setState('테스트 알림을 대기열에 넣었어요. 전송 상태를 확인해 주세요.'); }); });
+document.querySelector('#refresh')!.addEventListener('click', () => { void run(async () => { await loadDeliveries(subscriptionPath()); setState('전송 상태를 새로 불러왔어요.'); }); });
+document.querySelector('#delete')!.addEventListener('click', () => { if (!window.confirm(t('이 구독과 대기 중인 알림을 삭제할까요?'))) return; void run(async () => { await call(subscriptionPath(), 'DELETE'); reset(); setState('구독을 삭제했어요.'); }); });
+document.querySelector('#lock')!.addEventListener('click', () => { reset(); input('token').type = 'password'; setState('관리 정보를 지웠어요.'); });
 
+languageSelect.value = locale;
+applyWebhookLocale(locale);
+languageSelect.addEventListener('change', () => setLocale(languageSelect.value === 'en' ? 'en' : 'ko'));
 window.addEventListener('hashchange', initFromFragment);
 initFromFragment();
