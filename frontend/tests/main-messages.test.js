@@ -22,6 +22,9 @@ test('localizes refresh and sharing results without changing Korean', () => {
   assert.equal(localizeStatus('학급 링크를 복사했어요.', 'en'), 'Class link copied.');
   assert.equal(localizeStatus('구독 링크를 복사했어요. 캘린더 앱에 URL로 추가하세요.', 'en'), 'Subscription link copied. Add it to your calendar app as a URL.');
   assert.equal(localizeStatus('새로고침 완료', 'ko'), '새로고침 완료');
+  assert.equal(localizeStatus('PDF 파일을 만드는 중…', 'en'), 'Creating PDF file…');
+  assert.equal(localizeStatus('공유를 취소했어요.', 'en'), 'Sharing cancelled.');
+  assert.equal(localizeStatus('공유하지 못해 PNG 다운로드를 시작했어요.', 'en'), 'Could not share the image. PNG download started.');
 });
 
 test('preserves retry seconds while localizing recovery guidance', () => {

@@ -22,6 +22,12 @@ test('language selection persists without changing school data', async ({ page }
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { name: '봄빛고등학교' })).toBeVisible();
   await expect(page.getByText('수학', { exact: true }).first()).toBeVisible();
+  const dateHelp = page.getByRole('button', { name: 'Timetable date range help' });
+  await expect(dateHelp).toBeVisible();
+  await dateHelp.click();
+  await expect(dateHelp).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(dateHelp).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('navigation', { name: 'Calendar menu' }).getByRole('button', { name: 'Meals' }).click();
   await expect(page.getByRole('heading', { name: 'School meals' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Calendar menu' }).getByRole('button', { name: 'Settings' }).click();

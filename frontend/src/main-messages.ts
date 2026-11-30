@@ -29,6 +29,15 @@ const fixedMessages: Record<string, string> = {
   '아래 링크를 선택해 복사해 주세요.': 'Select and copy the link below.',
   '구독 링크를 복사했어요. 캘린더 앱에 URL로 추가하세요.': 'Subscription link copied. Add it to your calendar app as a URL.',
   '아래 URL을 복사해 캘린더 앱에 추가하세요.': 'Copy the URL below and add it to your calendar app.',
+  '시간표 이미지를 만드는 중…': 'Creating timetable image…',
+  '시간표 이미지를 공유했어요.': 'Timetable image shared.',
+  '공유를 취소했어요.': 'Sharing cancelled.',
+  '공유하지 못해 PNG 다운로드를 시작했어요.': 'Could not share the image. PNG download started.',
+  '이 브라우저는 이미지 공유를 지원하지 않아 PNG 다운로드를 시작했어요.': 'This browser does not support image sharing. PNG download started.',
+  'PNG 파일을 만드는 중…': 'Creating PNG file…',
+  'PDF 파일을 만드는 중…': 'Creating PDF file…',
+  'PNG 다운로드를 시작했어요.': 'PNG download started.',
+  'PDF 다운로드를 시작했어요.': 'PDF download started.',
 };
 
 const retryPrefixes: Record<string, string> = {
