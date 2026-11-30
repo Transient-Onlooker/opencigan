@@ -19,6 +19,7 @@
   import { trackPageView } from './analytics';
   import { shareClassUrl, readSharedClass, inspectSharedClass } from './sharing';
   import { saveTimetablePdf, saveTimetablePng, shareTimetablePng, type ExportOptions } from './export-png';
+  import { localizeStatus } from './main-messages';
   import { createTimetableSession } from './timetable-cache';
   import { createMealSession } from './meal-session';
   import { createSchoolSearchSession } from './school-search-session';
@@ -1048,7 +1049,7 @@
       {#if school}<button class="secondary-button" onclick={() => schoolEditorOpen = !schoolEditorOpen} aria-expanded={schoolEditorOpen} aria-controls="school-settings"><Icon name="school" /> {$mainLocale === 'en' ? (schoolEditorOpen ? 'Close selection' : 'Change school or grade') : (schoolEditorOpen ? '변경 닫기' : '학교/학년 변경')}</button>{/if}
     </section>
     {#if apiNotConfigured}<p class="notice" role="alert">{$mainLocale === 'en' ? 'The school API address has not been configured.' : '학교 정보를 불러올 API 주소가 설정되지 않았어요.'}</p>{/if}
-    {#if sharedClassState && !classError}<p class="notice" role="status">{sharedClassState}</p>{/if}
+    {#if sharedClassState && !classError}<p class="notice" role="status">{localizeStatus(sharedClassState, $mainLocale)}</p>{/if}
     {#if schoolEditorOpen || !school}
       <SchoolSelector bind:schoolQuery {schoolResults} {schoolSearchState} {schoolSearchRetryable} {grade} {classroom} {classroomDraft} {gradeOptions} {classError} {sharedClassState} {findSchool} cancelSearch={schoolSearchSession.clear} {chooseSchool} {selectGrade} {updateClass} {saveClass} />
     {/if}

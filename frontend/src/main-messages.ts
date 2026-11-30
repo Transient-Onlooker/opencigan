@@ -65,6 +65,7 @@ const fixedMessages: Record<string, string> = {
   '이 학교의 교시 시각을 저장했어요.': 'Period times for this school have been saved.',
   '교시 시각을 초기화했어요.': 'Period times have been reset.',
   '현재 화면에만 적용됐어요. 브라우저 저장소를 확인해 주세요.': 'Applied only to this screen. Check browser storage.',
+  '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.': 'Could not verify the school in the shared link. Your previous school was kept.',
 };
 
 const retryPrefixes: Record<string, string> = {
@@ -78,6 +79,25 @@ const retryPrefixes: Record<string, string> = {
 };
 
 function localizeKnownTemplate(message: string): string | undefined {
+  const fallback = / 기존 (.+) (\d+)학년 (\d+)반을 유지했어요\.$/;
+  const fallbackMatch = fallback.exec(message);
+  const main = fallbackMatch ? message.slice(0, fallbackMatch.index) : message;
+  const suffix = fallbackMatch ? ` Kept ${fallbackMatch[1]}, Grade ${fallbackMatch[2]}, Class ${fallbackMatch[3]}.` : '';
+  const missing = /^공유 링크의 (\d+)학년 (\d+)반이 선택한 주의 시간표 데이터에 없어 적용하지 않았어요\.$/.exec(main);
+  if (missing) return `The shared Grade ${missing[1]}, Class ${missing[2]} is not in the selected week's timetable and was not applied.${suffix}`;
+  const candidate = /^공유 링크의 (\d+)학년 (\d+)반은 (선택한 주의 시간표에 없어요|시간표 데이터를 확인할 수 없어요)\.$/.exec(main);
+  if (candidate) return `The shared Grade ${candidate[1]}, Class ${candidate[2]} ${candidate[3] === '선택한 주의 시간표에 없어요' ? "is not in the selected week's timetable" : 'could not be checked against timetable data'}.${suffix}`;
+  if (main === '시간표 데이터가 없어 공유 링크의 학년·반을 확인하지 못했어요.') return `Could not verify the shared grade and class because timetable data is unavailable.${suffix}`;
+  const chooseSuffix = ' 시간표에서 확인할 수 있는 학급을 선택해 주세요.';
+  if (message.endsWith(chooseSuffix)) {
+    const translated = localizeKnownTemplate(message.slice(0, -chooseSuffix.length));
+    if (translated) return `${translated} Select a class available in the timetable.`;
+  }
+  const invalid = /^공유 링크의 (인코딩이 올바르지 않아요|필수 정보가 빠졌거나 중복됐어요|정보가 올바르지 않아요)\. (기존 학교와 학급 설정을 유지했어요|학교와 학급을 직접 선택해 주세요)\.$/.exec(message);
+  if (invalid) {
+    const reasons: Record<string, string> = { '인코딩이 올바르지 않아요': 'The shared link encoding is invalid', '필수 정보가 빠졌거나 중복됐어요': 'The shared link has missing or duplicate fields', '정보가 올바르지 않아요': 'The shared link information is invalid' };
+    return `${reasons[invalid[1]]}. ${invalid[2] === '기존 학교와 학급 설정을 유지했어요' ? 'Your existing school and class selection was kept.' : 'Select a school and class.'}`;
+  }
   const mealSchoolMatch = /^급식도 (.+)로 연결했어요\.$/.exec(message);
   if (mealSchoolMatch) return `Connected meal information to ${mealSchoolMatch[1]}.`;
 

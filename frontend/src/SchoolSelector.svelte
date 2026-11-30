@@ -40,7 +40,7 @@
     <label for="classroom">{$mainLocale === 'en' ? 'Class' : '반'}<input id="classroom" type="number" min="1" max="99" step="1" required value={classroomDraft} oninput={updateClass} onchange={saveClass} aria-invalid={classError} aria-describedby={classError ? 'class-error' : 'class-selection'} /></label>
   </div>
   <p id="class-selection" class="quick-class-hint">{$mainLocale === 'en' ? `Current selection: Grade ${grade}, Class ${classroom} · Changes apply when you finish editing.` : `현재 선택: ${grade}학년 ${classroom}반 · 반 입력은 편집을 마치면 적용돼요.`}</p>
-  {#if classError}<p id="class-error" class="notice" role="alert">{sharedClassState || ($mainLocale === 'en' ? 'Enter a class from 1 to 99. If a timetable is available, only registered classes can be selected.' : '1~99 사이의 반을 입력해 주세요. 시간표가 있는 경우 등록된 반만 선택할 수 있어요.')}</p>{/if}
+  {#if classError}<p id="class-error" class="notice" role="alert">{localizeStatus(sharedClassState, $mainLocale) || ($mainLocale === 'en' ? 'Enter a class from 1 to 99. If a timetable is available, only registered classes can be selected.' : '1~99 사이의 반을 입력해 주세요. 시간표가 있는 경우 등록된 반만 선택할 수 있어요.')}</p>{/if}
 </section>
 
 <style>

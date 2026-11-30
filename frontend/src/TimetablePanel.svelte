@@ -90,7 +90,7 @@
           <div class:today-layout={timetableView === 'today'}><div class="timetable-content">
           {#if !school}<div class="state-message"><strong>{$mainLocale === 'en' ? 'Select a school first' : '학교를 먼저 선택해 주세요'}</strong><p>{$mainLocale === 'en' ? 'Select a school and class to view the timetable.' : '학교와 학급을 선택하면 시간표가 표시돼요.'}</p></div>
           {:else if tableLoading && !timetable}<div class="state-message" role="status"><strong>{$mainLocale === 'en' ? 'Loading timetable…' : '시간표를 불러오고 있어요.'}</strong></div>
-          {:else if classError}<div class="state-message">{sharedClassState || ($mainLocale === 'en' ? 'Your current selection was kept. Select a class listed in the timetable or check the class number.' : '현재 선택은 유지했어요. 시간표에 등록된 반을 선택하거나 반 입력을 확인해 주세요.')}</div>
+          {:else if classError}<div class="state-message">{localizeStatus(sharedClassState, $mainLocale) || ($mainLocale === 'en' ? 'Your current selection was kept. Select a class listed in the timetable or check the class number.' : '현재 선택은 유지했어요. 시간표에 등록된 반을 선택하거나 반 입력을 확인해 주세요.')}</div>
           {:else if timetable && timetableView === 'today'}
             <TodayLessons {week} {selectedDay} {today} {selectedClassLessons} {shownClassLessons} {dayOverview} {displaySettings} {lessonTimes} {selectTimetableDate} {timetableDateError} {dateText} {subjectStyle} />
           {:else if timetable && timetableView === 'grade'}
