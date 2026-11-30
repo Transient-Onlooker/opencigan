@@ -21,6 +21,14 @@ const fixedMessages: Record<string, string> = {
   '서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.': 'The server is taking too long to respond. Please try again shortly.',
   '서버에 연결할 수 없어요. 네트워크 연결을 확인하고 다시 시도해 주세요.': 'Could not connect to the server. Check your network connection and try again.',
   '요청을 완료하지 못했어요.': 'The request could not be completed.',
+  '갱신 중': 'Refreshing',
+  '새로고침 완료': 'Refresh complete',
+  '새로고침 실패': 'Refresh failed',
+  '서버에 연결했어요. 저장된 시간표를 표시 중이에요.': 'Connected to the server. Showing the saved timetable.',
+  '학급 링크를 복사했어요.': 'Class link copied.',
+  '아래 링크를 선택해 복사해 주세요.': 'Select and copy the link below.',
+  '구독 링크를 복사했어요. 캘린더 앱에 URL로 추가하세요.': 'Subscription link copied. Add it to your calendar app as a URL.',
+  '아래 URL을 복사해 캘린더 앱에 추가하세요.': 'Copy the URL below and add it to your calendar app.',
 };
 
 const retryPrefixes: Record<string, string> = {
