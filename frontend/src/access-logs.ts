@@ -267,6 +267,7 @@ async function loadLogs(cursor: string | null = null, direction: 'reset' | 'next
     }
 
     const params = direction === 'reset' || !appliedParams ? buildFilterParams(true) : new URLSearchParams(appliedParams);
+    const requestFilters = new URLSearchParams(params);
     if (cursor) {
       params.set('cursor', cursor);
     }
@@ -300,7 +301,7 @@ async function loadLogs(cursor: string | null = null, direction: 'reset' | 'next
 
     if (direction === 'next') previousCursors.push(currentCursor);
     else if (direction === 'previous') previousCursors.pop();
-    else { previousCursors = []; appliedParams = buildFilterParams(true); }
+    else { previousCursors = []; appliedParams = requestFilters; }
     currentCursor = cursor;
     previousBtn.hidden = previousCursors.length === 0;
     renderRows(data.items, false);
