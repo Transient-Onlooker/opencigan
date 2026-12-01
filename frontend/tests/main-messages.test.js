@@ -23,6 +23,10 @@ test('localizes calendar date validation without changing the Korean original', 
 });
 
 test('localizes settings restore and period-time warnings without losing Korean', () => {
+  assert.equal(localizeStatus('1교시 시작과 종료 시각을 모두 입력해 주세요.', 'en'), 'Enter both start and end times for period 1.');
+  assert.equal(localizeStatus('화요일 2교시 종료 시각은 시작 시각보다 늦어야 해요.', 'en'), 'Tuesday: The end time for period 2 must be later than its start time.');
+  assert.equal(localizeStatus('금요일 2교시와 3교시 시각이 겹치거나 순서가 맞지 않아요.', 'en'), 'Friday: Periods 2 and 3 overlap or are out of order.');
+  assert.equal(localizeStatus('1교시 시작과 종료 시각을 모두 입력해 주세요.', 'ko'), '1교시 시작과 종료 시각을 모두 입력해 주세요.');
   assert.equal(localizeStatus('학교가 변경되어 설정을 적용하지 않았어요.', 'en'), 'Settings were not applied because the school changed.');
   assert.equal(localizeStatus('현재 학급의 표시 설정을 복원했어요.', 'en'), 'Display settings for this class have been restored.');
   assert.equal(localizeStatus('각 교시의 시작·종료 시각을 모두 입력하고, 시간 순서와 겹침 여부를 확인해 주세요.', 'en'), 'Enter start and end times for each period and check their order and overlaps.');
