@@ -21,6 +21,65 @@ class AnalyticsTests(unittest.TestCase):
         self.addCleanup(store.close)
         return store
 
+    def test_daily_archive_survives_raw_retention_without_identifiers(self):
+        store = self.store()
+        with patch.object(store, '_now', return_value=('2026-01-01', '2026-01-01T10:00:00+09:00')):
+            store.record_pageview('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '/')
+            store.record_api('/api/v1/timetable', 'GET', 200, 20, 'hit')
+            store.record_api('/api/v1/meals', 'GET', 503, 30, 'stale')
+        with patch.object(store, '_now', return_value=('2026-12-01', '2026-12-01T10:00:00+09:00')):
+            store.summary()
+        item = store.archive()['items'][0]
+        self.assertEqual((item['page_views'], item['api_requests'], item['api_errors']), (1, 2, 1))
+        self.assertEqual((item['cache_observed'], item['cache_hits'], item['cache_stale'], item['average_ms']), (2, 1, 1, 25))
+        self.assertFalse({'visitor_hash', 'session_hash', 'client_ip', 'school_id'} & set(item))
+        with closing(store._connect()) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM api_requests').fetchone()[0], 0)
+
+    def test_archive_backfills_existing_rows_only_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'analytics.sqlite'
+            store = AnalyticsStore(path, 'x' * 40)
+            store.record_api('/api/v1/timetable', 'GET', 200, 12, 'miss')
+            with closing(store._connect()) as db:
+                db.execute('DELETE FROM daily_aggregate')
+                db.execute("DELETE FROM analytics_metadata WHERE key='daily_aggregate_v1'")
+                db.commit()
+            store.close()
+            reopened = AnalyticsStore(path, 'x' * 40)
+            self.assertEqual(reopened.archive()['items'][0]['api_requests'], 1)
+            day, now = reopened._now()
+            with closing(reopened._connect()) as db:
+                db.execute('INSERT INTO api_requests(day, route, method, status, duration_ms, occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
+                           (day, '/api/v1/meals', 'GET', 200, 8, now))
+                db.commit()
+            reopened.close()
+            again = AnalyticsStore(path, 'x' * 40)
+            self.assertEqual(again.archive()['items'][0]['api_requests'], 2)
+            again.close()
+
+    def test_archive_api_requires_admin_and_validates_pagination(self):
+        store = self.store()
+        store.record_api('/api/v1/timetable', 'GET', 200, 15, 'hit')
+        with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}), \
+             patch('backend.app._analytics_store', return_value=store):
+            self.assertEqual(dispatch_request('GET', '/api/v1/admin/analytics', 'archive=1')[0], 401)
+            auth = {'Authorization': 'Bearer test-secret'}
+            status, _, body = dispatch_request('GET', '/api/v1/admin/analytics', 'archive=1&limit=10', request_headers=auth)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)['items'][0]['cache_hits'], 1)
+            self.assertEqual(dispatch_request('GET', '/api/v1/admin/analytics', 'archive=1&limit=999', request_headers=auth)[0], 400)
+
+    def test_archive_pages_days_without_overlap(self):
+        store = self.store()
+        for day in ('2026-11-01', '2026-11-02', '2026-11-03'):
+            with patch.object(store, '_now', return_value=(day, day + 'T10:00:00+09:00')):
+                store.record_api('/api/v1/timetable', 'GET', 200, 10, None)
+        first = store.archive(limit=2)
+        second = store.archive(before=first['next_before'], limit=2)
+        self.assertEqual([item['day'] for item in first['items'] + second['items']], ['2026-11-03', '2026-11-02', '2026-11-01'])
+        self.assertIsNone(second['next_before'])
+
     def test_aggregates_anonymous_visitors_sessions_and_api_metrics(self):
         store = self.store()
         store.record_pageview("11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "/timetable")

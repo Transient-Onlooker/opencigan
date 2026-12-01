@@ -209,6 +209,27 @@ test('school usage accepts a custom number of days within retention', async ({ p
   await expect.poll(() => days.at(-1)).toBe('12');
 });
 
+test('archive pages through anonymous daily totals and clears on lock', async ({ page }) => {
+  await page.route('**/api/v1/admin/analytics?**', route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (!query.has('archive')) return route.fulfill({ json: { daily: [], routes: [] } });
+    const older = query.has('before');
+    return route.fulfill({ json: { next_before: older ? null : '2026-11-01', items: [{
+      day: older ? '2026-10-31' : '2026-11-01', page_views: 12, api_requests: 20, api_errors: 1,
+      average_ms: 15, cache_observed: 10, cache_hits: 6, cache_misses: 3, cache_stale: 1,
+    }] } });
+  });
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '장기 이용 통계' }).click();
+  await expect(page.locator('#admin-content')).toContainText('2026-11-01');
+  await page.getByRole('button', { name: '다음 페이지' }).click();
+  await expect(page.locator('#admin-content')).toContainText('2026-10-31');
+  await page.getByRole('button', { name: '잠금', exact: true }).click();
+  await expect(page.locator('#admin-content')).toBeEmpty();
+});
+
 test('can authenticate using suggestions if analytics and access logs are unavailable', async ({ page }) => {
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ status: 503, json: {} }));
   await page.route('**/api/v1/admin/access-logs?**', (route) => route.fulfill({ status: 503, json: {} }));
