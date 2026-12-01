@@ -82,13 +82,13 @@
                 {:else}
                   <p class="meal-filter-empty" role="status">{$mainLocale === 'en' ? 'No menu items match your search and filters.' : '검색·필터에 맞는 메뉴가 없어요.'}</p>
                 {/if}
-                {#if meal.calories}<p class="meal-calories">{$mainLocale === 'en' ? 'Calories (NEIS source):' : '열량(NEIS 원문):'} {sourceText(meal.calories)}</p>{/if}
+                {#if meal.calories}<p class="meal-calories">{$mainLocale === 'en' ? 'Calories:' : '열량:'} {sourceText(meal.calories)}</p>{/if}
                 {#if meal.nutrition || meal.origin}
                   <details class="meal-source-details">
                     <summary>{$mainLocale === 'en' ? 'Nutrition and origin' : '영양·원산지 정보'}</summary>
                     {#if meal.nutrition}<p class="meal-source-text">{sourceText(meal.nutrition)}</p>{/if}
                     {#if meal.origin}<p class="meal-source-text">{$mainLocale === 'en' ? 'Origin:' : '원산지:'} {sourceText(meal.origin)}</p>{/if}
-                    <p>{$mainLocale === 'en' ? 'Source text provided by NEIS. Values that are not provided are not inferred.' : 'NEIS에서 제공한 원문입니다. 제공되지 않은 값은 추정하지 않습니다.'}</p>
+                    <p>{$mainLocale === 'en' ? 'Source: NEIS' : '출처 NEIS'}</p>
                   </details>
                 {/if}
               {/each}

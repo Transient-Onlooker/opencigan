@@ -14,6 +14,7 @@
   } from './personal-timetable';
   import { saveTimetablePng } from './export-png';
   import { addDays, pasteDate } from './date';
+  import { mainLocale } from './main-locale';
 
   let {
     schoolId = '',
@@ -221,7 +222,7 @@
     <div>
       <span class="pt-badge">로컬 개인 시간표</span>
       <h3>{schoolName} · {grade}학년 {classroom}반</h3>
-      <p class="pt-desc">브라우저 로컬 저장소에만 보관되며 학교 공식 시간표 원본은 변경되지 않습니다.</p>
+      <p class="pt-desc">{$mainLocale === 'en' ? 'Saved in this browser.' : '이 브라우저에 저장됩니다.'}</p>
     </div>
     <button type="button" class="pt-btn" onclick={handleExportPng} disabled={exportBusy || store.entries.length === 0}>
       {exportBusy ? '내보내는 중...' : '시간표 PNG 저장'}

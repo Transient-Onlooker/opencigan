@@ -1402,9 +1402,9 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await mockApi(page);
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
-  await expect(page.getByText('열량(NEIS 원문): 650 kcal')).toBeVisible();
+  await expect(page.getByText('열량: 650 kcal')).toBeVisible();
   await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('모든 메뉴 표시 중');
-  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('미표시 메뉴도 안전을 보장하지 않습니다');
+  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
   const allergyWarning = page.locator('.meal-types li.warning').filter({ hasText: '계란말이' });
   await expect(allergyWarning).toContainText('⚠ 주의: 1. 난류');
   await expect(allergyWarning).toHaveCSS('border-left-color', 'rgb(196, 38, 61)');
@@ -1428,7 +1428,7 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.getByText('김치볶음밥(5.6)')).toBeVisible();
   await expect(page.getByText('계란말이(1.2)')).toHaveCount(0);
-  await expect(page.getByText(/미표시 메뉴도 안전을 보장하지 않습니다/)).toBeVisible();
+  await expect(page.getByText(/알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.getByText('김치볶음밥(5.6)')).toBeVisible();
@@ -1472,7 +1472,7 @@ test('active allergy filter remains visible without a selected school or meal da
   await expect(page.locator('#meals-panel').getByText('학교를 먼저 선택해 주세요')).toBeVisible();
   const note = page.locator('.meal-filter-note');
   await expect(note).toContainText('선택한 알레르기 0개');
-  await expect(note).toContainText('미표시 메뉴도 안전을 보장하지 않습니다');
+  await expect(note).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
   await page.reload();
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(note).toBeVisible();
@@ -1511,7 +1511,7 @@ test('today meals show allergy status and link to settings', async ({ page }) =>
   const note = page.locator('.today-meals .meal-filter-note');
   await expect(note).toBeVisible();
   await expect(note).toContainText('선택한 알레르기 1개');
-  await expect(note).toContainText('미표시 메뉴도 안전을 보장하지 않습니다');
+  await expect(note).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
   await note.getByRole('button', { name: '알레르기 설정' }).click();
   await expect(page.getByLabel('메뉴 표시 방식')).toBeFocused();
 });

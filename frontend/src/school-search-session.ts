@@ -44,7 +44,7 @@ export function createSchoolSearchSession(onChange: (results: School[], message:
             if (cache.size > 10) cache.delete(cache.keys().next().value!);
             try { storage?.().setItem(storageKey, JSON.stringify([...cache])); } catch { /* 현재 화면의 캐시는 유지합니다. */ }
           }
-          onChange(result.schools, result.stale ? '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.' : result.schools.length ? '' : '검색 결과가 없어요. 컴시간에서 시간표를 제공하지 않는 학교는 검색되지 않을 수 있습니다.', result.stale);
+          onChange(result.schools, result.stale ? '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.' : result.schools.length ? '' : '검색 결과가 없어요. 컴시간에 등록된 학교만 검색할 수 있어요.', result.stale);
         } catch (error) {
           if (controller.signal.aborted || query().trim() !== text) return;
           const saved = cache.get(text);

@@ -99,7 +99,7 @@
              <TeacherTimetable bind:teacherQuery {selectedTeacherName} {selectedTeacherRecords} {teacherSuggestions} {teacherDates} {teacherPeriods} {displaySettings} {week} {current} {today} {dateText} {subjectStyle} />
           {:else if timetable && timetableView === 'week' && filtered.length}
             <WeekGrid {school} {grade} {classroom} {dates} {today} {week} {current} {periods} {filtered} {displaySettings} {missingWeekdays} {timetable} {timetableFromDevice} {tableState} {dateText} {subjectStyle} />
-          {:else if !tableState}<div class="state-message"><strong>{$mainLocale === 'en' ? 'No timetable data for the selected class.' : '선택한 학급의 시간표 데이터가 없어요.'}</strong><p>{$mainLocale === 'en' ? 'Check the school, grade, and class. The reason source data is unavailable for this period is unknown.' : '학교와 학년·반을 확인해 주세요. 해당 기간의 원본 데이터가 제공되지 않은 이유는 확인되지 않습니다.'}</p></div>{/if}
+          {:else if !tableState}<div class="state-message"><strong>{$mainLocale === 'en' ? 'No timetable data for the selected class.' : '선택한 학급의 시간표 데이터가 없어요.'}</strong><p>{$mainLocale === 'en' ? 'Check the school, grade, and class.' : '학교와 학년·반을 확인해 주세요.'}</p></div>{/if}
           </div>
           {#if view === 'timetable' && timetableView === 'today' && school}
             <aside class="today-meals" aria-labelledby="today-meals-title">
@@ -117,7 +117,7 @@
           {/if}
           </div>
            {#if timetable}<div class="freshness" aria-live="polite">{#if timetableFromDevice}<span>{$mainLocale === 'en' ? 'Timetable saved on this device · May not be up to date' : '이 기기에 저장된 시간표 · 최신 정보가 아닐 수 있어요'}</span>{:else if timetable.stale}<span>{$mainLocale === 'en' ? 'Saved timetable · May not be up to date' : '저장된 시간표 · 최신 정보가 아닐 수 있어요'}</span>{/if}<span>{$mainLocale === 'en' ? 'Source updated ' : '원본 갱신 '}{timeText(timetable.sourceUpdatedAt)}</span></div>{/if}
-           {#if timetable?.records.length}<details class="dataset-details"><summary>{$mainLocale === 'en' ? `Class data · ${observedClassCount} classes · ${teacherNames.length} teacher names` : `수업 데이터 규모 · 학급 ${observedClassCount}개 · 교사 이름 ${teacherNames.length}개`}</summary><p>{$mainLocale === 'en' ? 'Based on lesson records collected for the selected week. Counts may differ from the whole school, and missing or duplicate teacher names can affect the actual totals.' : '선택한 주에 수집된 수업 기록 기준입니다. 학교 전체 학급·교사 수가 아닐 수 있고, 교사 이름 누락이나 동명이인이 있으면 실제 인원과 다를 수 있어요.'}</p></details>{/if}
+           {#if timetable?.records.length}<details class="dataset-details"><summary>{$mainLocale === 'en' ? `Class data · ${observedClassCount} classes · ${teacherNames.length} teacher names` : `수업 데이터 규모 · 학급 ${observedClassCount}개 · 교사 이름 ${teacherNames.length}개`}</summary><p>{$mainLocale === 'en' ? 'Based on the selected week’s timetable.' : '선택한 주의 시간표 기준입니다.'}</p></details>{/if}
         </section>
 
 <style>

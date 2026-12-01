@@ -25,7 +25,7 @@
   <div class="search-field">
     <label for="school">{$mainLocale === 'en' ? 'Find a school' : '학교 찾기'}</label>
     <div class="search-wrap"><Icon name="search" /><input id="school" type="search" maxlength="50" aria-describedby="school-search-help" bind:value={schoolQuery} oninput={findSchool} onkeydown={(event) => { if (event.key === 'Escape') cancelSearch(); }} placeholder={$mainLocale === 'en' ? 'Enter at least two letters' : '학교 이름 두 글자 이상'} autocomplete="off" /></div>
-    <p id="school-search-help" class="quick-class-hint">{$mainLocale === 'en' ? 'Enter 2–50 characters. Up to 10 results are shown. Only schools provided by Comsigan can be found.' : '2~50자 · 결과는 최대 10개예요. 컴시간에서 제공하는 학교만 찾을 수 있어요.'}</p>
+    <p id="school-search-help" class="quick-class-hint">{$mainLocale === 'en' ? 'Enter 2–50 characters. Up to 10 results are shown. Search schools registered with Comsigan.' : '2~50자 · 결과는 최대 10개예요. 컴시간에 등록된 학교만 검색할 수 있어요.'}</p>
     <span class="sr-only" aria-live="polite">{localizeStatus(schoolSearchState, $mainLocale) || (schoolResults.length ? ($mainLocale === 'en' ? `${schoolResults.length} school search results` : schoolResults.length + '개 학교 검색 결과') : '')}</span>
     {#if schoolResults.length || schoolSearchState}
       <div class="search-results">
