@@ -146,7 +146,7 @@ test('switching classes updates lessons, PNG and both links', async ({ page }) =
   await expect(subscription).toHaveValue(/class=2&weeks=2&mode=summary$/);
   const preview = page.locator('#subscription-example');
   await expect(preview).toContainText('종일 일정 하나');
-  await expect(preview).toContainText('설명을 위한 예시');
+  await expect(preview).toContainText('캘린더 표시 예시');
   await page.getByRole('combobox', { name: /일정 표시 방식/ }).selectOption('periods');
   await expect(preview).toContainText('수업마다 시간 없는 종일 일정');
   await expect(subscription).toHaveValue(/class=2&weeks=2$/);

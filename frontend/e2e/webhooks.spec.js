@@ -78,7 +78,7 @@ test('subscription management uses bearer token and keeps secrets out of storage
   await page.getByRole('button', { name: '구독 만들기' }).click();
   await expect(page.getByLabel('관리 토큰')).toHaveValue(token);
   await expect(page.getByLabel('Webhook 주소', { exact: true })).toHaveValue('');
-  await expect(page.getByRole('status')).toContainText('안전한 곳');
+  await expect(page.getByRole('status')).toContainText('토큰은 다시 표시되지 않아요');
   await page.getByRole('button', { name: '구독 불러오기' }).click();
   await expect(page.getByText('2:예시학교 · 2학년 3반')).toBeVisible();
   await page.getByLabel('과목 포함').fill('수학');
