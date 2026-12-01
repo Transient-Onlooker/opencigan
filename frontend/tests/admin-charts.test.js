@@ -64,7 +64,7 @@ test('cache percentages use only responses with recorded cache status', async ()
   assert.ok(text.includes('60'));
   assert.ok(text.includes('30'));
   assert.ok(text.includes('10'));
-  assert.ok(text.some((value) => value.includes('자료 없음')));
+  assert.ok(text.some((value) => value.includes('미제공')));
 });
 
 test('shows missing values separately from zero and handles empty/zero denominators safely', async () => {
@@ -94,8 +94,8 @@ test('hourly cache charts distinguish observed zero outcomes from no cache obser
   const labels = descendants(cacheSvg, 'text').map((node) => node.textContent);
 
   assert.ok(descendants(cacheSvg, 'circle').some((circle) => circle.attributes['aria-label']?.includes('미스: 0')));
-  assert.ok(labels.some((value) => value === '적중: 자료 없음'));
-  assert.ok(labels.some((value) => value === '미스: 자료 없음'));
+  assert.ok(labels.some((value) => value === '적중: 미관측'));
+  assert.ok(labels.some((value) => value === '미스: 미관측'));
 });
 
 test('omits a chart only when its response field is absent and renders present empty arrays safely', async () => {
