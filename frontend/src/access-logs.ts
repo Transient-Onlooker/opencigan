@@ -50,6 +50,8 @@ const searchBtn = document.querySelector<HTMLButtonElement>('#search-btn')!;
 const csvBtn = document.querySelector<HTMLButtonElement>('#csv-btn')!;
 const lockBtn = document.querySelector<HTMLButtonElement>('#lock-btn')!;
 const nextBtn = document.querySelector<HTMLButtonElement>('#next-btn')!;
+nextBtn.textContent = '다음 페이지';
+const previousBtn = document.createElement('button'); previousBtn.type = 'button'; previousBtn.textContent = '이전 페이지'; previousBtn.hidden = true; nextBtn.before(previousBtn);
 
 const stateEl = document.querySelector<HTMLParagraphElement>('#state')!;
 const resultsSection = document.querySelector<HTMLElement>('#results')!;
@@ -60,17 +62,27 @@ const anomalyForm = document.querySelector<HTMLFormElement>('#anomaly-form')!;
 const anomalyState = document.querySelector<HTMLElement>('#anomaly-state')!;
 const anomalyResults = document.querySelector<HTMLElement>('#anomaly-results')!;
 const anomalySubmit = document.querySelector<HTMLButtonElement>('#anomaly-submit')!;
+const anomalyPrevious = document.createElement('button'); anomalyPrevious.type = 'button'; anomalyPrevious.textContent = '이전 페이지'; anomalyPrevious.hidden = true;
+const anomalyNext = document.createElement('button'); anomalyNext.type = 'button'; anomalyNext.textContent = '다음 페이지'; anomalyNext.hidden = true;
+anomalyResults.after(anomalyPrevious, anomalyNext);
+type Finding = { client_ip: string; kind: string; observed: number; threshold: number; status_group?: string; last_seen?: string };
+let anomalyFindings: Finding[] = [];
+let anomalyPage = 0;
 let anomalyController: AbortController | undefined;
 anomalySection.hidden = import.meta.env.VITE_ACCESS_ANOMALIES_ENABLED !== '1';
 
 let activeAbortController: AbortController | undefined;
 let nextCursor: string | null = null;
 let currentLoadedCount = 0;
+let currentCursor: string | null = null;
+let previousCursors: (string | null)[] = [];
+let appliedParams: URLSearchParams | undefined;
 
 window.addEventListener('opencigan-admin-lock', () => {
-  activeAbortController?.abort(); anomalyController?.abort();
+  activeAbortController?.abort(); clearAnomalies();
   tokenInput.value = '';
-  logsBody.replaceChildren(); anomalyResults.replaceChildren();
+  logsBody.replaceChildren(); resultsSection.hidden = true; nextBtn.hidden = true; previousBtn.hidden = true;
+  nextCursor = null; currentCursor = null; previousCursors = []; appliedParams = undefined; pageInfo.textContent = '';
 });
 
 function clearAnomalies() {
@@ -78,8 +90,24 @@ function clearAnomalies() {
   anomalyController = undefined;
   anomalySubmit.disabled = false;
   anomalyResults.replaceChildren();
+  anomalyFindings = []; anomalyPage = 0; anomalyPrevious.hidden = true; anomalyNext.hidden = true;
   anomalyState.textContent = '';
 }
+
+function renderAnomalies() {
+  anomalyResults.replaceChildren();
+  const kinds: Record<string, string> = { request_volume: '요청 수', error_ratio: '오류 비율', school_scan: '학교 조회 수', status_errors: '상태별 오류 수' };
+  for (const item of anomalyFindings.slice(anomalyPage * 25, (anomalyPage + 1) * 25)) {
+    const row = document.createElement('li');
+    row.textContent = `${item.client_ip} · ${kinds[item.kind] ?? item.kind}${item.status_group ? ` (${item.status_group})` : ''} · ${item.observed} / 기준 ${item.threshold}`;
+    anomalyResults.append(row);
+  }
+  anomalyPrevious.hidden = anomalyPage === 0;
+  anomalyNext.hidden = (anomalyPage + 1) * 25 >= anomalyFindings.length;
+  anomalyState.textContent = anomalyFindings.length ? `${anomalyFindings.length}건의 검토 신호 · ${anomalyPage + 1}페이지` : '기준을 초과한 검토 신호가 없습니다.';
+}
+anomalyPrevious.addEventListener('click', () => { if (anomalyPage > 0) { anomalyPage--; renderAnomalies(); } });
+anomalyNext.addEventListener('click', () => { if ((anomalyPage + 1) * 25 < anomalyFindings.length) { anomalyPage++; renderAnomalies(); } });
 
 tokenInput.addEventListener('input', clearAnomalies);
 anomalyForm.addEventListener('submit', (event) => {
@@ -112,14 +140,11 @@ anomalyForm.addEventListener('submit', (event) => {
       const data = await response.json();
       if (controller.signal.aborted || anomalyController !== controller || tokenInput.value !== token) return;
       if (!Array.isArray(data.findings)) throw new Error('서버의 검토 응답이 올바르지 않습니다.');
-      const kinds: Record<string, string> = { request_volume: '요청 수', error_ratio: '오류 비율', school_scan: '학교 조회 수', status_errors: '상태별 오류 수' };
       for (const item of data.findings) {
         if (!item || typeof item.client_ip !== 'string' || typeof item.kind !== 'string' || typeof item.observed !== 'number' || typeof item.threshold !== 'number') throw new Error('서버의 검토 응답이 올바르지 않습니다.');
-        const row = document.createElement('li');
-        row.textContent = `${item.client_ip} · ${kinds[item.kind] ?? item.kind}${typeof item.status_group === 'string' ? ` (${item.status_group})` : ''} · ${item.observed} / 기준 ${item.threshold}`;
-        anomalyResults.append(row);
       }
-      anomalyState.textContent = data.findings.length ? `${data.findings.length}건의 검토 신호` : '기준을 초과한 검토 신호가 없습니다.';
+      anomalyFindings = data.findings.sort((a: Finding, b: Finding) => (b.last_seen ?? '').localeCompare(a.last_seen ?? '') || a.client_ip.localeCompare(b.client_ip) || a.kind.localeCompare(b.kind) || (a.status_group ?? '').localeCompare(b.status_group ?? ''));
+      anomalyPage = 0; renderAnomalies();
     } catch (error) {
       if (!controller.signal.aborted) { anomalyResults.replaceChildren(); anomalyState.textContent = error instanceof Error ? error.message : '검토에 실패했습니다.'; }
     } finally {
@@ -212,8 +237,7 @@ function renderRows(items: AccessLogItem[], append: boolean) {
   }
 }
 
-async function loadLogs(cursor: string | null = null) {
-  const isAppend = Boolean(cursor);
+async function loadLogs(cursor: string | null = null, direction: 'reset' | 'next' | 'previous' = 'reset') {
   activeAbortController?.abort();
   const controller = new AbortController();
   activeAbortController = controller;
@@ -221,13 +245,16 @@ async function loadLogs(cursor: string | null = null) {
   searchBtn.disabled = true;
   csvBtn.disabled = true;
   if (nextBtn) nextBtn.disabled = true;
+  previousBtn.disabled = true;
 
-  if (!isAppend) {
+  if (direction === 'reset') {
     resultsSection.hidden = true;
     logsBody.replaceChildren();
     currentLoadedCount = 0;
+    nextBtn.hidden = true; previousBtn.hidden = true; nextCursor = null;
+    currentCursor = null; previousCursors = []; appliedParams = undefined;
   }
-  stateEl.textContent = isAppend ? '추가 로그를 불러오는 중…' : '접속 로그를 불러오는 중…';
+  stateEl.textContent = '접속 로그를 불러오는 중…';
 
   try {
     if (!base && location.hostname.endsWith('.github.io')) {
@@ -239,7 +266,7 @@ async function loadLogs(cursor: string | null = null) {
       throw new Error('관리자 토큰을 입력해 주세요.');
     }
 
-    const params = buildFilterParams(true);
+    const params = direction === 'reset' || !appliedParams ? buildFilterParams(true) : new URLSearchParams(appliedParams);
     if (cursor) {
       params.set('cursor', cursor);
     }
@@ -271,12 +298,17 @@ async function loadLogs(cursor: string | null = null) {
     const data: QueryResponse = await response.json();
     if (controller.signal.aborted) return;
 
-    renderRows(data.items, isAppend);
-    currentLoadedCount += data.items.length;
+    if (direction === 'next') previousCursors.push(currentCursor);
+    else if (direction === 'previous') previousCursors.pop();
+    else { previousCursors = []; appliedParams = buildFilterParams(true); }
+    currentCursor = cursor;
+    previousBtn.hidden = previousCursors.length === 0;
+    renderRows(data.items, false);
+    currentLoadedCount = data.items.length;
     nextCursor = data.next_cursor;
 
     resultsSection.hidden = false;
-    pageInfo.textContent = `현재 ${currentLoadedCount.toLocaleString('ko-KR')}건 표시 중${data.dropped ? ` (유실: ${data.dropped}건)` : ''}`;
+    pageInfo.textContent = `${previousCursors.length + 1}페이지 · ${currentLoadedCount.toLocaleString('ko-KR')}건${data.dropped ? ` (유실: ${data.dropped}건)` : ''}`;
 
     if (data.has_more && data.next_cursor) {
       nextBtn.hidden = false;
@@ -297,6 +329,7 @@ async function loadLogs(cursor: string | null = null) {
       searchBtn.disabled = false;
       csvBtn.disabled = false;
       if (nextBtn && nextCursor) nextBtn.disabled = false;
+      previousBtn.disabled = false;
     }
   }
 }
@@ -384,8 +417,12 @@ csvBtn.addEventListener('click', () => {
 
 nextBtn.addEventListener('click', () => {
   if (nextCursor) {
-    loadLogs(nextCursor);
+    loadLogs(nextCursor, 'next');
   }
+});
+
+previousBtn.addEventListener('click', () => {
+  if (previousCursors.length) void loadLogs(previousCursors[previousCursors.length - 1], 'previous');
 });
 
 tokenInput.addEventListener('input', () => {
@@ -395,6 +432,7 @@ tokenInput.addEventListener('input', () => {
   csvBtn.disabled = false;
   nextBtn.hidden = true;
   nextCursor = null;
+  currentCursor = null; previousCursors = []; appliedParams = undefined; previousBtn.hidden = true;
   currentLoadedCount = 0;
   resultsSection.hidden = true;
   logsBody.replaceChildren();
@@ -410,6 +448,7 @@ lockBtn.addEventListener('click', () => {
   csvBtn.disabled = false;
   nextBtn.hidden = true;
   nextCursor = null;
+  currentCursor = null; previousCursors = []; appliedParams = undefined; previousBtn.hidden = true;
   currentLoadedCount = 0;
 
   tokenInput.value = '';

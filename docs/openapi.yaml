@@ -40,6 +40,7 @@ paths:
                   start_day: { type: string, format: date }
                   end_day: { type: string, format: date }
                   period_days: { type: integer }
+                  retention_days: { type: integer, minimum: 1, maximum: 90 }
                   limit: { type: integer }
                   has_more: { type: boolean }
                   items:

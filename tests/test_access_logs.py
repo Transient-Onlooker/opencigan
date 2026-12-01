@@ -29,6 +29,18 @@ class AccessLogsTests(unittest.TestCase):
         self.addCleanup(store.close)
         return store
 
+    def test_pagination_orders_by_timestamp_then_id_even_when_records_arrive_late(self):
+        store = self.memory_store()
+        now = datetime.now(timezone.utc)
+        old = store.record({'route': '/old'}, received_at=now - timedelta(minutes=2))
+        first = store.record({'route': '/same-first'}, received_at=now)
+        second = store.record({'route': '/same-second'}, received_at=now)
+        late = store.record({'route': '/late'}, received_at=now - timedelta(minutes=1))
+        page1 = store.query(limit=2)
+        page2 = store.query(cursor=page1['next_cursor'], limit=2)
+        self.assertEqual([item['id'] for item in page1['items'] + page2['items']], [second, first, late, old])
+        self.assertFalse(page2['has_more'])
+
     def test_user_agent_migration_preserves_old_rows_and_escapes_csv(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, 'access.sqlite')

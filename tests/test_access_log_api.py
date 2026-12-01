@@ -197,6 +197,7 @@ class AccessLogApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(payload['period_days'], 2)
+        self.assertEqual(payload['retention_days'], 7)
         self.assertEqual(payload['items'], [
             {'datatype': 'timetable', 'school_id': '1234:Example High', 'school_name': None, 'requests': 2},
             {'datatype': 'meals', 'school_id': 'B10:1234567', 'school_name': None, 'requests': 1},

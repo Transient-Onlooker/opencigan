@@ -111,12 +111,15 @@ test('paginates with the returned cursor and omits mutations when confirmation i
   mount(container, 'token', '');
   await settle();
 
-  buttonWithText(container, '더 보기').dispatch('click');
+  buttonWithText(container, '다음 페이지').dispatch('click');
   await settle();
   assert.match(calls[1].url, /cursor=51/);
+  buttonWithText(container, '이전 페이지').dispatch('click');
+  await settle();
+  assert.doesNotMatch(calls[2].url, /cursor=/);
   buttonWithText(container, '삭제').dispatch('click');
   await settle();
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('cleanup aborts active requests, clears rendered DOM, and prevents later rendering', async () => {

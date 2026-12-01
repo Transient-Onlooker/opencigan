@@ -35,6 +35,8 @@ const statusLabels: Record<SuggestionStatus, string> = {
 export function mountSuggestions(container: HTMLElement, token: string, base: string): () => void {
   let adminToken = token;
   let cursor: string | null = null;
+  let pageCursor: string | null = null;
+  let previousCursors: (string | null)[] = [];
   let selectedStatus: SuggestionStatus | '' = '';
   let busy = false;
   let disposed = false;
@@ -68,9 +70,10 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   const list = doc.createElement('div');
   const moreButton = doc.createElement('button');
   moreButton.type = 'button';
-  moreButton.textContent = '더 보기';
+  moreButton.textContent = '다음 페이지';
   moreButton.hidden = true;
-  root.append(heading, form, state, list, moreButton);
+  const previousButton = doc.createElement('button'); previousButton.type = 'button'; previousButton.textContent = '이전 페이지'; previousButton.hidden = true;
+  root.append(heading, form, state, list, previousButton, moreButton);
   container.replaceChildren(root);
 
   function makeButton(label: string, action: () => void) {
@@ -148,17 +151,18 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     return controller;
   }
 
-  async function load(append = false) {
+  async function load(target: string | null = null, direction: 'reset' | 'next' | 'previous' = 'reset') {
     if (busy || disposed) return;
     busy = true;
     statusSelect.disabled = true;
     refreshButton.disabled = true;
     moreButton.disabled = true;
+    previousButton.disabled = true;
     state.textContent = '제안을 불러오는 중…';
     const controller = beginRequest();
     const params = new URLSearchParams({ limit: '50' });
     if (selectedStatus) params.set('status', selectedStatus);
-    if (append && cursor) params.set('cursor', cursor);
+    if (target) params.set('cursor', target);
     try {
       const response = await fetch(`${base.replace(/\/$/, '')}/api/v1/admin/suggestions?${params}`, {
         headers: { Authorization: `Bearer ${adminToken}`, Accept: 'application/json' },
@@ -170,9 +174,14 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
         throw new Error('서버 응답 형식이 올바르지 않습니다.');
       }
       if (disposed || controller.signal.aborted) return;
-      visibleItems = append ? [...visibleItems, ...data.suggestions] : data.suggestions;
+      if (direction === 'next') previousCursors.push(pageCursor);
+      else if (direction === 'previous') previousCursors.pop();
+      else previousCursors = [];
+      pageCursor = target;
+      visibleItems = data.suggestions;
       cursor = data.nextCursor;
-      render(data.suggestions, append);
+      render(data.suggestions, false);
+      previousButton.hidden = previousCursors.length === 0;
       moreButton.hidden = !cursor;
       state.textContent = visibleItems.length ? `${visibleItems.length}건의 제안을 표시하고 있습니다.` : '제안이 없습니다.';
     } catch (error) {
@@ -180,7 +189,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     } finally {
       controllers.delete(controller);
       busy = false;
-      if (!disposed) { refreshButton.disabled = false; moreButton.disabled = false; statusSelect.disabled = false; }
+      if (!disposed) { refreshButton.disabled = false; moreButton.disabled = false; previousButton.disabled = false; statusSelect.disabled = false; }
     }
   }
 
@@ -232,7 +241,8 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     visibleItems = [];
     void load();
   });
-  moreButton.addEventListener('click', () => void load(true));
+  moreButton.addEventListener('click', () => { if (cursor) void load(cursor, 'next'); });
+  previousButton.addEventListener('click', () => { if (previousCursors.length) void load(previousCursors[previousCursors.length - 1], 'previous'); });
   void load();
 
   return () => {
