@@ -10,7 +10,7 @@
 - [x] 기존 바인딩·비밀과 운영 설정 보존 및 배포 후 검증 실패 시 직전 버전으로 복구하는 절차 구현(격리 검증 및 최초 운영 실패 후 자동 롤백 보고).
 - [x] 운영 배포 인증을 설정하고 최초 배포 및 학교별 조회 API 응답을 검증했다.
   - [#402](https://github.com/Transient-Onlooker/opencigan/pull/402)와 [#412](https://github.com/Transient-Onlooker/opencigan/pull/412)의 파이프라인을 운영 활성화했다. [최초 자동 배포](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757)와 상태 검증이 성공했다.
-  - 2026-11-30 공개 경로의 인증된 학교별 조회가 HTTP 200과 항목 배열을 반환함을 확인했다. QA6에서 기간별 집계·순위 및 개요 수치 정합과 식별자 구분을 운영 확인했다. 이름 미확인 행 표시 정책은 QA6-001로 남긴다. 근거: [#413](https://github.com/Transient-Onlooker/opencigan/pull/413) 운영 검증 기록. 작성자가 인증된 요청을 다시 실행한 것은 아니다.
+  - 2026-11-30 공개 경로의 인증된 학교별 조회가 HTTP 200과 항목 배열을 반환함을 확인했다. QA6에서 기간별 집계·순위 및 개요 수치 정합과 식별자 구분을 운영 확인했다. 이름 미확인 행 표시 정책(QA6-001)은 #426에서 구현·CI 완료했으며 수정 후 운영 확인은 별도다. 근거: [#413](https://github.com/Transient-Onlooker/opencigan/pull/413) 운영 검증 기록. 작성자가 인증된 요청을 다시 실행한 것은 아니다.
   - 2026-11-30 최신 main `49a0856`의 [main CI 46419068065](https://github.com/Transient-Onlooker/opencigan/actions/runs/46419068065)에서 check와 deploy-gateway 모두 성공을 재확인했다. 소스 불변 시 배포 작업은 생략할 수 있으므로 새 Worker 버전 업로드를 의미하지 않는다.
 
 **2026-12-01 운영 검증 후속:** [QA6](qa6-followup-2026-12-01.md)에서 웹 `2df2029` 및 공개 핵심 API·ICS 조건부 요청·내부 경계 표본 확인 보고. 동일 SHA CI 성공 별도 확인. 시간표 MISS 1.63초는 단일 표본이며 종단 시간 상한·요청 제한·최신 전체 런타임 배포를 입증하지 않는다.
