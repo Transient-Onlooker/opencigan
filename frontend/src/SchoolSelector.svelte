@@ -29,7 +29,7 @@
     <span class="sr-only" aria-live="polite">{localizeStatus(schoolSearchState, $mainLocale) || (schoolResults.length ? ($mainLocale === 'en' ? `${schoolResults.length} school search results` : schoolResults.length + '개 학교 검색 결과') : '')}</span>
     {#if schoolResults.length || schoolSearchState}
       <div class="search-results">
-        {#each schoolResults as item (item.id)}<button class="school-option" onclick={() => chooseSchool(item)}><strong>{item.name}</strong><span>{item.region}</span></button>{/each}
+        {#each schoolResults as item (item.id)}<button class="school-option" onclick={() => chooseSchool(item)}><strong><Icon name="school" /> {item.name}</strong><span>{item.region}</span></button>{/each}
         {#if schoolSearchState}<p>{localizeStatus(schoolSearchState, $mainLocale)}</p>{/if}
         {#if schoolSearchRetryable}<button type="button" class="text-button" onclick={findSchool}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Retry school search' : '학교 검색 다시 시도'}</button>{/if}
       </div>
