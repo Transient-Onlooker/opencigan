@@ -61,7 +61,13 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
       const maxRequests = Math.max(1, ...data.items.map((item: { requests: number }) => Number.isFinite(item.requests) ? item.requests : 0));
       for (const item of data.items) {
         const row = document.createElement('tr');
-        for (const value of [item.datatype === 'timetable' ? '시간표' : '급식', item.school_name || '이름 미확인', item.school_id]) {
+        const timetableCode = item.datatype === 'timetable' && !item.school_name
+          ? String(item.school_id).match(/^([0-9]+):/)?.[1]
+          : undefined;
+        const identifier = item.datatype === 'timetable' && !item.school_name
+          ? timetableCode || '식별자 미확인'
+          : item.school_id;
+        for (const value of [item.datatype === 'timetable' ? '시간표' : '급식', item.school_name || '이름 미확인', identifier]) {
           const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
         }
         const count = document.createElement('td'); count.textContent = String(item.requests);
