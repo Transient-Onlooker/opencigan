@@ -82,7 +82,7 @@
                 {:else}
                   <p class="meal-filter-empty" role="status">{$mainLocale === 'en' ? 'No menu items match your search and filters.' : '검색·필터에 맞는 메뉴가 없어요.'}</p>
                 {/if}
-                {#if meal.calories}<p class="meal-calories">{$mainLocale === 'en' ? 'Calories · Source: NEIS' : '열량 · 출처 NEIS'} {sourceText(meal.calories)}</p>{/if}
+                {#if meal.calories}<p class="meal-calories">{$mainLocale === 'en' ? 'Calories:' : '열량:'} {sourceText(meal.calories)}</p>{/if}
                 {#if meal.nutrition || meal.origin}
                   <details class="meal-source-details">
                     <summary>{$mainLocale === 'en' ? 'Nutrition and origin' : '영양·원산지 정보'}</summary>

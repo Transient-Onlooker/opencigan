@@ -1402,7 +1402,7 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await mockApi(page);
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
-  await expect(page.getByText('열량 · 출처 NEIS 650 kcal')).toBeVisible();
+  await expect(page.getByText('열량: 650 kcal')).toBeVisible();
   await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('모든 메뉴 표시 중');
   await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
   const allergyWarning = page.locator('.meal-types li.warning').filter({ hasText: '계란말이' });
