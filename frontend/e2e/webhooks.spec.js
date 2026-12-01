@@ -164,7 +164,7 @@ test('management link auto-authenticates via fragment, strips fragment immediate
   });
   await page.getByRole('button', { name: '관리 링크 복사' }).click();
   await expect(page.getByRole('status')).toContainText('복사');
-  await expect(page.getByRole('status')).toContainText('공유하거나 북마크');
+  await expect(page.getByText('관리 링크와 토큰은 공유하거나 북마크하지 말고 안전하게 보관하세요.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => window._copied)).toContain(`#id=${id}&token=${token}`);
 });
 
@@ -217,7 +217,7 @@ test('distinguishes the next processing time from recorded delivery success', as
   await expect(rows.nth(0).locator('time')).toHaveAttribute('datetime', new Date(nextAt * 1000).toISOString());
   for (const index of [1, 2, 3]) await expect(rows.nth(index).locator('td').nth(4)).toBeEmpty();
   await expect(rows.nth(2).locator('td').nth(5).locator('time')).toHaveText(expected);
-  await expect(rows.nth(2).locator('td').nth(5).locator('time')).toHaveAttribute('aria-label', `성공 확인 시각: ${expected}`);
+  await expect(rows.nth(2).locator('td').nth(5).locator('time')).toHaveAttribute('aria-label', `마지막 전송 성공 시각: ${expected}`);
   for (const index of [0, 1, 3]) await expect(rows.nth(index).locator('td').nth(5)).toBeEmpty();
 });
 

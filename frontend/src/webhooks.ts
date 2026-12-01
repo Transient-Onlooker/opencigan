@@ -43,7 +43,7 @@ const englishMessages: Record<string, string> = {
   '요청을 처리하지 못했어요.': 'Could not complete the request.',
   '요청을 처리하지 못했어요. ({status})': 'Could not complete the request. ({status})',
   '요청을 처리하지 못했어요. ({statusCode})': 'Could not complete the request. ({statusCode})',
-  '다음 처리 시각': 'Next processing time', '성공 확인 시각': 'Delivery confirmed',
+  '다음 처리 시각': 'Next processing time', '마지막 전송 성공 시각': 'Last successful delivery',
   '대기': 'Pending', '전송 중': 'Sending', '성공': 'Delivered', '실패': 'Failed', '취소': 'Canceled',
   '구독 정보를 불러왔어요.': 'Subscription loaded.',
   '원본 과목명과 정확히 일치하는 오늘 수업을 모아 알립니다. 선택한 요일·교시·과목·교사 조건도 적용됩니다.': 'Sends one reminder for today’s lessons whose original subject names exactly match. Selected weekday, period, subject, and teacher filters also apply.',
@@ -56,7 +56,7 @@ const englishMessages: Record<string, string> = {
   '알림 일정을 저장했어요.': 'Notification schedule saved.',
   '예약 알림을 껐어요.': 'Scheduled notifications turned off.',
   '클립보드를 사용할 수 없는 환경입니다.': 'Clipboard access is unavailable in this environment.',
-  '관리 링크를 클립보드에 복사했어요. 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있으니 주의하세요.': 'Management link copied. Sharing or bookmarking the link or token may expose access to this subscription.',
+  '관리 링크를 복사했어요.': 'Management link copied.',
   '템플릿 내용을 입력해 주세요.': 'Enter template text.',
   '템플릿은 1,200자 이내로 입력해 주세요.': 'Template text must be 1,200 characters or fewer.',
   '닫는 중괄호가 없는 변수가 있어요.': 'A variable is missing its closing brace.',
@@ -72,12 +72,12 @@ const englishMessages: Record<string, string> = {
   '알림 템플릿을 저장했어요.': 'Notification template saved.',
   '주소에서 관리 정보를 지우지 못했어요. 주소를 직접 지우고 다시 시도해 주세요.': 'Could not remove management credentials from the address. Remove them manually and try again.',
   '관리 링크의 형식이 올바르지 않아요.': 'The management link is invalid.',
-  '구독을 만들었어요. 관리 링크 복사 버튼을 누르거나 아래 ID와 관리 토큰을 안전한 곳에 보관하세요. 관리 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있어요. 토큰은 다시 표시되지 않아요.': 'Subscription created. Copy the management link or store the ID and token below somewhere safe. Sharing or bookmarking the link or token may expose access. The token will not be shown again.',
+  '구독을 만들었어요. 관리 링크 또는 ID와 토큰을 보관해 주세요. 토큰은 다시 표시되지 않아요.': 'Subscription created. Save the management link or the ID and token. The token will not be shown again.',
   '관리 정보를 변경했어요. 진행 중이던 변경 요청은 처리 여부를 다시 확인해 주세요.': 'Management credentials changed. Check whether the in-progress request completed.',
-  '새 링크를 안전하게 보관한 다음 교체하세요.': 'Save the new link somewhere safe before replacing the current one.',
+  '새 링크를 안전하게 보관한 뒤 교체하세요.': 'Save the new link safely before replacing it.',
   '새 관리 링크를 준비하지 못했어요.': 'Could not prepare a new management link.',
-  '새 링크를 복사했어요. 다른 사람과 공유하지 마세요.': 'New link copied. Do not share it with anyone.',
-  '새 링크를 먼저 안전하게 보관해 주세요.': 'Save the new link somewhere safe first.',
+  '새 링크를 복사했어요.': 'New link copied.',
+  '새 링크를 먼저 저장해 주세요.': 'Save the new link first.',
   '기존 관리 링크가 작동하지 않게 됩니다. 교체할까요?': 'The current management link will stop working. Replace it?',
   '이전 구독의 관리 링크가 교체됐어요. 보관한 새 링크를 사용해 주세요.': 'The previous subscription’s management link was replaced. Use the new link you saved.',
   '관리 링크를 교체했어요. 이전 링크는 작동하지 않습니다.': 'Management link replaced. The previous link no longer works.',
@@ -135,7 +135,7 @@ function renderDeliveries() {
           time.dateTime = timestamp.toISOString();
           const localTime = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
           time.textContent = localTime;
-          time.setAttribute('aria-label', `${t(kind === 'next' ? '다음 처리 시각' : '성공 확인 시각')}: ${localTime}`);
+          time.setAttribute('aria-label', `${t(kind === 'next' ? '다음 처리 시각' : '마지막 전송 성공 시각')}: ${localTime}`);
           cell.append(time);
         }
       }
@@ -338,7 +338,7 @@ async function copyLink() {
   const link = `${location.origin}${location.pathname}#id=${id}&token=${token}`;
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(link);
-    setState('관리 링크를 클립보드에 복사했어요. 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있으니 주의하세요.');
+    setState('관리 링크를 복사했어요.');
   } else {
     throw new Error('클립보드를 사용할 수 없는 환경입니다.');
   }
@@ -479,7 +479,7 @@ document.querySelector('#create')!.addEventListener('submit', (event) => {
   void run(async () => {
     const result = await call('', 'POST', { school: input('school').value.trim(), grade: Number(input('grade').value), class: Number(input('classroom').value), destination: input('destination').value }, false);
     input('destination').value = ''; input('id').value = result.id; input('token').value = result.token; input('token').type = 'text';
-    setState('구독을 만들었어요. 관리 링크 복사 버튼을 누르거나 아래 ID와 관리 토큰을 안전한 곳에 보관하세요. 관리 링크나 토큰을 공유하거나 북마크하면 관리 권한이 노출될 수 있어요. 토큰은 다시 표시되지 않아요.');
+    setState('구독을 만들었어요. 관리 링크 또는 ID와 토큰을 보관해 주세요. 토큰은 다시 표시되지 않아요.');
   });
 });
 document.querySelector('#connect')!.addEventListener('submit', (event) => { event.preventDefault(); input('token').type = 'password'; void run(load); });
@@ -501,15 +501,15 @@ document.querySelector('#prepare-rotation')!.addEventListener('click', () => {
     input('rotation-link').value = `${location.origin}${location.pathname}#id=${input('id').value.trim()}&token=${rotationToken}`;
     input('rotation-saved').checked = false;
     document.querySelector<HTMLElement>('#rotation')!.hidden = false;
-    setState('새 링크를 안전하게 보관한 다음 교체하세요.');
+    setState('새 링크를 안전하게 보관한 뒤 교체하세요.');
   } catch { setState('새 관리 링크를 준비하지 못했어요.'); }
 });
 document.querySelector('#copy-rotation')!.addEventListener('click', () => { void run(async () => {
   await navigator.clipboard.writeText(input('rotation-link').value);
-  setState('새 링크를 복사했어요. 다른 사람과 공유하지 마세요.');
+  setState('새 링크를 복사했어요.');
 }); });
 document.querySelector('#rotate-token')!.addEventListener('click', () => {
-  if (!rotationToken || !input('rotation-saved').checked) { setState('새 링크를 먼저 안전하게 보관해 주세요.'); return; }
+  if (!rotationToken || !input('rotation-saved').checked) { setState('새 링크를 안전하게 보관한 뒤 교체하세요.'); return; }
   if (!window.confirm(t('기존 관리 링크가 작동하지 않게 됩니다. 교체할까요?'))) return;
   void run(async () => {
     const newToken = rotationToken;

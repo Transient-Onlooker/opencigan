@@ -41,7 +41,6 @@
             {:else}
               {#if $mainLocale === 'en'}<p>Create events using the configured lesson times.</p><div>09:00–09:50 · Period 1 Math<br />All day · Period 2 Korean <small>(time not set)</small></div>{:else}<p>설정한 시작·종료 시각으로 수업별 일정을 만들어요.</p><div>09:00–09:50 · 1교시 수학<br />종일 · 2교시 국어 <small>(시각 미설정)</small></div>{/if}
             {/if}
-            <small>{$mainLocale === 'en' ? 'School, class, times and subjects are examples.' : '학교·학급·시각·과목은 설명을 위한 예시예요.'}</small>
           </div>
           {#if subscriptionMode === 'timed'}<label class="display-toggle"><input type="checkbox" checked={subscriptionTimesConsent} onchange={(event) => { setSubscriptionTimesConsent(event.currentTarget.checked); }} /> {$mainLocale === 'en' ? 'I agree to include my lesson times in the subscription URL.' : '입력한 교시 시각을 구독 URL에 포함하는 데 동의합니다.'}</label><p class="display-settings-hint">{$mainLocale === 'en' ? 'Times are sent to the API server and calendar service. Add the subscription URL again after changing times. Lessons without a time appear as untimed all-day events.' : '시각은 API 서버와 캘린더 서비스에 전달됩니다. 시각을 바꾸면 구독 URL을 다시 추가하세요. 입력하지 않은 교시는 ‘교시 시각 미설정’ 종일 일정으로 표시됩니다.'}</p>{/if}
           {#if subscriptionUrl}

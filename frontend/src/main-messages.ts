@@ -7,7 +7,7 @@ const fixedMessages: Record<string, string> = {
   '학교 이름은 최대 50자까지 검색할 수 있어요.': 'School names can be up to 50 characters long.',
   '검색 중…': 'Searching…',
   '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.': 'Showing saved search results. They may not be up to date.',
-  '검색 결과가 없어요. 컴시간에서 시간표를 제공하지 않는 학교는 검색되지 않을 수 있습니다.': 'No results found. Schools without timetable data from Comsigan may not appear.',
+  '검색 결과가 없어요. 컴시간에 등록된 학교만 검색할 수 있어요.': 'No results found. Search schools registered with Comsigan.',
   '같은 학교의 급식을 연결하고 있어요.': 'Connecting to meal information for the selected school…',
   '같은 이름의 학교가 여러 곳이에요. 주소만 확인해 주세요.': 'Several schools have the same name. Check the address to choose the right one.',
   '같은 학교의 급식 정보를 찾지 못했어요.': 'Could not find meal information for this school.',

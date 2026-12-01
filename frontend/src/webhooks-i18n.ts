@@ -7,7 +7,7 @@ const translations: Record<string, string> = {
   '한국어': 'Korean',
   '시간표 변경 알림': 'Timetable Change Notifications',
   '관측된 시간표 변경을 Discord 또는 Google Chat으로 받습니다. 관측 사이의 변경은 누락될 수 있습니다.': 'Receive observed timetable changes through Discord or Google Chat. Changes between observations may be missed.',
-  '알림 기능은 서버에서 활성화한 경우 사용할 수 있습니다. 관리 정보는 브라우저에 저장되지 않으며, 관리 링크나 토큰을 다른 사람과 공유하거나 브라우저 북마크에 저장하면 관리 권한이 노출될 수 있으므로 안전한 곳에만 보관하세요.': 'Notifications are available when enabled on the server. Management details are not stored in your browser. Keep management links and tokens somewhere safe; sharing them or saving them in browser bookmarks may expose management access.',
+  '알림 기능은 서버에서 활성화한 경우 사용할 수 있습니다. 관리 정보는 브라우저에 저장되지 않습니다. 관리 링크와 토큰은 공유하거나 북마크하지 말고 안전하게 보관하세요.': 'Notifications are available when enabled on the server. Management details are not stored in your browser. Keep management links and tokens safe. Do not share or bookmark them.',
   '새 구독': 'New subscription', '학교 ID': 'School ID', '학교코드:학교명': 'School code:school name',
   '학년': 'Grade', '반': 'Class', 'Webhook 주소': 'Webhook URL',
   'Discord 또는 Google Chat 주소': 'Discord or Google Chat URL', '구독 만들기': 'Create subscription',
@@ -36,12 +36,12 @@ const translations: Record<string, string> = {
   '템플릿 변수': 'Template variables', '학교': 'School', '날짜': 'Date', '변경 전': 'Before change', '변경 후': 'After change',
   '초기화': 'Reset', '템플릿 저장': 'Save template', '저장한 템플릿은 이후 변경 알림에 적용됩니다.': 'The saved template will be used for future change notifications.',
   '샘플 미리보기': 'Sample preview', '관리 링크 교체': 'Rotate management link', '새 관리 링크 준비': 'Prepare new management link',
-  '새 링크를 먼저 안전하게 보관하세요. 교체하면 기존 링크가 작동하지 않습니다. 응답이 끊기면 보관한 새 링크와 기존 링크로 각각 확인해 주세요.': 'Store the new link somewhere safe first. Replacing it disables the old link. If the response is interrupted, check both the stored new link and the old link.',
+  '교체 전에 새 링크를 안전하게 보관하세요. 교체 후 기존 링크는 사용할 수 없습니다. 결과가 불확실하면 새 링크와 기존 링크로 각각 확인하세요.': 'Save the new link safely before replacing it. The old link will stop working. If the result is unclear, check both links.',
   '새 관리 링크': 'New management link', '새 링크 복사': 'Copy new link', '새 링크를 안전하게 보관했어요': 'I have safely stored the new link',
   '기존 링크 폐기하고 교체': 'Revoke old link and replace', '최근 전송 상태': 'Recent delivery status',
-  '성공 확인 시각은 서버가 전송 성공을 기록한 시각입니다. 예약 시각과 다를 수 있습니다.': 'The success confirmation time is when the server recorded successful delivery. It may differ from the scheduled time.',
+  '서버가 전송 성공을 기록한 시각이며, 예약 시각과 다를 수 있습니다.': 'Time the server recorded successful delivery. It may differ from the scheduled time.',
   '전송 상태': 'Delivery status', '이벤트': 'Event', '상태': 'Status', '시도': 'Attempts', '응답': 'Response',
-  '다음 처리 시각': 'Next processing time', '성공 확인 시각': 'Success confirmed at',
+  '다음 처리 시각': 'Next processing time', '마지막 전송 성공 시각': 'Last successful delivery',
 };
 
 const originalText = new WeakMap<Text, string>();
