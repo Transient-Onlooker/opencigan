@@ -18,12 +18,17 @@ test('shared class restores Korean names and keeps identifiers in the URL fragme
   const school = { id: '123:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   const url = new URL(shareClassUrl('https://opencigan.mcv.kr/?old=value#old', school, 2, 7));
   assert.equal(url.search, '');
-  assert.deepEqual(JSON.parse(JSON.stringify(readSharedClass(url.hash))), { school, grade: 2, classroom: 7 });
+  assert.deepEqual([...new URLSearchParams(url.hash.slice(1)).keys()], ['school', 'grade', 'class']);
+  assert.deepEqual(JSON.parse(JSON.stringify(readSharedClass(url.hash))), { school: { ...school, region: '' }, grade: 2, classroom: 7, compact: true });
 });
 
 test('malformed, duplicated and out-of-range shared class values are ignored', () => {
   const good = 'school=123%3ASchool&name=School&region=Seoul&grade=2&class=7';
   for (const hash of ['', good + '&grade=3', good.replace('class=7', 'class=0'), good.replace('grade=2', 'grade=7'), good.replace('123%3ASchool', 'invalid'), 'x'.repeat(4097)]) {
+    assert.equal(readSharedClass(hash), null);
+  }
+  const short = 'school=123%3ASchool&grade=2&class=7';
+  for (const hash of [short + '&school=123%3ASchool', short + '&name=School', short + '&region=Seoul', short.replace('school=123%3ASchool', 'school=%ZZ')]) {
     assert.equal(readSharedClass(hash), null);
   }
 });

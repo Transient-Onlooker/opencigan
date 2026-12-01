@@ -78,7 +78,7 @@ test('teacher view explains an absent teacher for the destination week and resto
 for (const [fragment, explanation] of [
   ['#school=2%3A%ED%&name=x&region=y&grade=1&class=1', '인코딩이 올바르지'],
   ['#school=2%3A%EB%B4%84%EB%B9%9B%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&name=x&region=y&grade=1&class=1&%ZZ=x', '인코딩이 올바르지'],
-  ['#school=2%3A%EB%B4%84%EB%B9%9B%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&grade=1&class=1', '필수 정보가 빠졌거나'],
+  ['#school=2%3A%EB%B4%84%EB%B9%9B%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&name=x&grade=1&class=1', '필수 정보가 빠졌거나'],
 ]) {
   test(`invalid shared link keeps saved selection: ${fragment}`, async ({ page }) => {
     const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
@@ -102,7 +102,7 @@ for (const [fragment, explanation] of [
 }
 
 test('a malformed shared link in a new profile does not save an unverified class', async ({ page }) => {
-  await page.goto('/#school=2%3A%EB%B4%84%EB%B9%9B%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&grade=1&class=2');
+  await page.goto('/#school=2%3A%EB%B4%84%EB%B9%9B%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&name=x&grade=1&class=2');
   await expect(page.getByRole('status').filter({ hasText: '필수 정보가 빠졌거나' })).toContainText('학교와 학급을 직접 선택');
   expect(await page.evaluate(() => [localStorage.getItem('opensigan-school'), localStorage.getItem('opensigan-grade'), localStorage.getItem('opensigan-class')])).toEqual([null, null, null]);
   await page.reload();

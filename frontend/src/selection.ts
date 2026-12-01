@@ -36,9 +36,10 @@ export function createSelectionState(initial: SelectionState, onChange: (state: 
 }
 
 /** A shared link may select only a fresh search result with matching identity. */
-export function verifiedSharedSchool(shared: School, results: School[], stale: boolean): School | undefined {
+export function verifiedSharedSchool(shared: School, results: School[], stale: boolean, compact = false): School | undefined {
   if (stale) return undefined;
-  return results.find((candidate) => candidate.id === shared.id && candidate.name === shared.name && candidate.region === shared.region);
+  const matches = results.filter((candidate) => candidate.id === shared.id && (compact || candidate.name === shared.name && candidate.region === shared.region));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function validateSharedClass(timetable: TimetableResponse | null, fromDevice: boolean, maxGrade: number, grade: number, classroom: number): 'valid' | 'missing' | 'unavailable' {
@@ -90,7 +91,7 @@ export function createSharedSelectionSession(onChange: (state: { checking: boole
       publish();
     },
     async verifySchool(
-      shared: { school: School; grade: number; classroom: number },
+      shared: { school: School; grade: number; classroom: number; compact?: true },
       fallback: PendingSharedClass['fallback'],
       currentSchoolId: () => string | undefined,
       search: (name: string, signal: AbortSignal) => Promise<{ schools: School[]; stale: boolean }>,
@@ -101,7 +102,7 @@ export function createSharedSelectionSession(onChange: (state: { checking: boole
       try {
         const result = await search(shared.school.name, signal);
         if (signal.aborted) return;
-        const verified = verifiedSharedSchool(shared.school, result.schools, result.stale);
+        const verified = verifiedSharedSchool(shared.school, result.schools, result.stale, shared.compact);
         if (!verified) { fail(); return; }
         if (currentSchoolId() !== fallback.school?.id) return;
         session.setPending({ schoolId: verified.id, grade: shared.grade, classroom: shared.classroom, fallback });
