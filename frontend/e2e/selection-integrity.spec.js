@@ -4,6 +4,7 @@ test.use({ serviceWorkers: 'block' });
 const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
 const week = '2026-11-09';
 const sharedHash = (room = 7) => '#' + new URLSearchParams({ school: school.id, name: school.name, region: school.region, grade: '1', class: String(room) });
+const shortSharedHash = (id = school.id, room = 2) => '#' + new URLSearchParams({ school: id, grade: '1', class: String(room) });
 const timetable = {
   schoolId: school.id, weekStart: week, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
   records: [1, 2].map((room) => ({ grade: 1, class: room, date: week, period: 1, subject: `과목${room}`, teacher: null, isChanged: false })),
@@ -25,7 +26,7 @@ async function mockApi(page, delayedSearch, onSchoolSearch) {
   });
 }
 
-test('new profile validates a normal shared link and keeps it on reload', async ({ page }) => {
+test('new profile restores a legacy shared link and keeps it on reload', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(2));
   await expect(page.locator('.quick-class select').nth(1)).toHaveValue('2');
@@ -197,7 +198,11 @@ test('shared address follows class selection and browser history', async ({ page
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('class')).toBe('2');
   await page.getByRole('button', { name: '학급 링크 복사' }).click();
   const shared = new URL(await page.getByLabel('공유 링크', { exact: true }).inputValue());
-  expect(new URLSearchParams(shared.hash.slice(1)).get('class')).toBe('2');
+  const params = new URLSearchParams(shared.hash.slice(1));
+  expect(params.get('school')).toBe(school.id);
+  expect(params.get('grade')).toBe('1');
+  expect(params.get('class')).toBe('2');
+  expect([...params.keys()].sort()).toEqual(['class', 'grade', 'school']);
 });
 
 test('notification settings link follows theme, keyboard and mobile layout', async ({ page }) => {
@@ -2086,4 +2091,47 @@ test('retired personal timetable preserves and exports data from all classes', a
   expect(backup.entries).toHaveLength(2);
   await page.reload();
   for (const { key, value } of saved) expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(value);
+});
+
+test('short shared link searches by school name and restores only the exact school ID', async ({ page }) => {
+  const sameNameSchool = { id: '9:봄빛고등학교', name: school.name, region: '부산' };
+  const searchQueries = [];
+  await mockApi(page);
+  await page.route('**/api/v1/schools?*', async (route) => {
+    const url = new URL(route.request().url());
+    searchQueries.push(url.searchParams.get('q'));
+    return route.fulfill({ json: { schools: [sameNameSchool, school], stale: false } });
+  });
+  await page.route('**/api/v1/timetable?*', (route) => {
+    const selectedSchool = new URL(route.request().url()).searchParams.get('school');
+    return route.fulfill({ json: { ...timetable, schoolId: selectedSchool } });
+  });
+
+  await page.goto('/' + shortSharedHash(school.id, 2));
+
+  await expect(page.getByRole('heading', { name: school.name })).toBeVisible();
+  await expect(page.locator('.quick-class select').nth(1)).toHaveValue('2');
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  expect(searchQueries).toContain(school.name);
+  expect(await page.evaluate(() => localStorage.getItem('opensigan-school'))).toBe(JSON.stringify(school));
+});
+
+test('short shared link with a same-name but mismatched school ID preserves saved selection', async ({ page }) => {
+  const searchedSchool = { id: school.id, name: school.name, region: school.region };
+  await mockApi(page);
+  await page.route('**/api/v1/schools?*', (route) => route.fulfill({ json: { schools: [searchedSchool], stale: false } }));
+  await page.addInitScript((saved) => {
+    localStorage.setItem('opensigan-school', JSON.stringify(saved));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '2');
+  }, school);
+
+  await page.goto('/' + shortSharedHash('9:봄빛고등학교', 1));
+
+  await expect(page.getByRole('status').filter({ hasText: '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.' })).toBeVisible();
+  expect(await page.evaluate(() => [
+    localStorage.getItem('opensigan-school'),
+    localStorage.getItem('opensigan-grade'),
+    localStorage.getItem('opensigan-class'),
+  ])).toEqual([JSON.stringify(school), '1', '2']);
 });

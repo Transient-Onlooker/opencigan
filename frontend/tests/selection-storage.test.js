@@ -300,6 +300,16 @@ test('shared verification rejects stale results and ignores results after the ac
   assert.equal(latest.checking, false);
 });
 
+test('compact shared links require one exact fresh ID match', () => {
+  const shared = { id: '123:School', name: 'School', region: '' };
+  const found = { id: shared.id, name: 'School', region: 'Seoul' };
+  assert.equal(exports.verifiedSharedSchool(shared, [found], false, true), found);
+  assert.equal(exports.verifiedSharedSchool(shared, [found, found], false, true), undefined);
+  assert.equal(exports.verifiedSharedSchool(shared, [found], true, true), undefined);
+  assert.equal(exports.verifiedSharedSchool(shared, [{ ...found, id: '456:School' }], false, true), undefined);
+  assert.equal(exports.verifiedSharedSchool(shared, [found], false), undefined);
+});
+
 test('grade and class options are unique, sorted and limited by school level', () => {
   const records = [{ grade: 2, class: '11' }, { grade: 2, class: 3 }, { grade: 2, class: 3 },
     { grade: 4, class: 1 }, { grade: 0, class: 1 }, { grade: 2, class: 'bad' }];
