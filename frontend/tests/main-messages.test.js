@@ -29,6 +29,15 @@ test('localizes settings restore and period-time warnings without losing Korean'
   assert.equal(localizeStatus('교시 시각을 초기화했어요.', 'ko'), '교시 시각을 초기화했어요.');
 });
 
+test('localizes personal data export success and failure messages', () => {
+  const success = '기존 개인 데이터 다운로드를 시작했어요.';
+  const failure = '개인 데이터를 읽거나 저장하지 못했어요. 브라우저 저장소를 확인해 주세요.';
+  assert.equal(localizeStatus(success, 'ko'), success);
+  assert.equal(localizeStatus(success, 'en'), 'Download of existing personal data started.');
+  assert.equal(localizeStatus(failure, 'ko'), failure);
+  assert.equal(localizeStatus(failure, 'en'), 'Could not read or save personal data. Check your browser storage.');
+});
+
 test('localizes refresh and sharing results without changing Korean', () => {
   assert.equal(localizeStatus('새로고침 완료', 'en'), 'Refresh complete');
   assert.equal(localizeStatus('서버에 연결했어요. 저장된 시간표를 표시 중이에요.', 'en'), 'Connected to the server. Showing the saved timetable.');
