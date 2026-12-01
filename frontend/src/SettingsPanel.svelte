@@ -361,7 +361,7 @@
              </details>
           </div>
           {#if hasPersonalData}
-            <div class="personal-export"><p>{$mainLocale === 'en' ? 'Previous personal timetable and schedule data remains in this browser. The file includes personal data for all schools and classes, so store it carefully.' : '이 브라우저에 이전 개인 시간표·일정 데이터가 남아 있어요. 파일에는 모든 학교·학급의 개인 데이터가 포함되므로 보관에 주의해 주세요.'}</p><button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? 'Export existing personal data' : '기존 개인 데이터 내보내기'} onclick={exportPersonalData}><Icon name="share" /> {$mainLocale === 'en' ? 'Export existing personal data' : '기존 개인 데이터 내보내기'}</button>{#if personalExportState}<p role="status">{personalExportState}</p>{/if}</div>
+            <div class="personal-export"><p>{$mainLocale === 'en' ? 'Previous personal timetable and schedule data remains in this browser. The file includes personal data for all schools and classes, so store it carefully.' : '이 브라우저에 이전 개인 시간표·일정 데이터가 남아 있어요. 파일에는 모든 학교·학급의 개인 데이터가 포함되므로 보관에 주의해 주세요.'}</p><button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? 'Export existing personal data' : '기존 개인 데이터 내보내기'} onclick={exportPersonalData}><Icon name="share" /> {$mainLocale === 'en' ? 'Export existing personal data' : '기존 개인 데이터 내보내기'}</button>{#if personalExportState}<p role="status">{localizeStatus(personalExportState, $mainLocale)}</p>{/if}</div>
           {/if}
           <BuildInfo />
         </section>
