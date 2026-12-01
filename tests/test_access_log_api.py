@@ -9,6 +9,147 @@ from backend.cache import Cache
 
 
 class AccessLogApiTests(unittest.TestCase):
+    def test_school_mapping_path_prefers_explicit_and_derives_only_plain_log_file(self):
+        from backend.app import _school_name_mapping_path
+
+        with patch.dict("os.environ", {
+            "OPENCIGAN_SCHOOL_MAPPING_DB": "configured.sqlite3",
+            "OPENCIGAN_ACCESS_LOG_DB": "logs.sqlite3",
+        }, clear=True):
+            self.assertEqual(_school_name_mapping_path(), "configured.sqlite3")
+        with patch.dict("os.environ", {
+            "OPENCIGAN_SCHOOL_MAPPING_DB": "logs.sqlite3",
+            "OPENCIGAN_ACCESS_LOG_DB": "logs.sqlite3",
+        }, clear=True):
+            self.assertIsNone(_school_name_mapping_path())
+        with patch.dict("os.environ", {
+            "OPENCIGAN_SCHOOL_MAPPING_DB": "",
+            "OPENCIGAN_ACCESS_LOG_DB": "data/access.sqlite3",
+        }, clear=True):
+            self.assertEqual(
+                _school_name_mapping_path(),
+                "data/access.sqlite3.school-names.sqlite3",
+            )
+        for log_path in ("", ":memory:", "file:access?mode=memory"):
+            with self.subTest(log_path=log_path), patch.dict("os.environ", {
+                "OPENCIGAN_SCHOOL_MAPPING_DB": "",
+                "OPENCIGAN_ACCESS_LOG_DB": log_path,
+            }, clear=True):
+                self.assertIsNone(_school_name_mapping_path())
+
+    def test_only_fresh_successful_school_searches_are_queued_and_failures_are_isolated(self):
+        from backend.app import dispatch_request
+
+        school = {"id": "1234:Example High", "name": "Example High"}
+        cache = Cache()
+        with patch.dict("os.environ", {"OPENCIGAN_SCHOOL_MAPPING_DB": "mapping.sqlite3"}), \
+             patch("backend.app._queue_school_name_observation") as observe, \
+             patch("backend.app.search_schools", return_value=[school]) as upstream:
+            fresh_response = dispatch_request("GET", "/api/v1/schools", "q=Example", cache_instance=cache)
+            hit_response = dispatch_request("GET", "/api/v1/schools", "q=Example", cache_instance=cache)
+
+        self.assertEqual(fresh_response[0], 200)
+        self.assertEqual(hit_response[0], 200)
+        upstream.assert_called_once_with("Example")
+        observe.assert_called_once_with("school_search", [school])
+
+        failed_cache = Cache(retry_delay=0)
+        with patch.dict("os.environ", {"OPENCIGAN_SCHOOL_MAPPING_DB": "mapping.sqlite3"}), \
+             patch("backend.app._queue_school_name_observation") as observe, \
+             patch("backend.app.search_schools", side_effect=RuntimeError("upstream failed")):
+            failed_response = dispatch_request(
+                "GET", "/api/v1/schools", "q=Failure", cache_instance=failed_cache
+            )
+        self.assertEqual(failed_response[0], 503)
+        observe.assert_not_called()
+
+        exception_cache = Cache()
+        with patch.dict("os.environ", {"OPENCIGAN_SCHOOL_MAPPING_DB": "mapping.sqlite3"}), \
+             patch("backend.app._queue_school_name_observation", side_effect=OSError("store unavailable")), \
+             patch("backend.app.search_schools", return_value=[school]):
+            response = dispatch_request(
+                "GET", "/api/v1/schools", "q=Example", cache_instance=exception_cache
+            )
+        self.assertEqual(response[0], 200)
+
+    def test_admin_prefers_persisted_name_and_hides_cache_conflicts(self):
+        store = AccessLogStore(":memory:")
+        self.addCleanup(store.close)
+        store.record({"datatype": "timetable", "school_id": "1234:Example High"})
+        persisted = Mock()
+        persisted.names.return_value = (
+            {("timetable", "1234:Example High"): "Example High"}, set()
+        )
+        with patch.dict("os.environ", {"OPENCIGAN_ADMIN_TOKEN": "test-secret"}), \
+             patch("backend.app._access_log_store", return_value=store), \
+             patch("backend.app._school_name_store", return_value=persisted):
+            status, _, body = dispatch_request(
+                "GET", "/api/v1/admin/access-logs", "",
+                request_headers={"Authorization": "Bearer test-secret"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["items"][0]["school_name"], "Example High")
+
+        cache = Cache()
+        cache.get(("neis_school_search", "Cached"), lambda: {"schools": [
+            {"id": "B10:1234567", "name": "Cached Meal School"},
+        ], "stale": False})
+        store.record({"datatype": "meals", "school_id": "B10:1234567"})
+        persisted.names.return_value = (
+            {("meals", "B10:1234567"): "Different Meal School"}, set()
+        )
+        with patch.dict("os.environ", {"OPENCIGAN_ADMIN_TOKEN": "test-secret"}), \
+             patch("backend.app._access_log_store", return_value=store), \
+             patch("backend.app._school_name_store", return_value=persisted):
+            status, _, body = dispatch_request(
+                "GET", "/api/v1/admin/access-logs", "", cache_instance=cache,
+                request_headers={"Authorization": "Bearer test-secret"},
+            )
+        self.assertEqual(status, 200)
+        rows = json.loads(body)["items"]
+        meal_row = next(row for row in rows if row["datatype"] == "meals")
+        self.assertIsNone(meal_row["school_name"])
+
+        persisted.names.return_value = ({}, {("meals", "B10:1234567")})
+        with patch.dict("os.environ", {"OPENCIGAN_ADMIN_TOKEN": "test-secret"}), \
+             patch("backend.app._access_log_store", return_value=store), \
+             patch("backend.app._school_name_store", return_value=persisted):
+            status, _, body = dispatch_request(
+                "GET", "/api/v1/admin/access-logs", "", cache_instance=cache,
+                request_headers={"Authorization": "Bearer test-secret"},
+            )
+        self.assertEqual(status, 200)
+        rows = json.loads(body)["items"]
+        meal_row = next(row for row in rows if row["datatype"] == "meals")
+        self.assertIsNone(meal_row["school_name"])
+
+    def test_unauthenticated_admin_request_does_not_create_school_name_store(self):
+        with patch.dict("os.environ", {"OPENCIGAN_ADMIN_TOKEN": "test-secret"}), \
+             patch("backend.app._school_name_store") as store_factory:
+            status, _, _ = dispatch_request("GET", "/api/v1/admin/access-logs", "")
+        self.assertEqual(status, 401)
+        store_factory.assert_not_called()
+
+    def test_school_name_store_failure_hides_unverified_names(self):
+        store = AccessLogStore(":memory:")
+        self.addCleanup(store.close)
+        store.record({"datatype": "timetable", "school_id": "1234:Example High"})
+        cache = Cache()
+        cache.get(("school_search", "Example"), lambda: {"schools": [
+            {"id": "1234:Example High", "name": "Example High"},
+        ], "stale": False})
+        failing_mapping_store = Mock()
+        failing_mapping_store.names.side_effect = OSError("unavailable")
+        with patch.dict("os.environ", {"OPENCIGAN_ADMIN_TOKEN": "test-secret"}), \
+             patch("backend.app._access_log_store", return_value=store), \
+             patch("backend.app._school_name_store", return_value=failing_mapping_store):
+            status, _, body = dispatch_request(
+                "GET", "/api/v1/admin/access-logs", "", cache_instance=cache,
+                request_headers={"Authorization": "Bearer test-secret"},
+            )
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(body)["items"][0]["school_name"])
+
     def test_access_log_names_use_only_unambiguous_cached_school_results(self):
         store = AccessLogStore(':memory:')
         self.addCleanup(store.close)
@@ -187,7 +328,7 @@ class AccessLogApiTests(unittest.TestCase):
         recorder = AccessLogRecorder(lambda: store)
         self.addCleanup(store.close)
         self.addCleanup(recorder.close)
-        config = {'OPENCIGAN_ACCESS_LOG_DB': 'enabled', 'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}
+        config = {'OPENCIGAN_ACCESS_LOG_DB': ':memory:', 'OPENCIGAN_SCHOOL_MAPPING_DB': '', 'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}
         with patch.dict('os.environ', config), patch('backend.app._access_log_recorder', recorder), patch('backend.app._access_log_store', return_value=store):
             with patch('backend.app._dispatch_request', return_value=(200, {'Content-Type': 'application/json'}, b'{"cacheStatus":"hit"}')):
                 dispatch_request('GET', '/api/v1/timetable', 'school=2%3AExample&grade=2&class=3&week=2026-11-09&token=private', client='203.0.113.1', request_headers={'User-Agent': 'OpenCigan-Test/1.0'})

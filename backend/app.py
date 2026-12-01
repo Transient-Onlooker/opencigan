@@ -12,12 +12,14 @@ import wsgiref.simple_server
 from collections import OrderedDict, deque
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Empty, Full, Queue
 from urllib.parse import parse_qs, urlsplit
 
 from backend.cache import Cache, CacheBackoffError
 from backend.http_core import json_response, make_response_headers, preflight_response, query_param as _query_param, timetable_filters
 from backend.analytics import ApiRecorder
 from backend.access_logs import AccessLogRecorder, AccessLogStore, classify_origin
+from backend.school_name_store import SchoolNameStore
 from backend.signed_client_ip import verify_signed_client_ip
 from backend.ical import render_timetable_ics
 from backend.history_feed import render_history_feed
@@ -44,6 +46,13 @@ _analytics_lock = threading.Lock()
 _analytics_instance = None
 _access_log_instance = None
 _access_log_lock = threading.Lock()
+_school_name_instance = None
+_school_name_lock = threading.Lock()
+_school_name_queue = Queue(maxsize=256)
+_school_name_queue_lock = threading.Lock()
+_school_name_writer = None
+_school_name_writer_closed = False
+_school_name_dropped = 0
 _suggestion_lock = threading.Lock()
 _suggestion_instance = None
 _MAX_FORWARDED_HEADER_LEN = 1024
@@ -206,6 +215,101 @@ def _access_log_store():
         return _access_log_instance
 
 
+def _school_name_mapping_path():
+    configured = os.environ.get("OPENCIGAN_SCHOOL_MAPPING_DB", "").strip()
+    if configured:
+        if configured == ":memory:" or configured.startswith("file:"):
+            return None
+        real_path = os.path.normcase(os.path.realpath(configured))
+        for key in ("OPENCIGAN_HISTORY_DB", "OPENCIGAN_ACCESS_LOG_DB", "OPENCIGAN_ANALYTICS_DB", "OPENCIGAN_SUGGESTION_DB"):
+            other = os.environ.get(key, "").strip()
+            if other and (real_path == os.path.normcase(os.path.realpath(other)) or
+                          (os.path.exists(configured) and os.path.exists(other) and os.path.samefile(configured, other))):
+                return None
+        return configured
+
+    access_log_path = os.environ.get("OPENCIGAN_ACCESS_LOG_DB", "").strip()
+    if not access_log_path or access_log_path == ":memory:" or access_log_path.startswith("file:"):
+        return None
+    return access_log_path + ".school-names.sqlite3"
+
+
+def _school_name_store():
+    return _school_name_store_for_path(_school_name_mapping_path())
+
+
+def _school_name_store_for_path(path):
+    global _school_name_instance
+    if path is None:
+        return None
+    with _school_name_lock:
+        if _school_name_instance is None or _school_name_instance.path != path:
+            if _school_name_instance is not None:
+                _school_name_instance.close()
+            _school_name_instance = SchoolNameStore(path)
+            atexit.register(_school_name_instance.close)
+        return _school_name_instance
+
+
+def _school_name_writer_loop():
+    global _school_name_dropped
+    while True:
+        with _school_name_queue_lock:
+            if _school_name_writer_closed and _school_name_queue.empty():
+                return
+        try:
+            path, datatype, schools = _school_name_queue.get(timeout=0.1)
+        except Empty:
+            continue
+        try:
+            store = _school_name_store_for_path(path)
+            if store is not None:
+                store.observe(datatype, schools)
+        except Exception:
+            _school_name_dropped += 1
+            logger.warning("school name observation could not be stored", exc_info=False)
+        finally:
+            _school_name_queue.task_done()
+
+
+def _queue_school_name_observation(resource, schools):
+    global _school_name_writer, _school_name_dropped
+    path = _school_name_mapping_path()
+    datatype = {"school_search": "timetable", "neis_school_search": "meals"}.get(resource)
+    if path is None or datatype is None:
+        return False
+    snapshot = tuple(dict(school) for school in schools if isinstance(school, dict))
+    if not snapshot:
+        return False
+    with _school_name_queue_lock:
+        if _school_name_writer_closed:
+            return False
+        if _school_name_writer is None:
+            _school_name_writer = threading.Thread(
+                target=_school_name_writer_loop, name="school-name-writer", daemon=True
+            )
+            _school_name_writer.start()
+        try:
+            _school_name_queue.put_nowait((path, datatype, snapshot))
+            return True
+        except Full:
+            _school_name_dropped += 1
+            logger.warning("school name observation queue is full", exc_info=False)
+            return False
+
+
+def _close_school_name_writer():
+    global _school_name_writer_closed
+    with _school_name_queue_lock:
+        _school_name_writer_closed = True
+        worker = _school_name_writer
+    if worker is not None:
+        worker.join(timeout=2.0)
+
+
+atexit.register(_close_school_name_writer)
+
+
 def _access_log_admin(method, query_string, request_headers, headers, current_cache=None):
     return access_log_admin(method, query_string, request_headers, headers, _access_log_store, _access_log_recorder, current_cache)
 
@@ -315,12 +419,15 @@ def _dispatch_request(method, path, query_string, cache_instance=None, client=No
             return json_response(429, headers, {"error": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.", "code": "rate_limited"})
 
     if path == '/api/v1/admin/access-logs':
-        status, response_headers, body = _access_log_admin(method, query_string, request_headers, headers, current_cache)
+        status, response_headers, body = access_log_admin(
+            method, query_string, request_headers, headers, _access_log_store,
+            _access_log_recorder, current_cache, _school_name_store
+        )
         response_headers['Content-Length'] = str(len(body))
         return status, response_headers, body
     if path == '/api/v1/admin/school-usage':
         status, response_headers, body = school_usage_admin(method, query_string, request_headers, headers,
-                                                            _access_log_store, current_cache)
+                                                            _access_log_store, current_cache, _school_name_store)
         response_headers.setdefault('Content-Length', str(len(body)))
         return status, response_headers, body
     if path == '/api/v1/admin/access-anomalies':
@@ -401,6 +508,10 @@ def dispatch_request(method, path, query_string, cache_instance=None, client=Non
     started = time.perf_counter()
     if rate_client is None:
         rate_client = ("unsigned", client) if client and os.environ.get("OPENCIGAN_PROXY_IP_SIGNING_KEY") else client
+    current_cache = cache if cache_instance is None else cache_instance
+    set_observer = getattr(current_cache, "set_school_name_observer", None)
+    if callable(set_observer):
+        set_observer(_queue_school_name_observation)
     response = _dispatch_request(method, path, query_string, cache_instance, rate_client, request_origin, request_body, request_headers, shutter_instance)
     if method in ("GET", "HEAD") and path in ("/api/v1/schools", "/api/v1/neis/schools", "/api/v1/timetable", "/api/v1/timetable.ics", "/api/v1/timetable/history", "/api/v1/timetable/history.rss", "/api/v1/meals") and os.environ.get("OPENCIGAN_ANALYTICS_DB"):
         metadata = {}

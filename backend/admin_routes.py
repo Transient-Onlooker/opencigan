@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import sqlite3
 from datetime import date
@@ -7,8 +8,47 @@ from urllib.parse import parse_qs
 
 from backend.http_core import json_response
 
+LOGGER = logging.getLogger("opensigan.admin")
 
-def access_log_admin(method, query_string, request_headers, headers, access_log_store, recorder, current_cache=None):
+
+def _school_names(identifiers, current_cache, school_name_store_factory):
+    cache_conflicts = set()
+    if current_cache is not None:
+        cached_names, cache_conflicts = current_cache.school_names(
+            identifiers, with_conflicts=True
+        )
+    else:
+        cached_names = {}
+    stored_names = {}
+    stored_conflicts = set()
+    if school_name_store_factory is not None:
+        try:
+            school_name_store = school_name_store_factory()
+            if school_name_store is not None:
+                stored_names, stored_conflicts = school_name_store.names(
+                    identifiers, with_conflicts=True
+                )
+        except Exception:
+            LOGGER.warning("persistent school name lookup failed", exc_info=False)
+            # Without the store we cannot know whether a cached ID is conflicted.
+            return {}
+
+    names = {}
+    for datatype, school_ids in identifiers.items():
+        for school_id in school_ids:
+            key = (datatype, school_id)
+            cached_name = cached_names.get(key)
+            stored_name = stored_names.get(key)
+            if (key in cache_conflicts or key in stored_conflicts
+                    or (cached_name and stored_name and cached_name != stored_name)):
+                names[key] = None
+            else:
+                names[key] = cached_name or stored_name
+    return names
+
+
+def access_log_admin(method, query_string, request_headers, headers, access_log_store, recorder,
+                     current_cache=None, school_name_store_factory=None):
     if method not in ('GET', 'HEAD'):
         return json_response(405, headers, {"error": "지원하지 않는 메서드입니다", "code": "method_not_allowed"})
     token = os.environ.get('OPENCIGAN_ADMIN_TOKEN', '')
@@ -49,12 +89,12 @@ def access_log_admin(method, query_string, request_headers, headers, access_log_
             headers['Content-Disposition'] = 'attachment; filename="opencigan-access.csv"'
             return 200, headers, ('\ufeff' + store.export_csv(filters, limit=5000)).encode()
         result = store.query(filters, cursor=cursor, limit=limit)
-        if current_cache is not None:
+        if current_cache is not None or school_name_store_factory is not None:
             identifiers = {}
             for item in result['items']:
                 if item.get('datatype') in ('timetable', 'meals') and item.get('school_id'):
                     identifiers.setdefault(item['datatype'], set()).add(item['school_id'])
-            names = current_cache.school_names(identifiers)
+            names = _school_names(identifiers, current_cache, school_name_store_factory)
             for item in result['items']:
                 item['school_name'] = names.get((item.get('datatype'), item.get('school_id')))
         result['dropped'] = recorder.dropped
@@ -65,7 +105,8 @@ def access_log_admin(method, query_string, request_headers, headers, access_log_
         return json_response(503, headers, {"error": "접속 로그를 불러오지 못했습니다", "code": "access_logs_unavailable"})
 
 
-def school_usage_admin(method, query_string, request_headers, headers, access_log_store, current_cache=None):
+def school_usage_admin(method, query_string, request_headers, headers, access_log_store,
+                       current_cache=None, school_name_store_factory=None):
     if method not in ('GET', 'HEAD'):
         return json_response(405, headers, {"error": "지원하지 않는 메서드입니다", "code": "method_not_allowed"})
     token = os.environ.get('OPENCIGAN_ADMIN_TOKEN', '')
@@ -85,11 +126,11 @@ def school_usage_admin(method, query_string, request_headers, headers, access_lo
         if days is None:
             days = min(7, store.retention_days)
         result = store.school_usage(days, limit=limit)
-        if current_cache is not None:
+        if current_cache is not None or school_name_store_factory is not None:
             identifiers = {}
             for item in result["items"]:
                 identifiers.setdefault(item["datatype"], set()).add(item["school_id"])
-            names = current_cache.school_names(identifiers)
+            names = _school_names(identifiers, current_cache, school_name_store_factory)
             for item in result["items"]:
                 item["school_name"] = names.get((item["datatype"], item["school_id"]))
         body = json.dumps(result, ensure_ascii=False).encode()

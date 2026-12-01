@@ -35,6 +35,7 @@ class Cache:
         self.entries = OrderedDict()
         self.refresh_observations = {}
         self.wait_observations = {}
+        self.school_name_observer = None
         self.guard = threading.Lock()
         self.locks = tuple(threading.Lock() for _ in range(lock_stripes))
         self._flights = tuple({} for _ in range(lock_stripes))
@@ -192,6 +193,16 @@ class Cache:
                     if old and old[0] is not None:
                         self._store(key, old[0], old[1], time.monotonic() + self.retry_delay)
                         return output(self._stale(old[0]), "stale")
+            if resource in ("school_search", "neis_school_search"):
+                observer = self.school_name_observer
+                if observer is not None:
+                    try:
+                        payload = json.loads(cached)
+                        if (isinstance(payload, dict) and payload.get("stale") is False
+                                and isinstance(payload.get("schools"), list)):
+                            observer(resource, payload["schools"])
+                    except Exception:
+                        logger.warning("school name observation failed", exc_info=False)
             return output(json.loads(cached), "miss")
 
     def observations(self):
@@ -202,7 +213,7 @@ class Cache:
         with self.guard:
             return {resource: value.copy() for resource, value in self.wait_observations.items()}
 
-    def school_names(self, identifiers):
+    def school_names(self, identifiers, *, with_conflicts=False):
         """Return unambiguous names for typed school IDs in fresh search entries."""
         requested = {
             datatype: set(school_ids)
@@ -210,7 +221,7 @@ class Cache:
             if datatype in ("timetable", "meals") and school_ids
         }
         if not requested:
-            return {}
+            return ({}, set()) if with_conflicts else {}
 
         resource_by_datatype = {
             "timetable": "school_search",
@@ -244,11 +255,16 @@ class Cache:
                         and (datatype != "timetable" or school_id.split(":", 1)[-1] == name)):
                     matched_names.setdefault((datatype, school_id), set()).add(name)
 
-        return {
+        names = {
             key: next(iter(names))
             for key, names in matched_names.items()
             if len(names) == 1
         }
+        conflicts = {key for key, values in matched_names.items() if len(values) > 1}
+        return (names, conflicts) if with_conflicts else names
+
+    def set_school_name_observer(self, observer):
+        self.school_name_observer = observer
 
     @staticmethod
     def _stale(value):
