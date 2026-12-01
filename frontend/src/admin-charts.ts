@@ -38,7 +38,7 @@ export interface AnalyticsChartSummary {
   }>;
 }
 
-type Datum = { label: string; values: Array<number | null> };
+type Datum = { label: string; values: Array<number | null>; missingLabel?: string };
 type Series = { key: string; label: string; color: string };
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -118,7 +118,7 @@ function makeChart(doc: Document, title: string, description: string, data: Datu
       const barY = y + seriesIndex * groupHeight + 3;
       if (value === null || !Number.isFinite(value)) {
         const missing = svgElement(doc, 'text', { x: String(left + 4), y: String(barY + groupHeight - 3), class: 'admin-chart__missing' });
-        missing.textContent = `${item.label}: 자료 없음`;
+        missing.textContent = `${item.label}: ${row.missingLabel ?? '자료 없음'}`;
         chart.append(missing);
         return;
       }
@@ -176,8 +176,9 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
       values: typeof row.cache_observed === 'number' && row.cache_observed > 0
         ? [row.cache_hits ?? null, row.cache_misses ?? null, row.stale_responses ?? null]
         : cacheSeries.map(() => null),
+      missingLabel: row.cache_observed === 0 ? '미관측' : '미제공',
     }));
-    charts.push(makeChart(doc, '시간별 캐시 응답', '선택한 기간의 시간대별 캐시 응답입니다. 분모는 같은 시간대의 캐시 상태 기록 건수이며, 기록이 없으면 자료 없음으로 표시합니다.', cacheData, cacheSeries));
+    charts.push(makeChart(doc, '시간별 캐시 응답', '선택한 기간의 시간대별 캐시 응답입니다. 분모는 같은 시간대의 캐시 상태 기록 건수이며, 분모가 0이면 미관측으로 표시합니다.', cacheData, cacheSeries));
   } else if (summary.apiHourly) {
     charts.push(makeChart(doc, '시간별 캐시 응답 (최근 24시간)', '이전 서버의 최근 24시간 자료입니다. 관측 분모는 제공되지 않습니다.', toData(summary.apiHourly, 'hour', cacheSeries, kstHour), cacheSeries));
   }
@@ -192,9 +193,9 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
     const rows = summary.routes.map((route) => {
       const denominator = route.cache_observed;
       const ratio = (value: number | null | undefined) => typeof denominator === 'number' && denominator > 0 && typeof value === 'number' ? Math.round(value / denominator * 1000) / 10 : null;
-      return { label: route.route, values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)] };
+      return { label: route.route, values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)], missingLabel: denominator === 0 ? '미관측' : denominator == null ? '미제공' : '자료 없음' };
     });
-    charts.push(makeChart(doc, 'API 경로별 캐시 비율 (%)', '분모는 캐시 상태가 기록된 응답 수입니다. 기록이 없으면 자료 없음으로 표시합니다.', rows, rates));
+    charts.push(makeChart(doc, 'API 경로별 캐시 비율 (%)', '분모는 캐시 상태가 기록된 응답 수이며, 분모가 0이면 미관측으로 표시합니다.', rows, rates));
   }
   return charts;
 }

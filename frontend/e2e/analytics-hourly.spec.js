@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('admin hourly diagnostics show data, support older servers, and clear on lock', async ({ page }) => {
   const summary = {
     visitors: 0, sessions: 0, pageViews: 0, apiRequests: 2, apiErrorRate: 0.5,
-    apiAverageMs: 10, droppedApiEvents: 0, cacheObserved: 2, cacheStatuses: { hit: 0 }, daily: [], routes: [
+    apiAverageMs: 10, droppedApiEvents: 0, cacheObserved: 4, cacheStatuses: { hit: 1, miss: 2, stale: 1 }, daily: [], routes: [
       { route: '/api/v1/timetable', requests: 2, errors: 1, avg_ms: 10, data_failures: 1, overload_errors: 0, unclassified_server_errors: 0, cache_observed: 2, cache_hits: 1, cache_misses: 0, stale_responses: 1 },
       { route: '/api/v1/meals', requests: 1, errors: 0, avg_ms: 5 },
       { route: '/api/v1/schools', requests: 1, errors: 0, avg_ms: 5, cache_observed: 0, cache_hits: 0, cache_misses: 0, stale_responses: 0 },
@@ -16,19 +16,30 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
     cacheHourly: [
       { hour: '2026-11-18T11:00:00+09:00', cache_observed: 2, cache_hits: 1, cache_misses: 0, stale_responses: 1 },
       { hour: '2026-11-18T12:00:00+09:00', cache_observed: 0, cache_hits: 0, cache_misses: 0, stale_responses: 0 },
-      { hour: '2026-11-18T13:00:00+09:00', cache_observed: 2, cache_hits: 0, stale_responses: 2 },
+      { hour: '2026-11-18T13:00:00+09:00', cache_observed: 2, cache_hits: 0, cache_misses: 2, stale_responses: 0 },
       { hour: '2026-11-18T14:00:00+09:00' },
     ],
   };
-  await page.route('**/api/v1/admin/analytics?*', (route) => route.fulfill({ json: summary }));
+  const sevenDaySummary = {
+    ...summary,
+    apiRequests: 3,
+    cacheObserved: 3,
+    cacheStatuses: { hit: 0, miss: 3, stale: 0 },
+    cacheHourly: [{ hour: '2026-11-18T11:00:00+09:00', cache_observed: 3, cache_hits: 0, cache_misses: 3, stale_responses: 0 }],
+  };
+  await page.route('**/api/v1/admin/analytics?*', (route) => {
+    const requestedDays = new URL(route.request().url()).searchParams.get('days');
+    return route.fulfill({ json: requestedDays === '7' ? sevenDaySummary : summary });
+  });
   await page.goto('/analytics.html');
   await page.getByLabel('관리자 토큰').fill('test-token');
   await page.getByRole('button', { name: '조회 / 새로고침' }).click();
   await expect(page.locator('#metrics')).toContainText('기록된 캐시 적중률');
   const cards = page.locator('#metrics > div');
-  await expect(cards.filter({ hasText: '기록된 캐시 적중률' })).toContainText('0.0%');
-  await expect(cards.filter({ hasText: '캐시 미스' })).toContainText('미제공');
-  await expect(cards.filter({ hasText: '이전 캐시 반환' })).toContainText('미제공');
+  await expect(cards.filter({ hasText: '캐시 관측 응답' })).toContainText('4');
+  await expect(cards.filter({ hasText: '기록된 캐시 적중률' })).toContainText('25.0%');
+  await expect(cards.filter({ hasText: '캐시 미스' })).toContainText('2');
+  await expect(cards.filter({ hasText: '이전 캐시 반환' })).toContainText('1');
   const table = page.getByRole('region', { name: '시간대별 API 상태 표' });
   await expect(table).toBeVisible();
   await expect(table.locator('tbody tr')).toHaveCount(1);
@@ -37,13 +48,13 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   const cacheTable = page.getByRole('region', { name: '시간별 캐시 응답 표' });
   const cacheRows = cacheTable.locator('tbody tr');
   await expect(cacheRows.nth(0).locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
-  await expect(cacheRows.nth(1).locator('td')).toHaveText(['2026-11-18 12:00', '0', '미관측', '미관측', '미관측']);
-  await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 13:00', '2', '0', '미제공', '2']);
+  await expect(cacheRows.nth(1).locator('td')).toHaveText(['2026-11-18 12:00', '미관측', '미관측', '미관측', '미관측']);
+  await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 13:00', '2', '0', '2', '0']);
   await expect(cacheRows.nth(3).locator('td')).toHaveText(['2026-11-18 14:00', '미제공', '미제공', '미제공', '미제공']);
   const routes = page.getByRole('region', { name: '경로별 통계 표' }).locator('tbody tr');
   await expect(routes.nth(0).locator('td')).toHaveText(['/api/v1/timetable', '2', '1', '1', '0', '0', '10', '2', '1', '0', '1']);
   await expect(routes.nth(1).locator('td')).toHaveText(['/api/v1/meals', '1', '0', '—', '—', '—', '5', '미제공', '미제공', '미제공', '미제공']);
-  await expect(routes.nth(2).locator('td')).toHaveText(['/api/v1/schools', '1', '0', '—', '—', '—', '5', '0', '미관측', '미관측', '미관측']);
+  await expect(routes.nth(2).locator('td')).toHaveText(['/api/v1/schools', '1', '0', '—', '—', '—', '5', '미관측', '미관측', '미관측', '미관측']);
   await expect(routes.nth(3).locator('td')).toHaveText(['/api/v1/other', '1', '0', '—', '—', '—', '5', '1', '0', '미제공', '1']);
   const observations = page.getByRole('region', { name: '데이터 갱신 관측 표' });
   await expect(observations).toContainText('아직 관측 없음');
@@ -63,6 +74,10 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(oldServerObservation.nth(5)).toHaveText('—');
   await expect(oldServerObservation.nth(6)).toHaveText('—');
   await expect(oldServerObservation.nth(9)).toHaveText('—');
+  const cacheChart = page.locator('#charts .admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 캐시 응답' }) }).getByRole('img');
+  await expect(cacheChart).toContainText('적중: 미관측');
+  await expect(cacheChart).toContainText('적중: 미제공');
+  await expect(cacheChart).toContainText('11. 18. 11시');
   await page.getByRole('button', { name: '잠금' }).click();
   await expect(page.locator('#hourly tr')).toHaveCount(0);
   await expect(page.locator('#cache-hourly tr')).toHaveCount(0);
@@ -80,4 +95,9 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   summary.apiHourly = [];
   await page.getByRole('button', { name: '조회 / 새로고침' }).click();
   await expect(page.locator('#hourly-state')).toHaveText('최근 24시간에 기록된 API 요청이 없습니다.');
+  await page.getByLabel('조회 기간').selectOption('7');
+  await page.getByRole('button', { name: '조회 / 새로고침' }).click();
+  await expect(cards.filter({ hasText: '캐시 관측 응답' })).toContainText('3');
+  await expect(cards.filter({ hasText: '캐시 미스' })).toContainText('3');
+  await expect(page.locator('#cache-hourly tr').first().locator('td')).toHaveText(['2026-11-18 11:00', '3', '0', '3', '0']);
 });

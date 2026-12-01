@@ -114,7 +114,7 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
       ['방문 브라우저', data.visitors], ['세션', data.sessions], ['페이지 조회', data.pageViews],
       ['API 요청', data.apiRequests], ['API 오류율', `${(data.apiErrorRate * 100).toFixed(2)}%`],
       ['평균 처리 시간', `${data.apiAverageMs} ms`], ['이 프로세스의 누락 이벤트', data.droppedApiEvents],
-      ['캐시 관측 응답', cacheObserved ?? '미제공'],
+      ['캐시 관측 응답', cacheObserved === undefined ? '미제공' : cacheObserved === 0 ? '미관측' : cacheObserved],
       ['기록된 캐시 적중률', cache?.hit == null || cacheObserved === undefined ? '미제공' : cacheWasObserved ? `${(cache.hit / cacheObserved * 100).toFixed(1)}%` : '미관측'],
       ['캐시 적중', cacheCount('hit')], ['캐시 미스', cacheCount('miss')], ['이전 캐시 반환', cacheCount('stale')],
       ['데이터 조회 실패', data.failureKinds ? data.failureKinds.upstream_unavailable ?? 0 : '미제공'], ['과부하 차단', data.failureKinds ? data.failureKinds.service_overloaded ?? 0 : '미제공'],
@@ -128,7 +128,7 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
     rows('#daily', data.daily.map((d) => [d.day, d.visitors, d.sessions, d.page_views, d.api_requests]));
     rows('#routes', data.routes.map((r) => {
       const outcome = (value: number | undefined) => value == null ? '미제공' : r.cache_observed === 0 ? '미관측' : value;
-      return [r.route, r.requests, r.errors, r.data_failures ?? '—', r.overload_errors ?? '—', r.unclassified_server_errors ?? '—', r.avg_ms, r.cache_observed ?? '미제공', outcome(r.cache_hits), outcome(r.cache_misses), outcome(r.stale_responses)];
+      return [r.route, r.requests, r.errors, r.data_failures ?? '—', r.overload_errors ?? '—', r.unclassified_server_errors ?? '—', r.avg_ms, r.cache_observed == null ? '미제공' : r.cache_observed === 0 ? '미관측' : r.cache_observed, outcome(r.cache_hits), outcome(r.cache_misses), outcome(r.stale_responses)];
     }));
     const observations = data.refreshObservations;
     const resourceLabels = [['school_search', '시간표 학교 검색'], ['timetable', '시간표'], ['neis_school_search', '급식 학교 검색'], ['meals', '급식']];
@@ -147,7 +147,7 @@ document.querySelector('#login')!.addEventListener('submit', async (event) => {
     const cacheHourly = data.cacheHourly;
     rows('#cache-hourly', (cacheHourly ?? []).map((h) => {
       const outcome = (value: number | null | undefined) => value == null ? '미제공' : h.cache_observed === 0 ? '미관측' : value;
-      return [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed ?? '미제공', outcome(h.cache_hits), outcome(h.cache_misses), outcome(h.stale_responses)];
+      return [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed == null ? '미제공' : h.cache_observed === 0 ? '미관측' : h.cache_observed, outcome(h.cache_hits), outcome(h.cache_misses), outcome(h.stale_responses)];
     }));
     cacheHourlyTable.hidden = !cacheHourly?.length;
     cacheHourlyState.textContent = !cacheHourly ? '현재 서버에서는 선택 기간별 시간대 캐시 지표를 제공하지 않습니다.' : cacheHourly.length ? '' : '선택 기간에 기록된 API 요청이 없습니다.';

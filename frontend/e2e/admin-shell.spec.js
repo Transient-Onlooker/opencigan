@@ -26,6 +26,32 @@ test('school usage auto refresh is opt-in and stops when locked', async ({ page 
   await expect(page.locator('#admin-content')).toBeEmpty();
 });
 
+test('school usage hides the unverified name embedded in timetable identifiers', async ({ page }) => {
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/school-usage?**', route => route.fulfill({ json: {
+    start_day: '2026-11-21', end_day: '2026-11-27', has_more: false,
+    items: [
+      { datatype: 'timetable', school_id: '123:미확인학교', school_name: null, requests: 12 },
+      { datatype: 'timetable', school_id: '456:확인된학교', school_name: '확인된학교', requests: 8 },
+      { datatype: 'timetable', school_id: 'school-code:비정상 이름', school_name: null, requests: 2 },
+      { datatype: 'meals', school_id: 'B10:9876543', school_name: null, requests: 4 },
+    ],
+  } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+
+  const table = page.locator('#admin-content table');
+  await expect(table.getByRole('row').nth(1).getByRole('cell')).toHaveText(['시간표', '이름 미확인', '123', '12']);
+  await expect(table.getByRole('row').nth(2).getByRole('cell')).toHaveText(['시간표', '확인된학교', '456:확인된학교', '8']);
+  await expect(table.getByRole('row').nth(3).getByRole('cell')).toHaveText(['시간표', '이름 미확인', '식별자 미확인', '2']);
+  await expect(table.getByRole('row').nth(4).getByRole('cell')).toHaveText(['급식', '이름 미확인', 'B10:9876543', '4']);
+  await expect(page.getByText('미확인학교', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('비정상 이름', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.school-bar')).toHaveCount(4);
+});
+
 test('school usage auto refresh skips an in-flight request and stops on navigation', async ({ page }) => {
   let requests = 0, release;
   const pending = new Promise(resolve => { release = resolve; });
