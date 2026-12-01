@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | 1 | QA6 표시 정책 정리 (P3/P4, 비차단) | 이름 미확인 식별자 표시(QA6-001), 캐시 미관측 문구 및 수치(QA6-002). 해당 화면과 합성 자료의 집중 회귀만 확인. 기존 QA5 회귀 재수정 금지; QA4-003은 관찰 유지 |
 | 2 | 선택적 클라우드 설정 저장·동기화 (P1/P2) | 다음 주요 개발 범위. 선행 설계 및 인증·데이터 범위·충돌/삭제 정책 결정 후 격리 구현. 로컬 저장·JSON 호환 유지 |
-| 3 | 실행 가능한 기존 P0~P4 개발 | 남은 다국어·UI·API 경계 등 구체적 미완료 작업만 수행. #411~#425 구현 범위를 반복하지 않음; 실제 요청 제한·종단 예산·Pi 버전 검증은 P0에서 유지 |
+| 3 | 실행 가능한 기존 P0~P4 개발 | [school ID 기반 공유 딥링크 단축](user-experience.md#school-id-기반-공유-딥링크-단축), 남은 다국어·UI·API 경계 등 구체적 미완료 작업만 수행. #411~#425 구현 범위를 반복하지 않음; 실제 요청 제한·종단 예산·Pi 버전 검증은 P0에서 유지 |
 | 4 | Webhook/예약 알림, 제안 공감·상태, 가용성/공개 통계, P4 확장 | 선행 정책·별도 운영 승인; 기본 비활성 발송 유지 |
 
 **완료된 P0 작업:** Worker 자동 배포 운영 활성화. [#402](https://github.com/Transient-Onlooker/opencigan/pull/402)·[#412](https://github.com/Transient-Onlooker/opencigan/pull/412) 파이프라인, [최초 성공 CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757), 운영 실패 후 자동 롤백 보고 및 [#413](https://github.com/Transient-Onlooker/opencigan/pull/413) 인증된 학교별 조회 HTTP 200·항목 배열 확인. QA6에서 집계 수치·식별자 구분을 확인했다. 이름 미확인 행 표시 정책만 QA6-001로 남긴다.
