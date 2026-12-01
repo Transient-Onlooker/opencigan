@@ -1,6 +1,6 @@
 import type { School } from './api';
 
-export function createSchoolSearchSession(onChange: (results: School[], message: string, retryable?: boolean) => void, storage?: () => Storage) {
+export function createSchoolSearchSession(onChange: (results: School[], message: string, retryable?: boolean) => void, storage?: () => Storage, locale: () => 'ko' | 'en' = () => 'ko') {
   let timer: ReturnType<typeof setTimeout>;
   let request: AbortController | undefined;
   const cache = new Map<string, { schools: School[]; savedAt: number }>();
@@ -50,7 +50,7 @@ export function createSchoolSearchSession(onChange: (results: School[], message:
           const saved = cache.get(text);
           const notice = errorText(error);
           if (saved) {
-            const time = new Date(saved.savedAt).toLocaleString('ko-KR');
+            const time = new Date(saved.savedAt).toLocaleString(locale() === 'en' ? 'en-US' : 'ko-KR');
             onChange(saved.schools.slice(), `${notice} 이 기기에 저장된 검색 결과(${time})예요. 최신 정보가 아닐 수 있습니다.`, true);
           } else onChange([], `${notice} 이 검색어의 저장된 결과가 없어요.`, true);
         }

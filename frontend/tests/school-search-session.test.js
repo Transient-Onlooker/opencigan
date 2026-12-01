@@ -136,6 +136,17 @@ test('fresh results survive a new session and are used only for the matching fai
   assert.equal(latest.results.length, 0);
 });
 
+test('saved search timestamp follows the selected language', async () => {
+  let latest;
+  const session = exports.createSchoolSearchSession((results, message) => { latest = message; }, undefined, () => 'en');
+  session.find(() => '봄빛', async () => ({ schools: [{ id: '123:봄빛', name: '봄빛', region: '서울' }], stale: false }), String);
+  await scheduled();
+  session.find(() => '봄빛', async () => { throw new Error('offline'); }, String);
+  await scheduled();
+  assert.match(latest, /(?:AM|PM)/);
+  assert.doesNotMatch(latest, /오전|오후/);
+});
+
 test('unavailable or malformed storage does not prevent searching', async () => {
   let latest;
   for (const storage of [() => { throw new Error('blocked'); }, () => ({ getItem: () => '{broken', setItem: () => { throw new Error('full'); } })]) {
