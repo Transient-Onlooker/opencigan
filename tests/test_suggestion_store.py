@@ -259,6 +259,16 @@ class SuggestionStoreTests(unittest.TestCase):
         # r2 is already merged, so caught by either check
         self.assertTrue("already merged" in str(ctx.exception) or "merge cycle" in str(ctx.exception))
 
+    def test_admin_pagination_orders_by_creation_time_with_stable_ties(self):
+        old = self.store.create('old', 'description old', now=1700000000)['id']
+        first = self.store.create('first', 'description first', now=1700000100)['id']
+        second = self.store.create('second', 'description second', now=1700000100)['id']
+        late = self.store.create('late', 'description late', now=1700000050)['id']
+        page1 = self.store.admin_list(limit=2)
+        page2 = self.store.admin_list(cursor=page1['nextCursor'], limit=2)
+        self.assertEqual([item['id'] for item in page1['suggestions'] + page2['suggestions']], [second, first, late, old])
+        self.assertIsNone(page2['nextCursor'])
+
     def test_admin_list_and_status_filtering(self):
         r1 = self.store.create("제안 1", "내용 1")
         r2 = self.store.create("제안 2", "내용 2")

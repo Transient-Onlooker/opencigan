@@ -283,7 +283,8 @@ class SuggestionStore:
                 conditions.append("status=?")
                 params.append(status)
             if cursor:
-                conditions.append("rowid<?")
+                conditions.append("(substr(created_at, 1, length(created_at) - 6), rowid) < "
+                                  "(SELECT substr(created_at, 1, length(created_at) - 6), rowid FROM suggestions WHERE rowid=?)")
                 params.append(int(cursor))
             where = (
                 ("WHERE " + " AND ".join(conditions)) if conditions else ""
@@ -293,7 +294,7 @@ class SuggestionStore:
                 "SELECT rowid, id, title, description, context, status,"
                 " created_at, reviewed_at, merged_into, reviewer_note"
                 " FROM suggestions " + where
-                + " ORDER BY rowid DESC LIMIT ?",
+                + " ORDER BY substr(created_at, 1, length(created_at) - 6) DESC, rowid DESC LIMIT ?",
                 params,
             ).fetchall()
 

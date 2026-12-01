@@ -178,7 +178,7 @@ test('limits school usage periods to the configured retention and explains disab
   await page.route('**/api/v1/admin/school-usage?**', route => {
     schoolRequests++;
     return schoolRequests === 1
-      ? route.fulfill({ json: { period_days: 2, start_day: '2026-11-27', end_day: '2026-11-28', has_more: false, items: [] } })
+      ? route.fulfill({ json: { period_days: 2, retention_days: 2, start_day: '2026-11-27', end_day: '2026-11-28', has_more: false, items: [] } })
       : route.fulfill({ status: 503, json: { error: '접속 로그가 비활성화되어 있습니다', code: 'access_logs_disabled' } });
   });
   await page.goto('/admin/');
@@ -190,6 +190,23 @@ test('limits school usage periods to the configured retention and explains disab
   await period.selectOption('1');
   await page.getByRole('button', { name: '조회', exact: true }).click();
   await expect(page.locator('#admin-content').getByRole('status')).toHaveText('학교별 조회 통계가 이 배포에서 비활성화되어 있습니다.');
+});
+
+test('school usage accepts a custom number of days within retention', async ({ page }) => {
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  const days = [];
+  await page.route('**/api/v1/admin/school-usage?**', route => {
+    days.push(new URL(route.request().url()).searchParams.get('days'));
+    return route.fulfill({ json: { period_days: 7, retention_days: 30, start_day: '2026-11-22', end_day: '2026-11-28', has_more: false, items: [] } });
+  });
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect(page.getByLabel('직접 입력 (일)')).toHaveAttribute('max', '30');
+  await page.getByLabel('직접 입력 (일)').fill('12');
+  await page.getByRole('button', { name: '조회', exact: true }).click();
+  await expect.poll(() => days.at(-1)).toBe('12');
 });
 
 test('can authenticate using suggestions if analytics and access logs are unavailable', async ({ page }) => {

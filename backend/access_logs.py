@@ -361,7 +361,8 @@ class AccessLogStore:
                 cursor_id = int(cursor)
                 if cursor_id < 1:
                     raise ValueError
-                conditions.append("id < ?")
+                conditions.append("(substr(timestamp, 1, length(timestamp) - 6), id) < "
+                                  "(SELECT substr(timestamp, 1, length(timestamp) - 6), id FROM access_logs WHERE id = ?)")
                 params.append(cursor_id)
             except (ValueError, TypeError):
                 raise ValueError("invalid cursor: must be a positive integer ID")
@@ -433,7 +434,7 @@ class AccessLogStore:
             params.append(str(filters["cache_status"]).strip().upper())
 
         where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-        sql = f"SELECT * FROM access_logs {where_clause} ORDER BY id DESC LIMIT ?"
+        sql = f"SELECT * FROM access_logs {where_clause} ORDER BY substr(timestamp, 1, length(timestamp) - 6) DESC, id DESC LIMIT ?"
         params.append(limit + 1)
 
         today = self._current_day()
@@ -501,6 +502,7 @@ class AccessLogStore:
             "start_day": start_day,
             "end_day": today,
             "period_days": days,
+            "retention_days": min(90, self.retention_days),
             "limit": limit,
             "has_more": len(items) > limit,
             "items": items[:limit],

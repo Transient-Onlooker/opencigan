@@ -35,6 +35,24 @@ const log = {
   user_agent: '<img src=x onerror=alert(1)>',
 };
 
+test('replaces log pages and returns to the newest page', async ({ page }) => {
+  await page.route('**/api/v1/admin/access-logs**', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    return route.fulfill({ json: cursor
+      ? { items: [{ ...log, id: 41, route: '/older' }], next_cursor: null, limit: 50, has_more: false }
+      : { items: [{ ...log, route: '/newer' }], next_cursor: '42', limit: 50, has_more: true } });
+  });
+  await page.goto('/access-logs.html');
+  await page.getByLabel('관리자 토큰').fill('example-admin-token');
+  await page.getByRole('button', { name: '조회', exact: true }).click();
+  await expect(page.locator('#logs-body')).toContainText('/newer');
+  await page.getByRole('button', { name: '다음 페이지' }).click();
+  await expect(page.locator('#logs-body')).toContainText('/older');
+  await expect(page.locator('#logs-body tr')).toHaveCount(1);
+  await page.getByRole('button', { name: '이전 페이지' }).click();
+  await expect(page.locator('#logs-body')).toContainText('/newer');
+});
+
 test('access log displays cached school names alongside IDs and handles older responses', async ({ page }) => {
   await page.route('**/api/v1/admin/access-logs**', route => route.fulfill({ json: {
     items: [{ ...log, school_name: '<학교>' }, { ...log, id: 43, school_id: 'B10:7654321' }],

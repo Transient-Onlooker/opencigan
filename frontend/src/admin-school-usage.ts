@@ -12,19 +12,23 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
     const option = document.createElement('option'); option.value = value; option.textContent = text; select.append(option);
   }
   label.append(select);
+  const daysLabel = document.createElement('label'); daysLabel.textContent = '직접 입력 (일)';
+  const daysInput = document.createElement('input'); daysInput.type = 'number'; daysInput.min = '1'; daysInput.max = '90'; daysInput.step = '1'; daysInput.placeholder = '직접 입력';
+  const retentionHint = document.createElement('span');
+  daysLabel.append(daysInput, retentionHint);
   const button = document.createElement('button'); button.type = 'submit'; button.textContent = '조회';
   const refreshLabel = document.createElement('label'); refreshLabel.textContent = '자동 갱신';
   const refreshSelect = document.createElement('select');
   for (const [value, text] of [['0', '사용 안 함'], ['60', '1분'], ['300', '5분']]) {
     const option = document.createElement('option'); option.value = value; option.textContent = text; refreshSelect.append(option);
   }
-  refreshLabel.append(refreshSelect); form.append(label, button, refreshLabel);
+  refreshLabel.append(refreshSelect); form.append(label, daysLabel, button, refreshLabel);
   const state = document.createElement('p'); state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
   const results = document.createElement('div'); container.replaceChildren(heading, note, form, state, results);
 
   async function load() {
     controller?.abort(); controller = new AbortController(); const current = controller;
-    const query = new URLSearchParams({ limit: '50' }); if (select.value) query.set('days', select.value);
+    const query = new URLSearchParams({ limit: '50' }); if (daysInput.value || select.value) query.set('days', daysInput.value || select.value);
     state.textContent = '불러오는 중…'; button.disabled = true; results.replaceChildren();
     try {
       const response = await fetch(`${base}/api/v1/admin/school-usage?${query}`, {
@@ -46,9 +50,14 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
       const data = await response.json();
       if (!Array.isArray(data.items)) throw new Error('통계 응답을 확인하지 못했습니다.');
       if (disposed || current.signal.aborted || controller !== current) return;
-      if (!query.has('days') && Number.isInteger(data.period_days) && data.period_days > 0) {
+      if (Number.isInteger(data.retention_days) && data.retention_days > 0) {
+        daysInput.max = String(data.retention_days);
+        daysInput.title = `조회 가능한 최대 기간: ${data.retention_days}일`;
+        retentionHint.textContent = `최대 ${data.retention_days}일`;
+      }
+      if (!query.has('days') && Number.isInteger(data.retention_days) && data.retention_days > 0) {
         for (const option of Array.from(select.options)) {
-          if (option.value && Number(option.value) > data.period_days) option.remove();
+          if (option.value && Number(option.value) > data.retention_days) option.remove();
         }
       }
       state.textContent = `${data.start_day} ~ ${data.end_day} · ${data.items.length}개 항목${data.has_more ? ' (상위 50개)' : ''}`;
@@ -80,7 +89,9 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
       if (!disposed && !current.signal.aborted) state.textContent = error instanceof Error ? error.message : '통계를 불러오지 못했습니다.';
     } finally { if (!disposed && controller === current) button.disabled = false; }
   }
-  form.addEventListener('submit', (event) => { event.preventDefault(); void load(); });
+  select.addEventListener('change', () => { daysInput.value = ''; });
+  daysInput.addEventListener('input', () => { if (daysInput.value) select.value = ''; });
+  form.addEventListener('submit', (event) => { event.preventDefault(); if (form.reportValidity()) void load(); });
   refreshSelect.addEventListener('change', () => {
     if (refreshTimer !== undefined) clearInterval(refreshTimer);
     refreshTimer = undefined;
