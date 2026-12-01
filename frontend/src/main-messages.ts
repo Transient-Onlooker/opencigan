@@ -83,6 +83,14 @@ const retryPrefixes: Record<string, string> = {
 };
 
 function localizeKnownTemplate(message: string): string | undefined {
+  const periodError = /^(?:(월|화|수|목|금|토|일)요일 )?(?:(\d+)교시 시작과 종료 시각을 모두 입력해 주세요\.|(\d+)교시 종료 시각은 시작 시각보다 늦어야 해요\.|(\d+)교시와 (\d+)교시 시각이 겹치거나 순서가 맞지 않아요\.)$/.exec(message);
+  if (periodError) {
+    const days: Record<string, string> = { 월: 'Monday', 화: 'Tuesday', 수: 'Wednesday', 목: 'Thursday', 금: 'Friday', 토: 'Saturday', 일: 'Sunday' };
+    const prefix = periodError[1] ? `${days[periodError[1]]}: ` : '';
+    if (periodError[2]) return `${prefix}Enter both start and end times for period ${periodError[2]}.`;
+    if (periodError[3]) return `${prefix}The end time for period ${periodError[3]} must be later than its start time.`;
+    return `${prefix}Periods ${periodError[4]} and ${periodError[5]} overlap or are out of order.`;
+  }
   const fallback = / 기존 (.+) (\d+)학년 (\d+)반을 유지했어요\.$/;
   const fallbackMatch = fallback.exec(message);
   const main = fallbackMatch ? message.slice(0, fallbackMatch.index) : message;
