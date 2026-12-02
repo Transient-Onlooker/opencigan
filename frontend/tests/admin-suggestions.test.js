@@ -41,10 +41,19 @@ function buttonWithText(root, text) {
 }
 
 async function loadModule(fetchImpl, confirm = () => true) {
-  const source = await readFile(new URL('../src/admin-suggestions.ts', import.meta.url), 'utf8');
+  const [source, locale] = await Promise.all(['admin-suggestions', 'locale']
+    .map((file) => readFile(new URL(`../src/${file}.ts`, import.meta.url), 'utf8')));
+  const compile = (text) => ts.transpile(text, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 });
+  const localeExports = {};
+  runInNewContext(compile(locale), { exports: localeExports });
   const exports = {};
-  runInNewContext(ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }), {
+  runInNewContext(compile(source), {
     exports, fetch: fetchImpl, URLSearchParams, AbortController, AbortSignal, encodeURIComponent, JSON, Error, Set,
+    localStorage: { getItem: () => null },
+    require(path) {
+      if (path === './locale') return localeExports;
+      throw new Error(`Unexpected import: ${path}`);
+    },
     window: { confirm },
   });
   return exports.mountSuggestions;
