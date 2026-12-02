@@ -120,8 +120,8 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       next.disabled = (page + 1) * 20 >= values.length;
       status.textContent = ` ${page + 1} / ${Math.max(1, Math.ceil(values.length / 20))} `;
     };
-    previous.addEventListener('click', () => { if (page > 0) { page--; render(); } });
-    next.addEventListener('click', () => { if ((page + 1) * 20 < values.length) { page++; render(); } });
+    previous.addEventListener('click', () => { if (page > 0) { page--; render(); if (previous.disabled) next.focus(); } });
+    next.addEventListener('click', () => { if ((page + 1) * 20 < values.length) { page++; render(); if (next.disabled) previous.focus(); } });
     controls.append(previous, status, next);
     render();
   }

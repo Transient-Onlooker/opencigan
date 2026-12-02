@@ -19,6 +19,7 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   await expect(chartNavigation).toContainText('7–30 / 30');
   await chartNavigation.getByRole('button', { name: '이전 기간' }).click();
   await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' })).toContainText('1–6 / 30');
+  await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' }).getByRole('button', { name: '다음 기간' })).toBeFocused();
   await page.setViewportSize({ width: 320, height: 720 });
   const mobileChart = page.locator('#admin-content .admin-chart').first();
   await mobileChart.focus();
@@ -33,6 +34,7 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   await expect(body.locator('tr').first()).toContainText('2026-11-30');
   const navigation = page.getByRole('navigation', { name: '일별 통계 페이지 탐색' });
   await navigation.getByRole('button', { name: '다음' }).click();
+  await expect(navigation.getByRole('button', { name: '이전' })).toBeFocused();
   await expect(body.locator('tr')).toHaveCount(10);
   await expect(body.locator('tr').last()).toContainText('2026-11-01');
   await navigation.getByRole('button', { name: '이전' }).click();
@@ -55,6 +57,7 @@ test('school usage keeps ranking while limiting visible rows', async ({ page }) 
   await expect(rows).toHaveCount(20);
   await expect(rows.first()).toContainText('학교 1');
   await page.getByRole('navigation', { name: '학교별 조회 페이지 탐색' }).getByRole('button', { name: '다음' }).click();
+  await expect(page.getByRole('navigation', { name: '학교별 조회 페이지 탐색' }).getByRole('button', { name: '이전' })).toBeFocused();
   await expect(rows).toHaveCount(10);
   await expect(rows.last()).toContainText('학교 30');
 });

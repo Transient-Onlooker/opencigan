@@ -201,7 +201,9 @@ function makeChart(doc: Document, title: string, description: string, allData: D
       const replacement = makeChart(doc, title, description, allData, series, true, newEnd);
       section.replaceWith(replacement);
       const buttons = replacement.querySelectorAll<HTMLButtonElement>('nav button');
-      (focus === 'previous' ? buttons[0] : buttons[1])?.focus();
+      const preferred = focus === 'previous' ? buttons[0] : buttons[1];
+      const alternative = focus === 'previous' ? buttons[1] : buttons[0];
+      (preferred?.disabled ? alternative : preferred)?.focus();
     };
     previous.addEventListener('click', () => move(start, 'previous'));
     next.addEventListener('click', () => move(Math.min(allData.length, end + pageSize), 'next'));

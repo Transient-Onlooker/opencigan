@@ -114,8 +114,8 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
         const next = document.createElement('button'); next.type = 'button'; next.textContent = '다음';
         const pageStatus = document.createElement('span'); pageStatus.setAttribute('aria-live', 'polite');
         const updatePage = () => { renderPage(); previous.disabled = resultPage === 0; next.disabled = (resultPage + 1) * 20 >= data.items.length; pageStatus.textContent = ` ${resultPage + 1} / ${Math.ceil(data.items.length / 20)} `; };
-        previous.addEventListener('click', () => { if (resultPage > 0) { resultPage--; updatePage(); } });
-        next.addEventListener('click', () => { if ((resultPage + 1) * 20 < data.items.length) { resultPage++; updatePage(); } });
+        previous.addEventListener('click', () => { if (resultPage > 0) { resultPage--; updatePage(); if (previous.disabled) next.focus(); } });
+        next.addEventListener('click', () => { if ((resultPage + 1) * 20 < data.items.length) { resultPage++; updatePage(); if (next.disabled) previous.focus(); } });
         navigation.append(previous, pageStatus, next); results.append(navigation); updatePage();
       }
     } catch {
