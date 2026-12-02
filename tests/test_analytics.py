@@ -9,14 +9,52 @@ from pathlib import Path
 from contextlib import closing
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from backend.analytics import AnalyticsStore, ApiRecorder
+from backend.analytics import AnalyticsStore, ApiRecorder, storage_error_kind
+from backend.analytics_routes import record_pageview
 from backend.app import Handler, dispatch_request, _read_request_body, _rate_clients
 from backend.cache import Cache
 
 
 class AnalyticsTests(unittest.TestCase):
+    def test_pageview_lock_timeout_is_bounded_and_does_not_partially_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)
+            args = ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '/')
+            with closing(store._connect()) as lock:
+                lock.execute('BEGIN IMMEDIATE')
+                started = time.monotonic()
+                with self.assertRaises(sqlite3.OperationalError) as raised:
+                    store.record_pageview(*args)
+                elapsed = time.monotonic() - started
+                self.assertEqual(storage_error_kind(raised.exception), 'busy')
+                self.assertGreaterEqual(elapsed, 0.8)
+                self.assertLess(elapsed, 3)
+                lock.rollback()
+            with closing(store._connect()) as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM page_views').fetchone()[0], 0)
+                self.assertEqual(db.execute('SELECT COALESCE(SUM(page_views), 0) FROM daily_aggregate').fetchone()[0], 0)
+            store.record_pageview(*args)
+            self.assertEqual(store.archive()['items'][0]['page_views'], 1)
+            store.close()
+
+    def test_storage_error_kind_never_contains_error_message(self):
+        self.assertEqual(storage_error_kind(OSError('private path or token')), 'io')
+        self.assertEqual(storage_error_kind(sqlite3.OperationalError('private path or token')), 'other')
+
+    def test_pageview_storage_failure_reports_classification_without_request_data(self):
+        store = Mock()
+        store.record_pageview.side_effect = OSError('secret filesystem path')
+        payload = json.dumps({'visitorId': 'private-id', 'sessionId': 'private-session', 'page': '/'}).encode()
+        with self.assertLogs('opensigan', level='WARNING') as captured:
+            status, _, body = record_pageview('POST', payload, None, {}, lambda: store, lambda _: None)
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body)['code'], 'analytics_unavailable')
+        self.assertIn('analytics pageview could not be stored: io', captured.output[0])
+        for secret in ('secret filesystem path', 'private-id', 'private-session'):
+            self.assertNotIn(secret, ' '.join(captured.output))
+
     def test_pageview_waits_for_short_file_database_write_contention(self):
         with tempfile.TemporaryDirectory() as directory:
             store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)

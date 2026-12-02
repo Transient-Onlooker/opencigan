@@ -1,11 +1,13 @@
 import hmac
 import json
+import logging
 import os
 import re
 import sqlite3
 from urllib.parse import parse_qs
 
 from backend.http_core import json_response
+from backend.analytics import storage_error_kind
 
 def record_pageview(method, request_body, client, headers, analytics_store, rate_allowed):
     if method != "POST":
@@ -30,7 +32,8 @@ def record_pageview(method, request_body, client, headers, analytics_store, rate
         store.record_pageview(payload.get("visitorId"), payload.get("sessionId"), payload.get("page"))
     except (ValueError, TypeError, AttributeError):
         return json_response(400, headers, {"error": "분석 이벤트가 올바르지 않습니다", "code": "invalid_request"})
-    except (OSError, sqlite3.Error):
+    except (OSError, sqlite3.Error) as error:
+        logging.getLogger("opensigan").warning("analytics pageview could not be stored: %s", storage_error_kind(error))
         body = b'{"error":"Analytics temporarily unavailable","code":"analytics_unavailable"}'
         headers["Content-Length"] = str(len(body))
         return 503, headers, body
