@@ -22,6 +22,29 @@ class WebhookStoreTests(unittest.TestCase):
         self.store = WebhookStore(self.path)
         self.subscription = self.store.create("2:예시학교", 2, 3, "https://discord.com/api/webhooks/123/secret")
 
+    def test_slack_subscription_templates_and_observed_delivery(self):
+        subscription = self.store.create("2:예시학교", 2, 3, "https://hooks.slack.com/services/T123/B123/secret")
+        identifier, token = subscription["id"], subscription["token"]
+        self.assertEqual(subscription["provider"], "slack")
+        self.store.update_template(identifier, token, "{school} {after}")
+        with closing(self.store._connect()) as db:
+            enqueue_observed_change(db, "2:예시학교", 2, 3, "2026-11-16", 1, "changed",
+                                    {"subject": "수학"}, {"subject": "과학"}, 8, 100)
+            row = db.execute("SELECT body FROM webhook_deliveries WHERE subscription_id=?", (identifier,)).fetchone()
+        self.assertEqual(json.loads(row["body"]), {"text": "예시학교 과학"})
+
+    def test_generic_subscription_and_test_message_use_text_payload(self):
+        subscription = self.store.create("2:예시학교", 2, 3, "https://example.com/receive?token=abc")
+        self.assertEqual(subscription["provider"], "generic")
+        identifier, token = subscription["id"], subscription["token"]
+        self.store.update_template(identifier, token, "{school}: {after}")
+        with closing(self.store._connect()) as db:
+            enqueue_observed_change(db, "2:예시학교", 2, 3, "2026-11-16", 1, "changed",
+                                    {"subject": "수학"}, {"subject": "과학"}, 9, 100)
+            row = db.execute("SELECT body FROM webhook_deliveries WHERE subscription_id=?", (identifier,)).fetchone()
+        self.assertEqual(json.loads(row["body"]), {"text": "예시학교: 과학"})
+        self.assertEqual(self.store.update_destination(identifier, token, "https://another.example/receive"), True)
+
     def test_management_token_is_hashed_and_delete_removes_pending(self):
         identifier, token = self.subscription["id"], self.subscription["token"]
         with closing(sqlite3.connect(self.path)) as db:

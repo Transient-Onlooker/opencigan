@@ -164,7 +164,7 @@ function setLocale(next: Locale) {
   templateErrors.textContent = t(templateError);
   if (templatePreviewError) templatePreview.textContent = t(templatePreviewError);
   if (templatePreview.dataset.format === 'embed') templatePreviewFormat.textContent = t('Discord 임베드 미리보기');
-  else templatePreviewFormat.textContent = t(templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
+  else templatePreviewFormat.textContent = templateProvider === 'generic' ? '일반 웹훅 메시지 미리보기' : templateProvider === 'slack' ? 'Slack 메시지 미리보기' : t(templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
 }
 
 async function call(path: string, method = 'GET', payload?: unknown, authenticated = true) {
@@ -465,7 +465,7 @@ function setPreview(payload: Record<string, unknown>) {
   templatePreviewError = '';
   templatePreview.dataset.format = embed ? 'embed' : 'text';
   templatePreview.dataset.invalid = 'false';
-  templatePreviewFormat.textContent = t(embed ? 'Discord 임베드 미리보기' : templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
+  templatePreviewFormat.textContent = templateProvider === 'generic' ? '일반 웹훅 메시지 미리보기' : templateProvider === 'slack' ? 'Slack 메시지 미리보기' : t(embed ? 'Discord 임베드 미리보기' : templateProvider === 'google-chat' ? 'Google Chat 메시지 미리보기' : 'Discord 메시지 미리보기');
 }
 
 async function previewTemplate() {

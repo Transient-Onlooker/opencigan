@@ -16,6 +16,9 @@ class WebhookTemplateTests(unittest.TestCase):
         chat = render_template('google-chat', '{school}', values)
         self.assertNotIn('<users/all>', chat['text'])
         self.assertNotIn('https://', chat['text'])
+        slack = render_template('slack', '{school} {period}', values)
+        self.assertNotIn('<users/all>', slack['text'])
+        self.assertNotIn('https://', slack['text'])
         unsafe = render_template('google-chat', 'www.example.test [link](javascript:alert)', {})['text']
         self.assertNotIn('www.', unsafe)
         self.assertNotIn('javascript:', unsafe)

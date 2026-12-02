@@ -73,3 +73,23 @@ test('Google Chat remains on text format and inserts available variables', async
   await expect(page.locator('#template-body')).toHaveValue(/\{school\}/);
   await expect(page.locator('#template-preview')).toContainText('예시고 2학년');
 });
+
+for (const [provider, label] of [['slack', 'Slack 메시지 미리보기'], ['generic', '일반 웹훅 메시지 미리보기']]) {
+  test(`${provider} previews its text format without Discord controls`, async ({ page }) => {
+    await page.route('**/api/v1/webhooks/**', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === basePath) return route.fulfill({ json: { school: '예시고', grade: 2, classroom: 3, provider, dropped_events: 0, filters: {} } });
+      if (pathname === `${basePath}/deliveries`) return route.fulfill({ json: { deliveries: [] } });
+      if (pathname === `${basePath}/template`) return route.fulfill({ json: { template: null, discordEmbed: false, provider } });
+      if (pathname === `${basePath}/template/preview`) return route.fulfill({ json: { payload: { text: '예시고 2학년' } } });
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto('/webhooks.html');
+    await page.getByLabel('구독 ID').fill(id);
+    await page.getByLabel('관리 토큰').fill(token);
+    await page.getByRole('button', { name: '구독 불러오기' }).click();
+    await expect(page.getByLabel('메시지 형식')).toBeDisabled();
+    await expect(page.locator('#template-preview')).toContainText('예시고 2학년');
+    await expect(page.locator('#template-preview-format')).toHaveText(label);
+  });
+}
