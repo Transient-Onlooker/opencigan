@@ -1,6 +1,8 @@
 <script lang="ts">
-  export let name: 'settings' | 'save' | 'share' | 'link' | 'star' | 'close' | 'search' | 'school' | 'refresh' | 'today' | 'week' | 'grade' | 'teacher';
+  export let name: keyof typeof paths;
   const paths = {
+    previous: 'M20 12H4m7-7-7 7 7 7',
+    next: 'M4 12h16m-7-7 7 7-7 7',
     settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM10 2h4l.5 2.3 1.4.6 2-1.3 2.8 2.8-1.3 2 .6 1.4L22 10v4l-2.3.5-.6 1.4 1.3 2-2.8 2.8-2-1.3-1.4.6L14 22h-4l-.5-2.3-1.4-.6-2 1.3-2.8-2.8 1.3-2-.6-1.4L2 14v-4l2.3-.5.6-1.4-1.3-2 2.8-2.8 2 1.3 1.4-.6L10 2Z',
     save: 'M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8',
     share: 'M12 16V3m-5 5 5-5 5 5M5 13H3v8h18v-8h-2',

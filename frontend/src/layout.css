@@ -17,6 +17,7 @@ button,.school-option,.footer-links a{transition:background-color .16s ease,colo
 .app-shell :is(.school-panel,.search-results,.shared-link,.subscription-example,.calendar-date strong){animation:status-reveal .16s ease-out}
 .timetable-content > :is(.day-picker,.teacher-search,.teacher-options,.table-scroll,.grade-compact,.lesson-list){animation:status-reveal .16s ease-out}
 .calendar-date strong{display:inline-block}
+.arrow-button{padding-inline:8px}
 .calendar-content details > summary{position:relative;display:block;list-style:none;padding-inline-end:22px}
 .calendar-content details > summary::-webkit-details-marker{display:none}
 .calendar-content details > summary::after{content:"";position:absolute;inset-inline-end:5px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-50%) rotate(-45deg);transition:transform .14s ease-out;pointer-events:none}
