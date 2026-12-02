@@ -121,6 +121,16 @@ class ScheduledWorkerTests(unittest.TestCase):
             bodies = [json.loads(row[0])['content'] for row in db.execute('SELECT body FROM webhook_deliveries ORDER BY id')]
         self.assertEqual(bodies, ['체육 1, 3교시', '음악 4교시'])
 
+    def test_oversized_rendered_subject_message_falls_back_to_default(self):
+        subscription = self.webhooks.create('2:Example School', 2, 3, 'https://discord.com/api/webhooks/123/secret')
+        options = [{'subject': '체육', 'time': '07:30', 'message': '{school}' * 140}]
+        self.schedules.set_schedule(subscription['id'], subscription['token'], 'subject_prep', '07:30', '체육',
+                                    subjects=['체육'], subject_options=options)
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        with closing(sqlite3.connect(self.path)) as db:
+            content = json.loads(db.execute('SELECT body FROM webhook_deliveries').fetchone()[0])['content']
+        self.assertIn('체육 · 1교시, 3교시', content)
+
     def test_morning_is_deduplicated_and_same_school_fetch_is_shared(self):
         first = self.subscribe("subject_prep", subject="체육")
         second = self.subscribe("subject_prep", subject="체육")

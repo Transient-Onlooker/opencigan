@@ -92,9 +92,13 @@ def _run_subject_options(store, cache, fetch_timetable, schedule, filters, now):
                   'classroom': schedule['classroom'], 'date': day.isoformat(),
                   'after': f"{subject} · {', '.join(str(period) + '교시' for period in periods)}",
                   'period': ', '.join(map(str, periods)), 'type': '수업 준비', 'before': ''}
-        message = option['message'] or (template['template'] if template else '{school} {grade}학년 {classroom}반 · {date}\n{after}')
-        payload = render_template(schedule['provider'], message, values,
-                                  discord_embed=template['discordEmbed'] if template else False)
+        default = '{school} {grade}학년 {classroom}반 · {date}\n{after}'
+        message = option['message'] or (template['template'] if template else default)
+        try:
+            payload = render_template(schedule['provider'], message, values,
+                                      discord_embed=template['discordEmbed'] if template else False)
+        except (ValueError, TypeError, KeyError):
+            payload = render_template(schedule['provider'], default, values)
         body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         if store.enqueue_due(schedule['subscription_id'], schedule['revision'], day.isoformat(), body, due.timestamp(),
                              expected_filters=schedule['filters_json'], expected_template=schedule['template_json'], subject=subject):
