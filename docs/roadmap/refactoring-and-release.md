@@ -74,8 +74,16 @@
 - [6차 QA](qa6-followup-2026-12-01.md): CONDITIONAL PASS. 사용자 제공 운영 웹 `2df2029`, 00:13~00:25 KST. 동일 SHA [CI 46432368049](https://github.com/Transient-Onlooker/opencigan/actions/runs/46432368049) 성공을 별도로 확인했다.
 - ST-12 공유·주차·교사 운영 회귀, QA4-002 평일 안내, ST-15 학교별 집계·캐시 수치 대조 완료. QA6-001/002 표시 잔여는 API/운영 로드맵으로 분리한다. 전체 ST-14 릴리스 게이트를 닫지는 않는다.
 - 이후 #417~#425 병합, 최신 확인 main `488a1ef` [CI 46469019110](https://github.com/Transient-Onlooker/opencigan/actions/runs/46469019110) 성공. 다국어 내보내기·제안·날짜/복원/공유 오류·Webhook 관리 및 선택적 학교별 자동 갱신은 구현/CI 근거이며 최신 운영 화면 검증은 별도다.
-- 이후 #426~#432 병합, 최신 main `ed2d6f4` [main CI 46620328755](https://github.com/Transient-Onlooker/opencigan/actions/runs/46620328755)의 check·deploy-gateway 모두 성공. #426 관리자 표시 수정, #427 웹 공유 링크 단축·하위 호환, #428/#429/#431 번역 보강, #430 학교 검색 아이콘, #432 사용자 안내 간소화 및 열량 라벨 정리. 기존 QA6 운영 SHA와 구분하며 알리미 링크 생성, 신규 관리자 목록·학교명 지속성·모션 확대는 미완료.
+- 이후 #426~#432 병합, 최신 main `ed2d6f4` [main CI 46620328755](https://github.com/Transient-Onlooker/opencigan/actions/runs/46620328755)의 check·deploy-gateway 모두 성공. #426 관리자 표시 수정, #427 웹 공유 링크 단축·하위 호환, #428/#429/#431 번역 보강, #430 학교 검색 아이콘, #432 사용자 안내 간소화 및 열량 라벨 정리. 당시 QA6 운영 SHA와 구분한다. 당시 잔여였던 관리자 목록·학교명 지속성·모션 확대는 아래 12/02 개발 기준선에서 구현 완료로 갱신한다. 알리미 링크 생성은 계속 잔여다.
 - 개별 접속 로그 대조 미실시, 화면 크기별·실기기·실제 구독·JSON 왕복 보류 유지. 실제 요청 제한·종단 예산·최신 Pi/Worker 적용 및 롤백 근거 등 기존 P0 검증은 남긴다. 신규 외부 발송 승인 조건 불변.
+
+### 2026-12-02 최신 개발 기준선
+
+- 최신 main `9d7c343`(#458), [main CI 46833618442](https://github.com/Transient-Onlooker/opencigan/actions/runs/46833618442) check·deploy-gateway 성공. 최근 main CI 12회 연속 성공 확인. 이전 QA6의 실제 운영 증거와 구분한다.
+- [#433](https://github.com/Transient-Onlooker/opencigan/pull/433) 학교명 매핑 별도 SQLite 지속 저장, [#434](https://github.com/Transient-Onlooker/opencigan/pull/434) 목록 페이지 탐색·안정적 최신순·학교별 기간, [#435](https://github.com/Transient-Onlooker/opencigan/pull/435) 익명 일별 장기 집계. [#438](https://github.com/Transient-Onlooker/opencigan/pull/438)·[#441](https://github.com/Transient-Onlooker/opencigan/pull/441) 관리자 iframe 제거·전체 폭·공통 인증·뷰 정리·독립 페이지 호환. [#448](https://github.com/Transient-Onlooker/opencigan/pull/448) 장기 통계 자동 갱신과 [#455](https://github.com/Transient-Onlooker/opencigan/pull/455) 적용 기간 기준 학교별 자동 갱신. 학교명 매핑과 변경된 관리자 화면의 운영 표본은 별도.
+- #436/#437/#439/#440/#442 모션 확대 및 설정·시스템 reduced motion 유지, #443/#444 탐색 아이콘과 기능 링크, #452 도움말 표시/aria-expanded 정합, #454 합성 구 UI 캐시의 온라인 탐색 회귀 검사(과거 운영 원인 확정 아님), #457 수동 갱신 시도·실패·재시도 성공 표시. 기존 화면 폭별 수동 확인 보류 유지.
+- #445/#447 API 테스트 도구 및 문서 한영 지원, #449/#450/#451/#456 관리자 로그인·메뉴·학교별/장기 통계·제안 검토 번역. #453 기존 Webhook payload 예산 문서화, [#458](https://github.com/Transient-Onlooker/opencigan/pull/458) 기존 RSS 호환 Atom 변경 피드·표현별 ETag 구현. #459 API 테스트 도구 피드 지원과 #460 타임아웃 문서 보완은 확인 시 병합 전으로 완료 처리하지 않는다.
+- 다음 검증은 최신 실제 Pages/Pi 릴리스와 관리자 개편·학교명 매핑·장기 집계·갱신·RSS/Atom 핵심 경로 중심으로 진행한다. 자동 검사 통과와 운영 배포는 별개다. 전체 QA 반복, 기존 보류 수동 검사 요구, 별도 승인 없는 실제 외부 발송은 하지 않는다. 신규 기능은 클라우드 설정 선행 설계·승인 및 알리미 링크 후속을 추적한다.
 
 ### 2026-11-28 단기 실행 큐 통합 및 QA5
 
