@@ -2141,6 +2141,33 @@ test('short shared link searches by school name and restores only the exact scho
   expect(await page.evaluate(() => localStorage.getItem('opensigan-school'))).toBe(JSON.stringify(school));
 });
 
+test('generated compact share link restores in a new profile and after reload', async ({ page, browser }) => {
+  await mockApi(page);
+  await page.addInitScript((saved) => {
+    localStorage.setItem('opensigan-school', JSON.stringify(saved));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '2');
+  }, school);
+  await page.goto('/');
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  await page.getByRole('button', { name: '학급 링크 복사' }).click();
+  const link = await page.getByLabel('공유 링크', { exact: true }).inputValue();
+  expect([...new URL(link).hash.slice(1).split('&')]).toHaveLength(3);
+
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const receiver = await context.newPage();
+    await mockApi(receiver);
+    await receiver.goto(link);
+    await expect(receiver.getByRole('heading', { name: school.name })).toBeVisible();
+    await expect(receiver.locator('.quick-class select').nth(1)).toHaveValue('2');
+    await expect(receiver.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+    await receiver.reload();
+    await expect(receiver.locator('.quick-class select').nth(1)).toHaveValue('2');
+    await expect(receiver.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  } finally { await context.close(); }
+});
+
 test('short shared link with a same-name but mismatched school ID preserves saved selection', async ({ page }) => {
   const searchedSchool = { id: school.id, name: school.name, region: school.region };
   await mockApi(page);
