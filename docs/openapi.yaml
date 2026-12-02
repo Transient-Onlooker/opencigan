@@ -760,6 +760,20 @@ paths:
       summary: Enqueue a test notification
       security: [{ WebhookManagement: [] }]
       description: Queues a test, not a delivery confirmation; at most one request per subscription per minute.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, maxProperties: 0 }
+                - type: object
+                  additionalProperties: false
+                  required: [template, discordEmbed, subject]
+                  properties:
+                    template: { type: string, minLength: 1, maxLength: 1200 }
+                    discordEmbed: { type: boolean }
+                    subject: { type: string, minLength: 1, maxLength: 50, pattern: '\S' }
       responses:
         '200':
           description: Test enqueued.
@@ -769,6 +783,7 @@ paths:
                 type: object
                 required: [eventId]
                 properties: { eventId: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '413':
           description: Request body exceeds 4096 bytes.

@@ -19,6 +19,10 @@ async function mockSubscription(page, enabled, calls, schedule = null, rejectPut
       calls.push({ method: request.method(), body: request.postDataJSON(), authorization: request.headers().authorization });
       return route.fulfill({ json: { payload: { content: '수업 준비: 체육 · 1교시, 3교시' } } });
     }
+    if (path.endsWith('/test')) {
+      calls.push({ method: request.method(), body: request.postDataJSON(), authorization: request.headers().authorization });
+      return route.fulfill({ json: { eventId: 'test_example' } });
+    }
     if (path.endsWith('/deliveries')) return route.fulfill({ json: { deliveries: [] } });
     if (path.endsWith('/template')) return sharedTemplate === undefined ? route.fulfill({ status: 503 }) : route.fulfill({ json: sharedTemplate });
     return route.fulfill({ json: { school: '2:예시학교', grade: 2, classroom: 3, provider: 'discord', dropped_events: 0, filters: {} } });
@@ -93,6 +97,13 @@ test('individual subject times and messages round-trip without losing settings',
   expect(calls.find(call => call.body?.subject === '체육' && call.body?.template).body).toEqual({
     template: '준비 {period}교시', subject: '체육', discordEmbed: false,
   });
+  page.once('dialog', dialog => dialog.dismiss());
+  await gym.getByRole('button', { name: '예시 알림 시험 전송' }).click();
+  expect(calls.filter(call => call.method === 'POST' && call.body?.subject === '체육')).toHaveLength(1);
+  page.once('dialog', dialog => dialog.accept());
+  await gym.getByRole('button', { name: '예시 알림 시험 전송' }).click();
+  await expect(page.locator('#state')).toContainText('대기열');
+  expect(calls.filter(call => call.method === 'POST' && call.body?.subject === '체육')).toHaveLength(2);
   const math = page.locator('#subject-options fieldset').filter({ hasText: '수학' });
   await math.getByLabel('알림 시각').fill('08:10');
   await math.getByLabel('알림 문구').fill('수학 {period}교시');

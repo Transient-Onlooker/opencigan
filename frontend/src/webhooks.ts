@@ -349,7 +349,24 @@ function renderSubjectOptions() {
         if (active === controller && !active.signal.aborted && group.isConnected) preview.textContent = '미리보기를 불러오지 못했어요.';
       });
     });
-    group.append(timeLabel, messageLabel, previewButton, preview); container.append(group);
+    const testButton = document.createElement('button'); testButton.type = 'button'; testButton.textContent = '예시 알림 시험 전송';
+    testButton.addEventListener('click', () => {
+      if (actionRunning) return;
+      void run(async () => {
+        const text = option.message || savedTemplate?.template || '{school} {grade}학년 {classroom}반 · {date}\n{after}';
+        if (!option.message && !savedTemplate) throw new Error('공통 템플릿을 불러오지 못했어요.');
+        const error = validateTemplate(text);
+        if (error) throw new Error(error);
+        if (!window.confirm('예시 알림을 연결된 채널로 전송할까요?')) return;
+        const path = subscriptionPath(), active = controller, token = input('token').value;
+        await call(`${path}/test`, 'POST', { template: text, subject: option.subject,
+          discordEmbed: option.message ? templateProvider === 'discord' && templateFormat.value === 'embed' : savedTemplate?.discordEmbed ?? false });
+        if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
+        await loadDeliveries(path);
+        setState('예시 알림을 대기열에 넣었어요. 전송 상태를 확인해 주세요.');
+      });
+    });
+    group.append(timeLabel, messageLabel, previewButton, testButton, preview); container.append(group);
   });
 }
 scheduleSubjects().addEventListener('input', renderSubjectOptions);

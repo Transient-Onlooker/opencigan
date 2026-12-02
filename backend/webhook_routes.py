@@ -100,7 +100,11 @@ def webhook_api(method, path, body, request_headers, client, headers, rate_allow
         elif match.group(2) == "/test":
             if method != "POST":
                 return respond(405, {"error": "지원하지 않는 메서드입니다", "code": "method_not_allowed"})
-            event = store.enqueue_test(identifier, token)
+            payload = json.loads(body or b"{}")
+            if not isinstance(payload, dict) or set(payload) not in (set(), {"template", "discordEmbed", "subject"}):
+                raise ValueError("invalid test payload")
+            kwargs = {"template": payload["template"], "discord_embed": payload["discordEmbed"], "subject": payload["subject"]} if payload else {}
+            event = store.enqueue_test(identifier, token, **kwargs)
             if event is False:
                 headers["Retry-After"] = "60"
                 return respond(429, {"error": "잠시 후 다시 시도해 주세요", "code": "rate_limited"})
