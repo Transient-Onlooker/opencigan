@@ -18,6 +18,20 @@ except ZoneInfoNotFoundError:
     SEOUL = timezone(timedelta(hours=9), name="Asia/Seoul")
 
 
+def storage_error_kind(error):
+    """Classify storage errors without logging paths, SQL, or request data."""
+    if isinstance(error, sqlite3.Error):
+        code = getattr(error, 'sqlite_errorcode', None)
+        primary = code & 0xff if isinstance(code, int) else None
+        return {
+            sqlite3.SQLITE_BUSY: 'busy', sqlite3.SQLITE_LOCKED: 'locked',
+            sqlite3.SQLITE_FULL: 'full', sqlite3.SQLITE_READONLY: 'readonly',
+            sqlite3.SQLITE_CANTOPEN: 'unavailable', sqlite3.SQLITE_IOERR: 'io',
+            sqlite3.SQLITE_CORRUPT: 'corrupt', sqlite3.SQLITE_NOTADB: 'corrupt',
+        }.get(primary, 'other')
+    return 'io' if isinstance(error, OSError) else 'other'
+
+
 class AnalyticsStore:
     def __init__(self, path, secret):
         if len(secret) < 32:
@@ -277,8 +291,8 @@ class ApiRecorder:
                 store = self.store_factory()
                 if store is not None:
                     store.record_api(*event)
-            except Exception:
+            except Exception as error:
                 self.dropped += 1
-                logging.getLogger("opensigan").warning("analytics event could not be stored")
+                logging.getLogger("opensigan").warning("analytics event could not be stored: %s", storage_error_kind(error))
             finally:
                 self.queue.task_done()
