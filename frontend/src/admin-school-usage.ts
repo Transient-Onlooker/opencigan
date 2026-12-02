@@ -9,6 +9,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
   let controller: AbortController | undefined;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
+  let appliedDays = '';
   const heading = document.createElement('h2'); heading.textContent = t('학교별 조회', 'Usage by school');
   const note = document.createElement('p'); note.textContent = t('보존된 접속 로그의 조회 건수입니다. 시간표와 급식은 서로 다른 학교 식별자를 사용합니다.', 'Counts come from retained access logs. Timetables and meals use different school IDs.');
   const form = document.createElement('form');
@@ -34,7 +35,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
 
   async function load() {
     controller?.abort(); controller = new AbortController(); const current = controller;
-    const query = new URLSearchParams({ limit: '50' }); if (daysInput.value || select.value) query.set('days', daysInput.value || select.value);
+    const query = new URLSearchParams({ limit: '50' }); if (appliedDays) query.set('days', appliedDays);
     state.textContent = t('불러오는 중…', 'Loading…'); button.disabled = true; results.replaceChildren();
     try {
       const response = await fetch(`${base}/api/v1/admin/school-usage?${query}`, {
@@ -102,7 +103,12 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
   }
   select.addEventListener('change', () => { daysInput.value = ''; });
   daysInput.addEventListener('input', () => { if (daysInput.value) select.value = ''; });
-  form.addEventListener('submit', (event) => { event.preventDefault(); if (form.reportValidity()) void load(); });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    appliedDays = daysInput.value || select.value;
+    void load();
+  });
   refreshSelect.addEventListener('change', () => {
     if (refreshTimer !== undefined) clearInterval(refreshTimer);
     refreshTimer = undefined;
