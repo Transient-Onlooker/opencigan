@@ -131,6 +131,16 @@ class ScheduledWorkerTests(unittest.TestCase):
             content = json.loads(db.execute('SELECT body FROM webhook_deliveries').fetchone()[0])['content']
         self.assertIn('체육 · 1교시, 3교시', content)
 
+    def test_subject_options_do_not_queue_or_retire_on_stale_data(self):
+        subscription = self.webhooks.create('2:Example School', 2, 3, 'https://discord.com/api/webhooks/123/secret')
+        options = [{'subject': '체육', 'time': '07:30', 'message': None}]
+        self.schedules.set_schedule(subscription['id'], subscription['token'], 'subject_prep', '07:30', '체육',
+                                    subjects=['체육'], subject_options=options)
+        stale = {**self.timetable(), 'stale': True}
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: stale, self.now, enabled=True), 0)
+        self.assertFalse(self.schedules.already_handled(subscription['id'], 'subject_prep', self.day.isoformat(), '체육'))
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+
     def test_morning_is_deduplicated_and_same_school_fetch_is_shared(self):
         first = self.subscribe("subject_prep", subject="체육")
         second = self.subscribe("subject_prep", subject="체육")
