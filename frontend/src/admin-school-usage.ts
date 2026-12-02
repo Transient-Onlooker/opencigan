@@ -109,7 +109,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
       renderPage();
       table.append(body); const wrapper = document.createElement('div'); wrapper.className = 'scroll'; wrapper.tabIndex = 0; wrapper.append(table); results.append(wrapper);
       if (data.items.length > 20) {
-        const navigation = document.createElement('nav'); navigation.setAttribute('aria-label', '학교별 조회 페이지 탐색');
+        const navigation = document.createElement('nav'); navigation.lang = 'ko'; navigation.setAttribute('aria-label', '학교별 조회 페이지 탐색');
         const previous = document.createElement('button'); previous.type = 'button'; previous.textContent = '이전';
         const next = document.createElement('button'); next.type = 'button'; next.textContent = '다음';
         const pageStatus = document.createElement('span'); pageStatus.setAttribute('aria-live', 'polite');
