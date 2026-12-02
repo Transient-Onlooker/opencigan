@@ -1259,13 +1259,14 @@ test('refresh keeps the visible timetable while announcing progress and failure'
   await mockApi(page);
   await page.route('**/api/v1/timetable?*', async (route) => {
     calls += 1;
-    if (calls === 1) return route.fulfill({ json: timetable });
+    if (calls !== 2) return route.fulfill({ json: timetable });
     await pending;
     return route.fulfill({ status: 503, headers: { 'Retry-After': '12' }, json: { code: 'upstream_unavailable' } });
   });
   await page.goto('/' + sharedHash(1));
   const panel = page.locator('#timetable-panel');
   await expect(panel.getByRole('table')).toContainText('과목1');
+  const collectedAt = await panel.locator('.last-fetched').textContent();
   await panel.getByRole('button', { name: /시간표 새로고침/ }).click();
   await expect(panel.getByRole('status').filter({ hasText: '새 시간표를 확인하는 동안' })).toBeVisible();
   await expect(panel.getByRole('table')).toContainText('과목1');
@@ -1273,10 +1274,16 @@ test('refresh keeps the visible timetable while announcing progress and failure'
   await expect(panel.getByRole('alert')).toContainText('이전 시간표를 표시하고 있어요');
   await expect(panel.getByRole('alert')).toHaveCount(1);
   await expect(panel.getByRole('alert')).toContainText('새로고침 실패');
+  await expect(panel.getByRole('alert')).toContainText('마지막 확인');
+  await expect(panel.locator('.last-fetched')).toHaveText(collectedAt);
   await expect(panel.getByRole('alert')).toContainText('12초 후 다시 시도');
   await expect(panel.locator('.refresh-feedback')).toHaveCount(0);
   await expect(panel.getByRole('table')).toContainText('과목1');
   await expect(panel.getByText('저장된 시간표 · 최신 정보가 아닐 수 있어요')).toBeVisible();
+  await panel.getByRole('button', { name: '다시 시도', exact: true }).click();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.locator('.refresh-feedback')).toContainText('새로고침 완료');
+  await expect(panel.getByText('저장된 시간표 · 최신 정보가 아닐 수 있어요')).toHaveCount(0);
 });
 
 test('online server failure restores the matching saved timetable and retry recovers', async ({ page }) => {
