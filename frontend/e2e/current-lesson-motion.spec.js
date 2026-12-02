@@ -41,7 +41,7 @@ test('calendar controls and settings details honor motion preferences', async ({
   const settings = menu.getByRole('button', { name: '설정', exact: true });
   await settings.click();
   await expect(settings).toHaveAttribute('aria-pressed', 'true');
-  await expect(settings).toHaveCSS('transition-property', 'background-color, color, border-color');
+  await expect(settings).toHaveCSS('transition-property', 'border-color');
   const detail = page.locator('#settings-panel details').filter({ hasText: '일반 설정' });
   await detail.locator('summary').click();
   const contents = detail.locator(':scope > .display-settings-grid');
