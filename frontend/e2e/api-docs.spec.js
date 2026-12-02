@@ -63,6 +63,26 @@ test('playground follows the site language and preserves the request form when s
   await expect(page.getByLabel('Language / 언어')).toHaveValue('en');
 });
 
+test('feed playground preserves the chosen format and omits an unset week', async ({ page }) => {
+  const xml = '<feed xmlns="http://www.w3.org/2005/Atom"><title>&lt;observed&gt;</title></feed>';
+  await page.route('**/api/v1/timetable/history.rss?**', route => route.fulfill({ contentType: 'application/atom+xml', body: xml }));
+  await page.goto('/api-docs.html');
+  const feed = page.locator('[data-path="/api/v1/timetable/history.rss"]');
+  await feed.getByLabel('Feed format').selectOption('atom');
+  await feed.getByLabel('Grouping').selectOption('daily');
+  await feed.getByLabel('Subject contains (optional)').fill('수학&과학');
+  const request = page.waitForRequest('**/api/v1/timetable/history.rss?**');
+  await feed.getByRole('button', { name: 'Try request' }).click();
+  const sent = await request;
+  const params = new URL(sent.url()).searchParams;
+  expect(params.get('format')).toBe('atom');
+  expect(params.get('group')).toBe('daily');
+  expect(params.get('subject')).toBe('수학&과학');
+  expect(params.has('week')).toBe(false);
+  expect(sent.headers().accept).toBe('application/atom+xml');
+  await expect(feed.locator('.result')).toContainText(xml);
+});
+
 test('Cloudflare custom domain uses same-origin API without an explicit origin', async ({ page }) => {
   const hostname = 'opencigan.mcv.kr';
   const requestUrls = [];
