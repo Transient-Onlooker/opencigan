@@ -67,7 +67,7 @@ class AnalyticsStore:
             db.commit()
 
     def _connect(self):
-        db = sqlite3.connect(self._memory_uri, uri=True, timeout=0.05) if self._memory_uri else sqlite3.connect(self.path, timeout=0.05)
+        db = sqlite3.connect(self._memory_uri, uri=True, timeout=1.0) if self._memory_uri else sqlite3.connect(self.path, timeout=1.0)
         db.row_factory = sqlite3.Row
         return db
 
