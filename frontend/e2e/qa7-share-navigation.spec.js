@@ -73,6 +73,32 @@ for (const compact of [true, false]) {
   });
 }
 
+test('back and forward restore the history selection without duplicate entries or a hashchange override', async ({ page }) => {
+  await mockApi(page);
+  await saveCurrentSelection(page);
+  await page.goto('/');
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('Subject 1');
+  const initialLength = await page.evaluate(() => history.length);
+
+  await page.evaluate((hash) => { window.location.hash = hash; }, sharedHash());
+
+  await expect(page.locator('.quick-class select').nth(1)).toHaveValue('2');
+  await expect.poll(() => page.evaluate(() => history.state?.opensigan?.classroom)).toBe(2);
+  expect(await page.evaluate(() => history.length)).toBe(initialLength + 1);
+
+  await page.goBack();
+  await expect(page.locator('.quick-class select').nth(1)).toHaveValue('1');
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+  await expect.poll(() => page.evaluate(() => history.state?.opensigan?.classroom)).toBe(1);
+  expect(await page.evaluate(() => history.length)).toBe(initialLength + 1);
+
+  await page.goForward();
+  await expect(page.locator('.quick-class select').nth(1)).toHaveValue('2');
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(window.location.hash.slice(1)).get('class'))).toBe('2');
+  await expect.poll(() => page.evaluate(() => history.state?.opensigan?.classroom)).toBe(2);
+  expect(await page.evaluate(() => history.length)).toBe(initialLength + 1);
+});
+
 test('hashchange keeps the current selection when the short link school ID is unverified', async ({ page }) => {
   const sameNameDifferentSchool = { ...school, id: '9:Example High School' };
   await mockApi(page, [sameNameDifferentSchool]);
