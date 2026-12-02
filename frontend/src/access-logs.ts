@@ -1,6 +1,3 @@
-import './admin.css';
-import './standalone-theme';
-
 interface AccessLogItem {
   id: number;
   timestamp: string;
@@ -489,30 +486,23 @@ export function mountAccessLogs(root: HTMLElement | Document, getToken?: () => s
     tokenInput.focus();
   };
 
-  win?.addEventListener('pagehide', onAdminLock);
-  anomalyPrevious.addEventListener('click', onAnomalyPrevious);
-  anomalyNext.addEventListener('click', onAnomalyNext);
-  anomalyForm.addEventListener('submit', onAnomalySubmit);
-  form.addEventListener('submit', onFormSubmit);
-  csvBtn.addEventListener('click', onCsvClick);
-  nextBtn.addEventListener('click', onNextClick);
-  previousBtn.addEventListener('click', onPreviousClick);
-  tokenInput.addEventListener('input', onTokenInput);
-  lockBtn.addEventListener('click', onLockClick);
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  if (!getToken) win?.addEventListener('pagehide', onAdminLock, { signal });
+  anomalyPrevious.addEventListener('click', onAnomalyPrevious, { signal });
+  anomalyNext.addEventListener('click', onAnomalyNext, { signal });
+  anomalyForm.addEventListener('submit', onAnomalySubmit, { signal });
+  form.addEventListener('submit', onFormSubmit, { signal });
+  csvBtn.addEventListener('click', onCsvClick, { signal });
+  nextBtn.addEventListener('click', onNextClick, { signal });
+  previousBtn.addEventListener('click', onPreviousClick, { signal });
+  tokenInput.addEventListener('input', onTokenInput, { signal });
+  lockBtn.addEventListener('click', onLockClick, { signal });
 
   return () => {
     if (disposed) return;
     disposed = true;
-    win?.removeEventListener('pagehide', onAdminLock);
-    anomalyPrevious.removeEventListener('click', onAnomalyPrevious);
-    anomalyNext.removeEventListener('click', onAnomalyNext);
-    anomalyForm.removeEventListener('submit', onAnomalySubmit);
-    form.removeEventListener('submit', onFormSubmit);
-    csvBtn.removeEventListener('click', onCsvClick);
-    nextBtn.removeEventListener('click', onNextClick);
-    previousBtn.removeEventListener('click', onPreviousClick);
-    tokenInput.removeEventListener('input', onTokenInput);
-    lockBtn.removeEventListener('click', onLockClick);
+    listeners.abort();
     for (const revoke of [...pendingRevokes]) revoke();
     clearAllCredentialsAndResults();
     stateEl.textContent = '';
@@ -520,9 +510,5 @@ export function mountAccessLogs(root: HTMLElement | Document, getToken?: () => s
     anomalyPrevious.remove();
     anomalyNext.remove();
   };
-}
-
-if (typeof document !== 'undefined' && document.querySelector('#filter-form')) {
-  mountAccessLogs(document);
 }
 

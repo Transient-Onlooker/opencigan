@@ -316,7 +316,7 @@ test('admin sign-in and menu can be operated with the keyboard', async ({ page }
   await expect(page.locator('#admin-token')).toBeFocused();
 });
 
-test('locking discards an in-flight embedded request', async ({ page }) => {
+test('locking discards an in-flight analytics request', async ({ page }) => {
   let seen = 0;
   let release;
   const waiting = new Promise((resolve) => { release = resolve; });

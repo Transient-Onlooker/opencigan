@@ -1,5 +1,3 @@
-import './admin.css';
-import './standalone-theme';
 import { createAnalyticsCharts } from './admin-charts';
 
 interface Summary {
