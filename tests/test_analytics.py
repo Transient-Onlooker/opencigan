@@ -3,6 +3,7 @@ import unittest
 import io
 import sqlite3
 import threading
+import time
 import tempfile
 from pathlib import Path
 from contextlib import closing
@@ -16,6 +17,30 @@ from backend.cache import Cache
 
 
 class AnalyticsTests(unittest.TestCase):
+    def test_pageview_waits_for_short_file_database_write_contention(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)
+            errors = []
+            with closing(store._connect()) as lock:
+                lock.execute('BEGIN IMMEDIATE')
+                started = threading.Event()
+                def write():
+                    started.set()
+                    try:
+                        store.record_pageview('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '/')
+                    except Exception as error:
+                        errors.append(error)
+                worker = threading.Thread(target=write)
+                worker.start()
+                self.assertTrue(started.wait(1))
+                time.sleep(0.15)
+                lock.rollback()
+                worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(store.archive()['items'][0]['page_views'], 1)
+            store.close()
+
     def store(self):
         store = AnalyticsStore(":memory:", "x" * 40)
         self.addCleanup(store.close)
