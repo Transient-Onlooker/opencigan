@@ -5,16 +5,24 @@ export function mountAnalyticsArchive(container: HTMLElement, token: string, bas
   let previous: (string | null)[] = [];
   let controller: AbortController | undefined;
   let disposed = false;
+  let refreshing = false;
+  let timer: number | undefined;
   const title = document.createElement('h2'); title.textContent = '장기 이용 통계';
   const note = document.createElement('p'); note.textContent = '날짜별 페이지 조회와 API 요청·캐시·평균 응답 시간입니다.';
   const status = document.createElement('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const results = document.createElement('div');
+  const refresh = document.createElement('button'); refresh.type = 'button'; refresh.textContent = '현재 페이지 새로고침';
+  const auto = document.createElement('select');
+  for (const [value, label] of [['0', '사용 안 함'], ['60', '1분'], ['300', '5분']]) auto.add(new Option(label, value));
+  const autoLabel = document.createElement('label');
+  autoLabel.append('최신 페이지 자동 갱신 ', auto);
   const back = document.createElement('button'); back.type = 'button'; back.textContent = '이전 페이지'; back.hidden = true;
   const forward = document.createElement('button'); forward.type = 'button'; forward.textContent = '다음 페이지'; forward.hidden = true;
-  container.replaceChildren(title, note, status, results, back, forward);
-  async function load(target: string | null = null, direction: 'reset' | 'next' | 'previous' = 'reset') {
+  container.replaceChildren(title, note, refresh, autoLabel, status, results, back, forward);
+  async function load(target: string | null = null, direction: 'reset' | 'next' | 'previous' | 'refresh' = 'reset') {
     controller?.abort(); controller = new AbortController(); const request = controller;
-    back.disabled = true; forward.disabled = true; status.textContent = '불러오는 중…';
+    refreshing = true;
+    back.disabled = true; forward.disabled = true; refresh.disabled = true; status.textContent = '불러오는 중…';
     const query = new URLSearchParams({ archive: '1', limit: '90' });
     if (target) query.set('before', target);
     try {
@@ -29,7 +37,7 @@ export function mountAnalyticsArchive(container: HTMLElement, token: string, bas
       if (disposed || request.signal.aborted || controller !== request) return;
       if (direction === 'next') previous.push(current);
       else if (direction === 'previous') previous.pop();
-      else previous = [];
+      else if (direction === 'reset') previous = [];
       current = target; next = data.next_before;
       back.hidden = previous.length === 0; forward.hidden = !next;
       results.replaceChildren();
@@ -51,10 +59,24 @@ export function mountAnalyticsArchive(container: HTMLElement, token: string, bas
       table.append(body); const wrapper = document.createElement('div'); wrapper.className = 'scroll'; wrapper.tabIndex = 0; wrapper.append(table); results.append(wrapper);
     } catch (error) {
       if (!disposed && !request.signal.aborted) status.textContent = error instanceof Error ? error.message : '장기 통계를 불러오지 못했습니다.';
-    } finally { if (!disposed && controller === request) { back.disabled = false; forward.disabled = false; } }
+    } finally {
+      if (!disposed && controller === request) {
+        refreshing = false; back.disabled = false; forward.disabled = false; refresh.disabled = false;
+      }
+    }
   }
+  refresh.addEventListener('click', () => { if (!refreshing) void load(current, 'refresh'); });
+  function stopAutoRefresh() { window.clearInterval(timer); }
+  auto.addEventListener('change', () => {
+    stopAutoRefresh();
+    const seconds = Number(auto.value);
+    if (seconds !== 60 && seconds !== 300) return;
+    timer = window.setInterval(() => {
+      if (!disposed && !refreshing && current === null && !document.hidden) void load(null, 'refresh');
+    }, seconds * 1_000);
+  });
   back.addEventListener('click', () => { if (previous.length) void load(previous[previous.length - 1], 'previous'); });
   forward.addEventListener('click', () => { if (next) void load(next, 'next'); });
   void load();
-  return () => { disposed = true; controller?.abort(); activeToken = ''; previous = []; next = null; container.replaceChildren(); };
+  return () => { disposed = true; stopAutoRefresh(); controller?.abort(); activeToken = ''; previous = []; next = null; container.replaceChildren(); };
 }
