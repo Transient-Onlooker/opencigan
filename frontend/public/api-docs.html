@@ -21,7 +21,7 @@ h1,h2{line-height:1.25;overflow-wrap:anywhere}h1{font-size:2rem;margin:.4rem 0}h
 code,pre{font: .9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}code{overflow-wrap:anywhere}
 .method{font-weight:800;color:var(--ink)}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:.7rem;margin:.9rem 0}.fields label{display:grid;gap:.25rem;font-weight:650}
-input,button{min-height:44px;padding:.55rem;border:1px solid var(--line);border-radius:0;background:var(--surface);color:var(--ink);font:inherit}
+input,button,select{min-height:44px;padding:.55rem;border:1px solid var(--line);border-radius:0;background:var(--surface);color:var(--ink);font:inherit}
 input{min-width:0;width:100%}button{cursor:pointer;font-weight:700}button:disabled{opacity:.55;cursor:not-allowed}
 button:hover:not(:disabled){background:var(--ink);color:var(--surface)}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
@@ -48,6 +48,25 @@ summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
 <section class="endpoint" data-path="/api/v1/timetable.ics"><h3><span class="method">GET</span> <code>/api/v1/timetable.ics</code></h3><p lang="en">Copy the URL into a calendar app. <code>summary</code> groups lessons into one all-day event per day; <code>periods</code> creates one per lesson; <code>timed</code> uses the provided bell times. Times in the URL are shared with the calendar provider.</p><p lang="ko" hidden>URL을 복사해 캘린더 앱에서 구독하세요. <code>summary</code>는 하루 수업을 종일 일정 하나로, <code>periods</code>는 수업마다 종일 일정 하나로 표시합니다. <code>timed</code>는 입력한 교시 시각을 사용합니다. URL에 포함한 시각은 캘린더 서비스로 전달됩니다.</p><div class="fields"><label><span data-ko="학교 ID">School ID</span><input name="school" value="2:봄빛고등학교"></label><label><span data-ko="학년">Grade</span><input name="grade" value="1" type="number" min="1" max="6"></label><label><span data-ko="반">Class</span><input name="class" value="1" type="number" min="1" max="99"></label><label><span data-ko="주 수">Weeks</span><input name="weeks" value="2" type="number" min="1" max="2"></label><label><span data-ko="표시 방식">Mode</span><input name="mode" value="summary" list="calendar-modes"></label><datalist id="calendar-modes"><option value="summary"><option value="periods"><option value="timed"></datalist><label><span data-ko="교시 시각 (선택)">Times for timed mode (optional)</span><input name="times" maxlength="400" placeholder="1:0900-0950,2:1000-1050"></label></div><button class="run">Try request</button><pre class="result" aria-live="polite">Response will appear here.</pre></section>
 <section class="endpoint" data-path="/api/v1/meals"><h3><span class="method">GET</span> <code>/api/v1/meals?school=…&amp;from=…&amp;to=…</code></h3><p lang="en">NEIS school ID example <code>B10:1234567</code>. Inclusive date range: at most seven days.</p><p lang="ko" hidden>나이스 학교 ID 예: <code>B10:1234567</code>. 시작일과 종료일을 포함해 최대 7일까지 조회할 수 있습니다.</p><div class="fields"><label><span data-ko="학교 ID">School ID</span><input name="school" value="B10:1234567"></label><label><span data-ko="시작일">From</span><input name="from" type="date"></label><label><span data-ko="종료일">To</span><input name="to" type="date"></label></div><button class="run">Try request</button><pre class="result" aria-live="polite">Response will appear here.</pre></section>
 <section class="endpoint" data-path="/api/v1/timetable/history"><h3><span class="method">GET</span> <code>/api/v1/timetable/history?school=…&amp;week=…&amp;cursor=…</code></h3><p lang="en">List observed changes for the required school and Monday week. Pass <code>nextCursor</code> back as optional <code>cursor</code>. First observation establishes a baseline; history is retained for 30 days.</p><p lang="ko" hidden>학교와 주 시작일(월요일)을 기준으로 관측된 변경을 조회합니다. 다음 페이지를 보려면 응답의 <code>nextCursor</code>를 <code>cursor</code>에 입력하세요. 처음 관측한 시간표를 비교 기준으로 삼으며 변경 이력은 30일간 보관합니다.</p><div class="fields"><label><span data-ko="학교 ID">School ID</span><input name="school" value="2:봄빛고등학교"></label><label><span data-ko="주 시작일 (월요일)">Monday date</span><input name="week" type="date"></label><label><span data-ko="커서 (선택)">Cursor (optional)</span><input name="cursor" placeholder="nextCursor"></label></div><button class="run">Try request</button><pre class="result" aria-live="polite">Response will appear here.</pre></section>
+<section class="endpoint" data-path="/api/v1/timetable/history.rss">
+  <h3><span class="method">GET</span> <code>/api/v1/timetable/history.rss</code></h3>
+  <p lang="en">Subscribe to observed classroom changes as RSS or Atom. Omit the Monday date to use the current week in Korea. History must be enabled on the API server.</p>
+  <p lang="ko" hidden>학급 시간표의 관측된 변경을 RSS 또는 Atom으로 구독합니다. 주 시작일을 비우면 한국 시간 기준 이번 주를 조회합니다. API 서버에서 변경 이력을 제공해야 합니다.</p>
+  <div class="fields">
+    <label><span data-ko="학교 ID">School ID</span><input name="school" value="2:봄빛고등학교"></label>
+    <label><span data-ko="학년">Grade</span><input name="grade" value="1" type="number" min="1" max="6"></label>
+    <label><span data-ko="반">Class</span><input name="class" value="1" type="number" min="1" max="99"></label>
+    <label><span data-ko="주 시작일 (월요일, 선택)">Monday date (optional)</span><input name="week" type="date" data-optional-week></label>
+    <label><span data-ko="과목명 검색 (선택)">Subject contains (optional)</span><input name="subject" maxlength="50"></label>
+    <label><span data-ko="교사명 검색 (선택)">Teacher contains (optional)</span><input name="teacher" maxlength="50"></label>
+    <label><span data-ko="요일 (1=월요일, 선택)">Weekday (1=Monday, optional)</span><input name="weekday" type="number" min="1" max="5"></label>
+    <label><span data-ko="교시 (선택)">Period (optional)</span><input name="period" type="number" min="1" max="20"></label>
+    <label><span data-ko="변경 유형 (선택)">Change type (optional)</span><select name="type"><option value="" data-ko="전체">All</option><option value="added" data-ko="추가">Added</option><option value="deleted" data-ko="삭제">Deleted</option><option value="changed" data-ko="수정">Changed</option></select></label>
+    <label><span data-ko="묶음">Grouping</span><select name="group"><option value="changes" data-ko="변경별">By change</option><option value="daily" data-ko="날짜별">By date</option></select></label>
+    <label><span data-ko="피드 형식">Feed format</span><select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
+  </div>
+  <button class="run">Try request</button><pre class="result" aria-live="polite">Response will appear here.</pre>
+</section>
 <h2 data-ko="응답과 오류">Responses and errors</h2><p lang="en">Errors are JSON objects containing <code>error</code> and <code>code</code>.</p><p lang="ko" hidden>오류 응답은 <code>error</code>와 <code>code</code>를 포함하는 JSON 객체입니다.</p><ul><li lang="en"><code>400 invalid_request</code>: invalid or missing query values.</li><li lang="ko" hidden><code>400 invalid_request</code>: 필수 입력값이 없거나 형식이 올바르지 않습니다.</li><li lang="en"><code>404 not_found</code>: unknown route.</li><li lang="ko" hidden><code>404 not_found</code>: 요청 경로가 없습니다.</li><li lang="en"><code>405 method_not_allowed</code>: unsupported method.</li><li lang="ko" hidden><code>405 method_not_allowed</code>: 지원하지 않는 HTTP 메서드입니다.</li><li lang="en"><code>429 rate_limited</code>: Python HTTP server client limit; observe <code>Retry-After</code>. Status is exempt. Worker origin refresh spacing is separate and is not a caller rate limit.</li><li lang="ko" hidden><code>429 rate_limited</code>: 요청 한도를 초과했습니다. <code>Retry-After</code>에 따라 다시 요청하세요. 상태 API에는 이 제한이 적용되지 않습니다. Worker가 원본을 갱신하는 간격은 별도로 관리됩니다.</li><li lang="en"><code>503 upstream_unavailable</code>: provider, credentials, or cache unavailable.</li><li lang="ko" hidden><code>503 upstream_unavailable</code>: 외부 데이터 제공처, 인증 또는 캐시 문제로 응답을 가져올 수 없습니다.</li><li lang="en"><code>503 history_disabled</code>: history database is not configured.</li><li lang="ko" hidden><code>503 history_disabled</code>: 변경 이력 저장소가 설정되지 않았습니다.</li></ul><p lang="en">OpenAPI 3.1: <a href="./openapi.yaml">Download openapi.yaml</a> (copied from canonical <code>docs/openapi.yaml</code> during dev/build).</p><p lang="ko" hidden>OpenAPI 3.1: <a href="./openapi.yaml">openapi.yaml 다운로드</a></p><details><summary>View OpenAPI document</summary><pre id="openapi-source">Loading OpenAPI document…</pre></details>
 
 <script>
@@ -120,8 +139,8 @@ summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
     showOutput(output, () => text('Response will appear here.', '요청 결과가 여기에 표시됩니다.'));
     button.addEventListener('click', async () => {
       const params = new URLSearchParams();
-      for (const input of section.querySelectorAll('input[name]')) {
-        if (input.value.trim()) params.set(input.name, input.value.trim());
+      for (const field of section.querySelectorAll('input[name], select[name]')) {
+        if (field.value.trim()) params.set(field.name, field.value.trim());
       }
       const query = params.toString();
       const path = section.dataset.path + (query ? '?' + query : '');
@@ -142,9 +161,10 @@ summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
       output.classList.remove('error');
       showOutput(output, () => 'GET ' + base + path + '\n' + text('Loading…', '응답을 기다리는 중…'));
       try {
-        const response = await fetch(base + path, {
-          headers: { Accept: section.dataset.path.endsWith('.ics') ? 'text/calendar' : 'application/json' },
-        });
+        const accept = section.dataset.path.endsWith('.ics') ? 'text/calendar'
+          : section.dataset.path.endsWith('.rss') ? (params.get('format') === 'atom' ? 'application/atom+xml' : 'application/rss+xml')
+          : 'application/json';
+        const response = await fetch(base + path, { headers: { Accept: accept } });
         const body = await response.text();
         let formatted = body;
         try { formatted = JSON.stringify(JSON.parse(body), null, 2); } catch { /* Keep the content of non-JSON responses. */ }
@@ -164,7 +184,7 @@ summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
   const monday = new Date(today);
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
   const localDate = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  for (const input of document.querySelectorAll('[name="week"]')) input.value = localDate(monday);
+  for (const input of document.querySelectorAll('[name="week"]:not([data-optional-week])')) input.value = localDate(monday);
   document.querySelector('[name="from"]').value = localDate(today);
   document.querySelector('[name="to"]').value = localDate(today);
 })();
