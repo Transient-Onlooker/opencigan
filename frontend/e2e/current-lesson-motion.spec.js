@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// These tests own the API responses; a worker controlling the reloaded page can bypass route mocks.
+test.use({ serviceWorkers: 'block' });
+
 test('current lesson motion respects app and system preferences', async ({ page }) => {
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   await page.emulateMedia({ reducedMotion: 'no-preference' });

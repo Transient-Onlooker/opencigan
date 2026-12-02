@@ -298,6 +298,23 @@ test('archive pages through anonymous daily totals and clears on lock', async ({
   expect(olderRequests).toBe(2);
 });
 
+test('archive uses the saved language for controls and totals', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  await page.route('**/api/v1/admin/analytics?**', route => new URL(route.request().url()).searchParams.has('archive')
+    ? route.fulfill({ json: { next_before: null, items: [{ day: '2026-11-01', page_views: 2, api_requests: 3,
+      api_errors: 0, average_ms: 10, cache_observed: 2, cache_hits: 1, cache_misses: 1, cache_stale: 0 }] } })
+    : route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('test-token');
+  await page.getByRole('button', { name: /^(잠금 해제|Unlock)$/ }).click();
+  await page.getByRole('button', { name: /^(장기 이용 통계|Long-term usage)$/ }).click();
+  const panel = page.locator('#admin-content');
+  await expect(panel.getByLabel('Auto-refresh latest page')).toHaveValue('0');
+  await expect(panel.getByRole('columnheader', { name: 'API requests' })).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveText('Page 1 · 1 day');
+  await expect(panel.getByRole('cell', { name: '2026-11-01' })).toBeVisible();
+});
+
 test('can authenticate using suggestions if analytics and access logs are unavailable', async ({ page }) => {
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ status: 503, json: {} }));
   await page.route('**/api/v1/admin/access-logs?**', (route) => route.fulfill({ status: 503, json: {} }));
