@@ -54,7 +54,17 @@ def analytics_summary(method, query_string, request_headers, headers, analytics_
     if store is None:
         return json_response(503, headers, {"error": "분석 저장소가 설정되지 않았습니다", "code": "analytics_disabled"})
     try:
-        values = parse_qs(query_string, keep_blank_values=True).get("days", ["30"])
+        query = parse_qs(query_string, keep_blank_values=True, max_num_fields=8)
+        if 'archive' in query:
+            if (set(query) - {'archive', 'before', 'limit'} or query['archive'] != ['1']
+                    or any(len(value) != 1 for value in query.values())):
+                raise ValueError('invalid archive query')
+            raw_limit = query.get('limit', ['90'])[0]
+            if not re.fullmatch(r'[0-9]{1,3}', raw_limit):
+                raise ValueError('invalid archive limit')
+            result = store.archive(before=query.get('before', [None])[0], limit=int(raw_limit))
+            return json_response(200, headers, result)
+        values = query.get("days", ["30"])
         if len(values) != 1 or not re.fullmatch(r"(?:[1-9]|[1-8][0-9]|90)", values[0]):
             raise ValueError("조회 기간은 1~90일이어야 합니다")
         days = int(values[0])

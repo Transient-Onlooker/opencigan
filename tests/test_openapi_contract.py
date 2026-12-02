@@ -52,6 +52,16 @@ class OpenApiContractTests(unittest.TestCase):
         self.assert_json_response(path, status, headers, body)
         store.school_usage.assert_called_once_with(7, limit=50)
 
+    def test_anonymous_archive_matches_admin_contract(self):
+        from backend.analytics import AnalyticsStore
+        store = AnalyticsStore(':memory:', 'x' * 40)
+        self.addCleanup(store.close)
+        store.record_api('/api/v1/timetable', 'GET', 200, 12, 'hit')
+        with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'synthetic-token'}), patch('backend.app._analytics_store', return_value=store):
+            status, headers, body = dispatch_request('GET', '/api/v1/admin/analytics', 'archive=1', request_headers={'Authorization': 'Bearer synthetic-token'})
+        self.assertEqual(status, 200)
+        self.assert_json_response('/api/v1/admin/analytics', status, headers, body)
+
     def test_legacy_history_with_null_teacher_matches_contract(self):
         from contextlib import closing
         from backend.history import HistoryStore

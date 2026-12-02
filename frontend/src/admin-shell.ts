@@ -2,6 +2,7 @@ import './admin.css';
 import './standalone-theme';
 import { mountSuggestions } from './admin-suggestions';
 import { mountSchoolUsage } from './admin-school-usage';
+import { mountAnalyticsArchive } from './admin-archive';
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 const form = document.querySelector<HTMLFormElement>('#admin-login')!;
@@ -38,7 +39,7 @@ function lock() {
 }
 
 function showPage(page: string) {
-  if (!token || !['analytics', 'logs', 'anomalies', 'history', 'suggestions', 'status', 'schools'].includes(page)) return;
+  if (!token || !['analytics', 'logs', 'anomalies', 'history', 'suggestions', 'status', 'schools', 'archive'].includes(page)) return;
   const current = ++generation;
   clearContent();
   document.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
@@ -50,6 +51,10 @@ function showPage(page: string) {
   }
   if (page === 'schools') {
     disposeContent = mountSchoolUsage(content, token, base);
+    return;
+  }
+  if (page === 'archive') {
+    disposeContent = mountAnalyticsArchive(content, token, base);
     return;
   }
   if ((page === 'history' && import.meta.env.VITE_HISTORY_STATS_ENABLED !== '1') || (page === 'anomalies' && import.meta.env.VITE_ACCESS_ANOMALIES_ENABLED !== '1')) {
