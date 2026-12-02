@@ -41,6 +41,25 @@ test('playground sends timetable filters and timed calendar parameters safely', 
   expect(requests).toHaveLength(2);
 });
 
+test('playground follows the site language and preserves the request form when switched', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('opensigan-locale')) localStorage.setItem('opensigan-locale', 'ko');
+  });
+  await page.goto('/api-docs.html');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  const origin = page.getByLabel('API 서버 주소 (선택)');
+  await origin.fill('https://api.example.test/path');
+  const status = page.locator('[data-path="/api/v1/status"]');
+  await status.getByRole('button', { name: '요청 보내기' }).click();
+  await expect(status.locator('.result')).toContainText('올바른 API 서버 주소');
+  await page.getByLabel('Language / 언어').selectOption('en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByLabel('API server origin (optional)')).toHaveValue('https://api.example.test/path');
+  await expect(status.locator('.result')).toContainText('Enter a valid API server origin');
+  await page.reload();
+  await expect(page.getByLabel('Language / 언어')).toHaveValue('en');
+});
+
 test('Cloudflare custom domain uses same-origin API without an explicit origin', async ({ page }) => {
   const hostname = 'opencigan.mcv.kr';
   const requestUrls = [];
