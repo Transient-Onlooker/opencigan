@@ -1,6 +1,8 @@
 import { readLocale } from './locale';
 
-export function mountSchoolUsage(container: HTMLElement, token: string, base: string): () => void {
+export type SchoolUsageSession = { days: string; refresh: string };
+
+export function mountSchoolUsage(container: HTMLElement, token: string, base: string, session: SchoolUsageSession = { days: '', refresh: '0' }): () => void {
   let english = false;
   try { english = readLocale(localStorage) === 'en'; } catch { /* Use Korean without storage. */ }
   const t = (ko: string, en: string) => english ? en : ko;
@@ -9,7 +11,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
   let controller: AbortController | undefined;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
-  let appliedDays = '';
+  let appliedDays = session.days;
   const heading = document.createElement('h2'); heading.textContent = t('학교별 조회', 'Usage by school');
   const note = document.createElement('p'); note.textContent = t('보존된 접속 로그의 조회 건수입니다. 시간표와 급식은 서로 다른 학교 식별자를 사용합니다.', 'Counts come from retained access logs. Timetables and meals use different school IDs.');
   const form = document.createElement('form');
@@ -29,6 +31,9 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
   for (const [value, text] of [['0', t('사용 안 함', 'Off')], ['60', t('1분', '1 minute')], ['300', t('5분', '5 minutes')]]) {
     const option = document.createElement('option'); option.value = value; option.textContent = text; refreshSelect.append(option);
   }
+  if (appliedDays && Array.from(select.options).some(option => option.value === appliedDays)) select.value = appliedDays;
+  else if (appliedDays) daysInput.value = appliedDays;
+  refreshSelect.value = session.refresh;
   refreshLabel.append(refreshSelect); form.append(label, daysLabel, button, refreshLabel);
   const state = document.createElement('p'); state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
   const results = document.createElement('div'); container.replaceChildren(heading, note, form, state, results);
@@ -107,16 +112,19 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
     event.preventDefault();
     if (!form.reportValidity()) return;
     appliedDays = daysInput.value || select.value;
+    session.days = appliedDays;
     void load();
   });
-  refreshSelect.addEventListener('change', () => {
+  function startRefresh() {
     if (refreshTimer !== undefined) clearInterval(refreshTimer);
     refreshTimer = undefined;
     const seconds = Number(refreshSelect.value);
     if (seconds === 60 || seconds === 300) refreshTimer = setInterval(() => {
       if (!disposed && activeToken && !button.disabled && document.visibilityState === 'visible') void load();
     }, seconds * 1000);
-  });
+  }
+  refreshSelect.addEventListener('change', () => { session.refresh = refreshSelect.value; startRefresh(); });
+  startRefresh();
   void load();
   return () => { disposed = true; if (refreshTimer !== undefined) clearInterval(refreshTimer); controller?.abort(); activeToken = ''; container.replaceChildren(); };
 }

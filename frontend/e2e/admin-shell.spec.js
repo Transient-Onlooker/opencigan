@@ -73,6 +73,35 @@ test('school usage auto refresh is opt-in and stops when locked', async ({ page 
   await expect(page.locator('#admin-content')).toBeEmpty();
 });
 
+test('school usage restores applied period and refresh within the unlocked session only', async ({ page }) => {
+  const days = [];
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/school-usage?**', route => {
+    days.push(new URL(route.request().url()).searchParams.get('days'));
+    return route.fulfill({ json: { start_day: '2026-11-21', end_day: '2026-11-27', retention_days: 7, items: [] } });
+  });
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect(page.locator('#admin-content [role="status"]')).toContainText('0개 항목');
+  await page.getByLabel('직접 입력 (일)', { exact: false }).fill('5');
+  await page.getByRole('button', { name: '조회', exact: true }).click();
+  await expect.poll(() => days).toEqual([null, '5']);
+  await page.getByLabel('자동 갱신').selectOption('60');
+  await page.getByRole('button', { name: '개요 · 이용 통계', exact: true }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect.poll(() => days).toEqual([null, '5', '5']);
+  await expect(page.getByLabel('직접 입력 (일)', { exact: false })).toHaveValue('5');
+  await expect(page.getByLabel('자동 갱신')).toHaveValue('60');
+  await page.getByRole('button', { name: '잠금', exact: true }).click();
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  await expect.poll(() => days).toEqual([null, '5', '5', null]);
+  await expect(page.getByLabel('자동 갱신')).toHaveValue('0');
+});
+
 test('school usage localizes its report without translating school data', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
   await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
