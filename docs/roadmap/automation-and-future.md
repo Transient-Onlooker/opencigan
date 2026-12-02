@@ -21,7 +21,7 @@
 
 
 - [ ] Webhook 악용 방지·운영 검증. 구독·삭제·인증·HMAC 서명·재시도·중복 방지 및 별도 작업자는 기본 비활성 상태로 구현하고 모의 검증했다([#220](https://github.com/Transient-Onlooker/opencigan/pull/220)·[#221](https://github.com/Transient-Onlooker/opencigan/pull/221)·[#222](https://github.com/Transient-Onlooker/opencigan/pull/222)·[#223](https://github.com/Transient-Onlooker/opencigan/pull/223)·[#224](https://github.com/Transient-Onlooker/opencigan/pull/224)·[#226](https://github.com/Transient-Onlooker/opencigan/pull/226)).
-  - [#472](https://github.com/Transient-Onlooker/opencigan/pull/472)에서 Slack과 공개 HTTPS 일반 웹훅을 준비했다. 일반 주소는 공개 DNS 검증 및 검증된 IP 연결을 거치며, 기능은 기본 비활성이고 실제 전송·운영 활성화는 별도다.
+  - [#472](https://github.com/Transient-Onlooker/opencigan/pull/472)에서 Slack과 공개 HTTPS 일반 웹훅을 준비하고 [브랜치 CI](https://github.com/Transient-Onlooker/opencigan/actions/runs/46926352363)를 통과했다. 일반 주소는 공개 DNS 검증 및 검증된 IP 연결을 거치며, 기능은 기본 비활성이고 실제 전송·운영 활성화는 별도다.
   - 전송 기록 50,000건 및 누적 본문 16 MiB 제한은 구현했다([#224](https://github.com/Transient-Onlooker/opencigan/pull/224)·[#286](https://github.com/Transient-Onlooker/opencigan/pull/286)). 자동 검사는 관측·테스트·예약 큐의 한도 처리, 동시 삽입 및 만료 정리 후 복구를 포함한다. 이 제한은 SQLite/WAL 파일 자체의 크기 상한이 아니다. [저장·운영 절차](../operations/webhooks.md) 참조. 실제 발송은 승인 전까지 비활성 상태를 유지한다.
 - [ ] 기존 [timetable-watcher](https://github.com/Transient-Onlooker/timetable-watcher)의 Google Chat 전송·변경 비교·메시지 생성·중복 알림 방지 로직을 OpenCigan에 재사용
   - 현재 OpenCigan에는 Google Chat 전송, 관측 변경 비교, 메시지 구성 및 이벤트별 중복 방지가 구현되어 있다. 기존 알리미 코드를 직접 의존하지 않으며 실제 채널·운영 검증은 남아 있다.
