@@ -19,6 +19,15 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   await expect(chartNavigation).toContainText('7–30 / 30');
   await chartNavigation.getByRole('button', { name: '이전 기간' }).click();
   await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' })).toContainText('1–6 / 30');
+  await page.setViewportSize({ width: 320, height: 720 });
+  const mobileChart = page.locator('#admin-content .admin-chart').first();
+  await mobileChart.focus();
+  await expect(mobileChart).toBeFocused();
+  expect(await mobileChart.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => mobileChart.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 1280, height: 720 });
   const body = page.locator('#admin-content #daily');
   await expect(body.locator('tr')).toHaveCount(20);
   await expect(body.locator('tr').first()).toContainText('2026-11-30');

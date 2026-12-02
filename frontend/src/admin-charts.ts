@@ -70,6 +70,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
   const data = timeAxis ? allData.slice(start, end) : allData;
   const section = doc.createElement('section');
   section.className = 'admin-chart';
+  section.tabIndex = 0;
   const heading = doc.createElement('h3');
   heading.className = 'admin-chart__heading';
   heading.textContent = title;
