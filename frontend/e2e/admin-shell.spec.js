@@ -40,12 +40,12 @@ test('leaving analytics discards an in-flight response and clears its token', as
 });
 
 test('school usage auto refresh is opt-in and stops when locked', async ({ page }) => {
-  let requests = 0;
+  const days = [];
   await page.clock.install();
   await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
   await page.route('**/api/v1/admin/school-usage?**', route => {
-    requests++;
-    return route.fulfill({ json: { start_day: '2026-11-21', end_day: '2026-11-27', has_more: false, items: [] } });
+    days.push(new URL(route.request().url()).searchParams.get('days'));
+    return route.fulfill({ json: { start_day: '2026-11-21', end_day: '2026-11-27', retention_days: 7, has_more: false, items: [] } });
   });
   await page.goto('/admin/');
   await page.locator('#admin-token').fill('example-admin-token');
@@ -55,13 +55,21 @@ test('school usage auto refresh is opt-in and stops when locked', async ({ page 
   const refresh = page.getByLabel('자동 갱신');
   await expect(refresh).toHaveValue('0');
   await page.clock.fastForward(60000);
-  expect(requests).toBe(1);
+  expect(days).toEqual([null]);
+  const custom = page.getByLabel('직접 입력 (일)', { exact: false });
+  await custom.fill('3');
+  const apply = page.getByRole('button', { name: '조회', exact: true });
+  await apply.click();
+  await expect.poll(() => days).toEqual([null, '3']);
+  await expect(apply).toBeEnabled();
+  await custom.fill('99');
   await refresh.selectOption('60');
   await page.clock.fastForward(60000);
-  await expect.poll(() => requests).toBe(2);
+  await expect.poll(() => days).toEqual([null, '3', '3']);
+  await expect(custom).toHaveValue('99');
   await page.getByRole('button', { name: '잠금', exact: true }).click();
   await page.clock.fastForward(120000);
-  expect(requests).toBe(2);
+  expect(days).toEqual([null, '3', '3']);
   await expect(page.locator('#admin-content')).toBeEmpty();
 });
 
