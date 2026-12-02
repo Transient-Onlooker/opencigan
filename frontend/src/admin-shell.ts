@@ -175,7 +175,7 @@ form.addEventListener('submit', async (event) => {
     state.textContent = '';
     showPage('analytics');
   } catch (error) {
-    if (!controller.signal.aborted && current === generation) state.textContent = error === denied || error === rateLimited || error === unverified
+    if (!controller.signal.aborted && current === generation) state.textContent = error instanceof Error && (error === denied || error === rateLimited || error === unverified)
       ? error.message : text('인증을 확인하지 못했습니다.', 'Could not verify administrator access.');
   } finally {
     if (current === generation) submit.disabled = false;
