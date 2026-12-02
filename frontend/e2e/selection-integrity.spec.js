@@ -230,6 +230,15 @@ test('notification settings link follows theme, keyboard and mobile layout', asy
   await expect(link).toHaveCSS('color', 'rgb(17, 17, 17)');
   await page.getByRole('button', { name: '다크 모드로 전환' }).click();
   await expect(link).toHaveCSS('color', 'rgb(245, 245, 245)');
+  const statusLink = page.locator('footer').getByRole('link', { name: '서비스 상태' });
+  await expect(statusLink).toHaveAttribute('href', '/status.html');
+  await expect(statusLink).toHaveCSS('text-decoration-line', 'none');
+  await page.locator('footer').getByRole('link', { name: 'API 문서' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(statusLink).toBeFocused();
+  await expect(statusLink).toHaveCSS('outline-style', 'solid');
+  await statusLink.hover();
+  await expect(statusLink).toHaveCSS('border-top-color', 'rgb(245, 245, 245)');
   await link.click();
   await expect(page.getByRole('heading', { name: '알림 관리' })).toBeVisible();
   await page.goBack();
