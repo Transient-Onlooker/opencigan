@@ -96,8 +96,40 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
     }
   }
 
+  const tablePages = new Map<string, number>();
+  function paginatedRows(selector: string, values: (string | number)[][], label: string) {
+    const body = root.querySelector<HTMLElement>(selector)!;
+    const wrapper = body.closest('.scroll')!;
+    let controls = wrapper.nextElementSibling as HTMLElement | null;
+    if (!controls?.matches(`[data-pagination-for="${selector.slice(1)}"]`)) {
+      controls = doc.createElement('nav');
+      controls.dataset.paginationFor = selector.slice(1);
+      controls.setAttribute('aria-label', `${label} 페이지 탐색`);
+      wrapper.after(controls);
+    }
+    controls.replaceChildren();
+    controls.hidden = values.length <= 20;
+    let page = Math.min(tablePages.get(selector) ?? 0, Math.max(0, Math.ceil(values.length / 20) - 1));
+    const previous = doc.createElement('button'); previous.type = 'button'; previous.textContent = '이전';
+    const next = doc.createElement('button'); next.type = 'button'; next.textContent = '다음';
+    const status = doc.createElement('span'); status.setAttribute('aria-live', 'polite');
+    const render = () => {
+      tablePages.set(selector, page);
+      rows(selector, values.slice(page * 20, (page + 1) * 20));
+      previous.disabled = page === 0;
+      next.disabled = (page + 1) * 20 >= values.length;
+      status.textContent = ` ${page + 1} / ${Math.max(1, Math.ceil(values.length / 20))} `;
+    };
+    previous.addEventListener('click', () => { if (page > 0) { page--; render(); } });
+    next.addEventListener('click', () => { if ((page + 1) * 20 < values.length) { page++; render(); } });
+    controls.append(previous, status, next);
+    render();
+  }
+
   function clearResults() {
     results.hidden = true;
+    tablePages.clear();
+    root.querySelectorAll('[data-pagination-for]').forEach((element) => element.remove());
     charts.replaceChildren();
     metrics.replaceChildren();
     rows('#daily', []);
@@ -151,11 +183,11 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
         const number = doc.createElement('strong'); number.textContent = typeof value === 'number' ? value.toLocaleString('ko-KR') : value;
         card.append(heading, number); metrics.append(card);
       }
-      rows('#daily', data.daily.map((d) => [d.day, d.visitors, d.sessions, d.page_views, d.api_requests]));
-      rows('#routes', data.routes.map((r) => {
+      paginatedRows('#daily', [...data.daily].sort((a, b) => b.day.localeCompare(a.day)).map((d) => [d.day, d.visitors, d.sessions, d.page_views, d.api_requests]), '일별 통계');
+      paginatedRows('#routes', data.routes.map((r) => {
         const outcome = (value: number | undefined) => value == null ? '미제공' : r.cache_observed === 0 ? '미관측' : value;
         return [r.route, r.requests, r.errors, r.data_failures ?? '—', r.overload_errors ?? '—', r.unclassified_server_errors ?? '—', r.avg_ms, r.cache_observed == null ? '미제공' : r.cache_observed === 0 ? '미관측' : r.cache_observed, outcome(r.cache_hits), outcome(r.cache_misses), outcome(r.stale_responses)];
-      }));
+      }), '경로별 통계');
       const observations = data.refreshObservations;
       const resourceLabels = [['school_search', '시간표 학교 검색'], ['timetable', '시간표'], ['neis_school_search', '급식 학교 검색'], ['meals', '급식']];
       const failureLabels = new Map([['timeout', '시간 초과'], ['http', 'HTTP 오류'], ['network', '네트워크 오류'], ['provider_response', '응답 처리 오류'], ['other', '기타 오류']]);
@@ -167,14 +199,14 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       refreshTable.hidden = !observations;
       refreshState.textContent = observations ? '' : '현재 서버에서는 갱신 관측을 제공하지 않습니다.';
       const hourly = data.apiHourly;
-      rows('#hourly', (hourly ?? []).map((h) => [h.hour.slice(0, 16).replace('T', ' '), h.requests, h.errors, h.upstream_errors, h.overload_errors]));
+      paginatedRows('#hourly', [...(hourly ?? [])].sort((a, b) => b.hour.localeCompare(a.hour)).map((h) => [h.hour.slice(0, 16).replace('T', ' '), h.requests, h.errors, h.upstream_errors, h.overload_errors]), '시간대별 API 상태');
       hourlyTable.hidden = !hourly?.length;
       hourlyState.textContent = !hourly ? '현재 서버에서는 시간대별 통계를 제공하지 않습니다.' : hourly.length ? '' : '최근 24시간에 기록된 API 요청이 없습니다.';
       const cacheHourly = data.cacheHourly;
-      rows('#cache-hourly', (cacheHourly ?? []).map((h) => {
+      paginatedRows('#cache-hourly', [...(cacheHourly ?? [])].sort((a, b) => b.hour.localeCompare(a.hour)).map((h) => {
         const outcome = (value: number | null | undefined) => value == null ? '미제공' : h.cache_observed === 0 ? '미관측' : value;
         return [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed == null ? '미제공' : h.cache_observed === 0 ? '미관측' : h.cache_observed, outcome(h.cache_hits), outcome(h.cache_misses), outcome(h.stale_responses)];
-      }));
+      }), '시간별 캐시 응답');
       cacheHourlyTable.hidden = !cacheHourly?.length;
       cacheHourlyState.textContent = !cacheHourly ? '현재 서버에서는 선택 기간별 시간대 캐시 지표를 제공하지 않습니다.' : cacheHourly.length ? '' : '선택 기간에 기록된 API 요청이 없습니다.';
       results.hidden = false;

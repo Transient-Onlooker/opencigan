@@ -1,0 +1,51 @@
+import { test, expect } from '@playwright/test';
+
+test('analytics tables show bounded pages in newest-first order', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const daily = Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}`, visitors: 1, sessions: 1, page_views: 1, api_requests: 1 }));
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: {
+    visitors: 1, sessions: 1, pageViews: 30, apiRequests: 30, apiErrorRate: 0, apiAverageMs: 1,
+    droppedApiEvents: 0, daily, routes: [],
+  } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  const chart = page.locator('#admin-content .admin-chart__svg--time').first();
+  await expect(chart).toBeVisible();
+  const chartSize = await chart.boundingBox();
+  expect(chartSize.height).toBeLessThanOrEqual(320);
+  expect(await page.locator('#admin-content .admin-charts').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBeGreaterThanOrEqual(2);
+  const chartNavigation = page.getByRole('navigation', { name: '일별 이용 기간 선택' });
+  await expect(chartNavigation).toContainText('7–30 / 30');
+  await chartNavigation.getByRole('button', { name: '이전 기간' }).click();
+  await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' })).toContainText('1–6 / 30');
+  const body = page.locator('#admin-content #daily');
+  await expect(body.locator('tr')).toHaveCount(20);
+  await expect(body.locator('tr').first()).toContainText('2026-11-30');
+  const navigation = page.getByRole('navigation', { name: '일별 통계 페이지 탐색' });
+  await navigation.getByRole('button', { name: '다음' }).click();
+  await expect(body.locator('tr')).toHaveCount(10);
+  await expect(body.locator('tr').last()).toContainText('2026-11-01');
+  await navigation.getByRole('button', { name: '이전' }).click();
+  await expect(body.locator('tr')).toHaveCount(20);
+  await page.getByRole('button', { name: '잠금', exact: true }).click();
+  await expect(page.locator('#admin-content')).toBeEmpty();
+});
+
+test('school usage keeps ranking while limiting visible rows', async ({ page }) => {
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/school-usage?**', route => route.fulfill({ json: {
+    start_day: '2026-11-01', end_day: '2026-11-07', has_more: false,
+    items: Array.from({ length: 30 }, (_, i) => ({ datatype: 'timetable', school_id: `${i + 1}:학교`, school_name: `학교 ${i + 1}`, requests: 30 - i })),
+  } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await page.getByRole('button', { name: '학교별 조회' }).click();
+  const rows = page.locator('#admin-content tbody tr');
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('학교 1');
+  await page.getByRole('navigation', { name: '학교별 조회 페이지 탐색' }).getByRole('button', { name: '다음' }).click();
+  await expect(rows).toHaveCount(10);
+  await expect(rows.last()).toContainText('학교 30');
+});
