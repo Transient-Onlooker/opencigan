@@ -79,6 +79,39 @@ class AnalyticsTests(unittest.TestCase):
             self.assertEqual(store.archive()['items'][0]['page_views'], 1)
             store.close()
 
+    def test_concurrent_pageview_and_api_writes_match_daily_aggregate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)
+            self.addCleanup(store.close)
+            barrier = threading.Barrier(8)
+            errors = []
+
+            def write(index):
+                try:
+                    barrier.wait(timeout=3)
+                    for _ in range(5):
+                        if index % 2:
+                            store.record_api('/api/v1/timetable', 'GET', 200, 20, 'hit')
+                        else:
+                            store.record_pageview('11111111-1111-4111-8111-111111111111',
+                                                  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '/')
+                except Exception as error:
+                    errors.append(error)
+
+            workers = [threading.Thread(target=write, args=(index,)) for index in range(8)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(10)
+            self.assertFalse(any(worker.is_alive() for worker in workers))
+            self.assertEqual(errors, [])
+            with closing(store._connect()) as db:
+                pages = db.execute('SELECT COUNT(*) FROM page_views').fetchone()[0]
+                requests = db.execute('SELECT COUNT(*) FROM api_requests').fetchone()[0]
+            aggregate = store.archive()['items'][0]
+            self.assertEqual((pages, requests), (20, 20))
+            self.assertEqual((aggregate['page_views'], aggregate['api_requests']), (pages, requests))
+
     def store(self):
         store = AnalyticsStore(":memory:", "x" * 40)
         self.addCleanup(store.close)
