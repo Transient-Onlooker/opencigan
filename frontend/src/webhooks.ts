@@ -322,7 +322,28 @@ function renderSubjectOptions() {
     const messageLabel = document.createElement('label'); messageLabel.textContent = '알림 문구';
     const message = document.createElement('textarea'); message.maxLength = 1200; message.rows = 2; message.value = option.message ?? '';
     message.addEventListener('input', () => { option.message = message.value || null; }); messageLabel.append(message);
-    group.append(timeLabel, messageLabel); container.append(group);
+    const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.textContent = '문구 미리보기';
+    const preview = document.createElement('p'); preview.setAttribute('role', 'status'); preview.setAttribute('aria-live', 'polite');
+    previewButton.addEventListener('click', () => {
+      const text = option.message;
+      if (!text) { preview.textContent = '공통 알림 템플릿을 사용합니다.'; return; }
+      const error = validateTemplate(text);
+      if (error) { preview.textContent = error; return; }
+      const active = controller;
+      const currentSubject = option.subject;
+      preview.textContent = '미리보기 불러오는 중…';
+      void call(`${subscriptionPath()}/template/preview`, 'POST', {
+        template: text, subject: currentSubject, discordEmbed: templateProvider === 'discord' && templateFormat.value === 'embed',
+      }).then((result) => {
+        if (active !== controller || active.signal.aborted || !group.isConnected || option.message !== text) return;
+        const payload = result.payload;
+        const content = payload?.content ?? payload?.text ?? payload?.embeds?.[0]?.description;
+        preview.textContent = typeof content === 'string' ? `예시: ${content}` : '미리보기를 불러오지 못했어요.';
+      }).catch(() => {
+        if (active === controller && !active.signal.aborted && group.isConnected) preview.textContent = '미리보기를 불러오지 못했어요.';
+      });
+    });
+    group.append(timeLabel, messageLabel, previewButton, preview); container.append(group);
   });
 }
 scheduleSubjects().addEventListener('input', renderSubjectOptions);

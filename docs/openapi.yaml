@@ -695,7 +695,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: *webhookTemplateInput
+            schema:
+              type: object
+              required: [template, discordEmbed]
+              additionalProperties: false
+              properties:
+                template: { type: string, minLength: 1, maxLength: 1200 }
+                discordEmbed: { type: boolean }
+                subject: { type: [string, 'null'], minLength: 1, maxLength: 50, pattern: '\S' }
       responses:
         '200':
           description: Sample provider payload; nothing is sent or queued.
