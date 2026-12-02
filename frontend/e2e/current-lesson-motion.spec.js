@@ -27,6 +27,7 @@ test('current lesson motion respects app and system preferences', async ({ page 
   await page.locator('#timetable-panel').getByRole('button', { name: '오늘', exact: true }).click();
   const lesson = page.locator('.lesson-list .active-lesson');
   await expect(lesson).toHaveCount(1);
+  await expect(page.locator('.timetable-content .lesson-list')).toHaveCSS('animation-name', 'status-reveal');
   await expect(lesson).toHaveCSS('animation-name', 'current-lesson-emphasis');
   await page.evaluate(() => { localStorage.setItem('opensigan-animations', 'off'); });
   await page.reload();
@@ -34,6 +35,7 @@ test('current lesson motion respects app and system preferences', async ({ page 
   await page.locator('#timetable-panel').getByRole('button', { name: '오늘', exact: true }).click();
   await expect(lesson).toHaveCount(1);
   await expect(lesson).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.timetable-content .lesson-list')).toHaveCSS('animation-name', 'none');
   await page.evaluate(() => { localStorage.setItem('opensigan-animations', 'on'); });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();

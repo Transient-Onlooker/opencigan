@@ -290,6 +290,7 @@ test('can authenticate using suggestions if analytics and access logs are unavai
 });
 
 test('admin sign-in and menu can be operated with the keyboard', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
   await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ok', scope: 'process liveness' } }));
   await page.goto('/admin/');
@@ -300,6 +301,16 @@ test('admin sign-in and menu can be operated with the keyboard', async ({ page }
   await page.getByRole('button', { name: '서비스 상태' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('백엔드 프로세스 응답 정상')).toBeVisible();
+  const view = page.locator('#admin-content .admin-view');
+  await expect(view).toHaveCSS('animation-name', 'admin-view-reveal');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(view).toHaveCSS('animation-name', 'none');
+  await page.evaluate(() => {
+    localStorage.setItem('opensigan-animations', 'off');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'opensigan-animations' }));
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(view).toHaveCSS('animation-name', 'none');
   await page.getByRole('button', { name: '잠금', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#admin-token')).toBeFocused();
