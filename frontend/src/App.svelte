@@ -928,9 +928,7 @@
     }, () => {
       sharedClassState = fallback.school
         ? '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.'
-        : $mainLocale === 'en'
-          ? 'Could not verify the school in the shared link. Select a school and class to continue.'
-          : '공유 링크의 학교를 확인하지 못했어요. 학교와 학급을 직접 선택해 주세요.';
+        : '공유 링크의 학교를 확인하지 못했어요. 학교와 학급을 직접 선택해 주세요.';
     });
   }
 
