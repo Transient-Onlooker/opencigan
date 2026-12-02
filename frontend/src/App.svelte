@@ -925,7 +925,13 @@
         return;
       }
       chooseSchool(verified, true, true, false);
-    }, () => { sharedClassState = '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.'; });
+    }, () => {
+      sharedClassState = fallback.school
+        ? '공유 링크의 학교를 확인하지 못해 이전 학교를 유지했어요.'
+        : $mainLocale === 'en'
+          ? 'Could not verify the school in the shared link. Select a school and class to continue.'
+          : '공유 링크의 학교를 확인하지 못했어요. 학교와 학급을 직접 선택해 주세요.';
+    });
   }
 
   onMount(() => {
@@ -966,6 +972,21 @@
       }
     };
     const onFocus = () => refreshCalendar();
+    const onHashChange = async () => {
+      const result = inspectSharedClass(window.location.hash);
+      if (result.status !== 'valid') return;
+      const navigation = getNavigationFromHistory(current);
+      if (navigation?.school?.id === result.value.school.id && navigation.grade === result.value.grade && navigation.classroom === result.value.classroom) return;
+      const sequence = ++navigationApplySequence;
+      applyingNavigation = true;
+      try {
+        await restoreSharedClass(result.value, { school, grade: Number(grade), classroom: Number(classroom) });
+        await tick();
+        if (sequence === navigationApplySequence) replaceNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate });
+      } finally {
+        if (sequence === navigationApplySequence) applyingNavigation = false;
+      }
+    };
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       inputFocused = target instanceof HTMLElement && !!target.closest('main') &&
@@ -995,6 +1016,7 @@
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('keydown', onNavBoundaryKey);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('hashchange', onHashChange);
     const themeMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     systemDark = themeMedia?.matches ?? false;
     const onThemeMedia = (event: MediaQueryListEvent) => { systemDark = event.matches; };
@@ -1034,7 +1056,7 @@
     return () => {
       stopNavigation();
       sharedSelection.cancel();
-      clearInterval(calendarTimer); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('storage', onStorage); document.removeEventListener('focusin', onFocusIn); document.removeEventListener('focusout', onFocusOut); document.removeEventListener('keydown', onNavBoundaryKey); window.removeEventListener('focus', onFocus); themeMedia?.removeEventListener?.('change', onThemeMedia);
+      clearInterval(calendarTimer); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('storage', onStorage); document.removeEventListener('focusin', onFocusIn); document.removeEventListener('focusout', onFocusOut); document.removeEventListener('keydown', onNavBoundaryKey); window.removeEventListener('focus', onFocus); window.removeEventListener('hashchange', onHashChange); themeMedia?.removeEventListener?.('change', onThemeMedia);
       schoolSearchSession.cancel(); mealSession.cancel(); timetableSession.cancel();
     };
   });
