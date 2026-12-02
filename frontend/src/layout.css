@@ -14,6 +14,8 @@ button,.school-option,.footer-links a{transition:background-color .16s ease,colo
 .app-shell.motion-off,.app-shell.motion-off *,.app-shell.motion-off *::before,.app-shell.motion-off *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 .calendar-content :is(.notice,.state-message,.state-inline,.refresh-feedback,.export-feedback){animation:status-reveal .16s ease-out}
 @keyframes status-reveal{from{transform:translateY(3px)}to{transform:translateY(0)}}
+.app-shell :is(.school-panel,.search-results,.shared-link,.subscription-example,.calendar-date strong){animation:status-reveal .16s ease-out}
+.calendar-date strong{display:inline-block}
 .skip-link{position:absolute;left:16px;top:-100px;z-index:20;padding:12px;background:var(--ink);color:var(--surface)}
 .skip-link:focus{top:8px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
