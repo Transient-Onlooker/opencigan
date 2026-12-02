@@ -47,10 +47,10 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(table.locator('tbody tr').locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '1', '0']);
   const cacheTable = page.getByRole('region', { name: '시간별 캐시 응답 표' });
   const cacheRows = cacheTable.locator('tbody tr');
-  await expect(cacheRows.nth(0).locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
-  await expect(cacheRows.nth(1).locator('td')).toHaveText(['2026-11-18 12:00', '미관측', '미관측', '미관측', '미관측']);
-  await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 13:00', '2', '0', '2', '0']);
-  await expect(cacheRows.nth(3).locator('td')).toHaveText(['2026-11-18 14:00', '미제공', '미제공', '미제공', '미제공']);
+  await expect(cacheRows.nth(3).locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
+  await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 12:00', '미관측', '미관측', '미관측', '미관측']);
+  await expect(cacheRows.nth(1).locator('td')).toHaveText(['2026-11-18 13:00', '2', '0', '2', '0']);
+  await expect(cacheRows.nth(0).locator('td')).toHaveText(['2026-11-18 14:00', '미제공', '미제공', '미제공', '미제공']);
   const routes = page.getByRole('region', { name: '경로별 통계 표' }).locator('tbody tr');
   await expect(routes.nth(0).locator('td')).toHaveText(['/api/v1/timetable', '2', '1', '1', '0', '0', '10', '2', '1', '0', '1']);
   await expect(routes.nth(1).locator('td')).toHaveText(['/api/v1/meals', '1', '0', '—', '—', '—', '5', '미제공', '미제공', '미제공', '미제공']);
