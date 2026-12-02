@@ -74,9 +74,9 @@ def webhook_api(method, path, body, request_headers, client, headers, rate_allow
             if method != "POST":
                 return respond(405, {"error": "method not allowed", "code": "method_not_allowed"})
             payload = json.loads(body or b"{}")
-            if not isinstance(payload, dict) or set(payload) != {"template", "discordEmbed"}:
+            if not isinstance(payload, dict) or set(payload) not in ({"template", "discordEmbed"}, {"template", "discordEmbed", "subject"}):
                 raise ValueError("invalid payload")
-            result = store.preview_template(identifier, token, payload["template"], payload["discordEmbed"])
+            result = store.preview_template(identifier, token, payload["template"], payload["discordEmbed"], **({'subject': payload['subject']} if 'subject' in payload else {}))
             result = {"payload": result} if result is not None else None
         elif match.group(2) == "/template":
             if method == "GET" or method == "HEAD":

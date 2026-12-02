@@ -100,6 +100,12 @@ class WebhookTemplateApiTests(unittest.TestCase):
             self.assertEqual(status, 200)
             preview_payload = json.loads(body)["payload"]
             self.assertIn("content", preview_payload)
+            subject_preview = {"template": "{type}: {after}", "discordEmbed": False, "subject": "체육"}
+            status, _, body = self.request("POST", base_path + "/template/preview", subject_preview, created["token"])
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["payload"]["content"], "수업 준비: 체육 · 1교시, 3교시")
+            self.assertEqual(self.request("POST", base_path + "/template/preview", {**subject_preview, "subject": "체육\n음악"}, created["token"])[0], 400)
+            self.assertEqual(self.request("POST", base_path + "/template/preview", subject_preview, "invalid")[0], 401)
             self.assertEqual(WebhookStore(self.path).deliveries(created["id"], created["token"]), [])
             self.assertEqual(self.request("PUT", base_path + "/template", spec, created["token"])[0], 200)
 

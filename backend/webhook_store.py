@@ -294,9 +294,12 @@ class WebhookStore:
             return db.execute("UPDATE webhook_subscriptions SET template_json=NULL WHERE id=? AND token_hash=?",
                               (identifier, self._token_hash(token))).rowcount == 1
 
-    def preview_template(self, identifier, token, template, discord_embed=False):
+    def preview_template(self, identifier, token, template, discord_embed=False, *, subject=None):
         if type(discord_embed) is not bool:
             raise ValueError("invalid format")
+        if subject is not None and (not isinstance(subject, str) or not subject.strip() or len(subject) > 50
+                                    or any(ord(char) < 32 or ord(char) == 127 for char in subject)):
+            raise ValueError("invalid subject")
         with closing(self._connect()) as db:
             row = db.execute("SELECT provider, school, grade, classroom FROM webhook_subscriptions WHERE id=? AND token_hash=?",
                              (identifier, self._token_hash(token))).fetchone()
@@ -305,6 +308,9 @@ class WebhookStore:
         values = {"school": row["school"].split(":", 1)[-1], "grade": row["grade"],
                   "classroom": row["classroom"], "date": "2026-01-15", "period": 1,
                   "type": "changed", "before": "수학 · 김교사", "after": "과학 · 이교사"}
+        if subject is not None:
+            values.update({"period": "1, 3", "type": "수업 준비", "before": "",
+                           "after": f"{subject.strip()} · 1교시, 3교시"})
         return render_template(row["provider"], template, values, discord_embed=discord_embed)
 
     def delete(self, identifier, token):
