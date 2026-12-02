@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const id = 'a'.repeat(24);
 const token = 'b'.repeat(43);
 
-async function mockSubscription(page, enabled, calls, schedule = null, rejectPut = null) {
+async function mockSubscription(page, enabled, calls, schedule = null, rejectPut = null, sharedTemplate = undefined) {
   await page.route('**/api/v1/webhooks/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -20,7 +20,7 @@ async function mockSubscription(page, enabled, calls, schedule = null, rejectPut
       return route.fulfill({ json: { payload: { content: '수업 준비: 체육 · 1교시, 3교시' } } });
     }
     if (path.endsWith('/deliveries')) return route.fulfill({ json: { deliveries: [] } });
-    if (path.endsWith('/template')) return route.fulfill({ status: 503 });
+    if (path.endsWith('/template')) return sharedTemplate === undefined ? route.fulfill({ status: 503 }) : route.fulfill({ json: sharedTemplate });
     return route.fulfill({ json: { school: '2:예시학교', grade: 2, classroom: 3, provider: 'discord', dropped_events: 0, filters: {} } });
   });
   await page.goto(`/webhooks.html#id=${id}&token=${token}`);
@@ -32,6 +32,20 @@ test('disabled scheduler does not expose a nonworking form', async ({ page }) =>
   await mockSubscription(page, false, calls);
   await expect(page.locator('#schedule-editor')).toBeHidden();
   await expect(page.getByRole('button', { name: '조건 저장' })).toBeVisible();
+});
+
+test('subject without custom message previews the saved shared template', async ({ page }) => {
+  const calls = [];
+  const schedule = { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육'],
+    subjectOptions: [{ subject: '체육', time: '07:30', message: null }] };
+  await mockSubscription(page, true, calls, schedule, null, { template: '저장됨 {after}', discordEmbed: false, provider: 'discord' });
+  await page.locator('#template-body').fill('저장되지 않은 문구');
+  const gym = page.locator('#subject-options fieldset').filter({ hasText: '체육' });
+  await gym.getByRole('button', { name: '문구 미리보기' }).click();
+  await expect(gym.getByRole('status')).toContainText('예시:');
+  expect(calls.find(call => call.body?.subject === '체육').body).toEqual({
+    template: '저장됨 {after}', subject: '체육', discordEmbed: false,
+  });
 });
 
 test('schedule can be saved and canceled with the management token', async ({ page }) => {

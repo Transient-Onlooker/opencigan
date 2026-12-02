@@ -22,6 +22,7 @@ const templateDefaults = '{school} {grade}학년 {classroom}반 · {date} {perio
 const templateVariables = new Set(['school', 'grade', 'classroom', 'date', 'period', 'type', 'before', 'after']);
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')];
 let templateProvider = '';
+let savedTemplate: { template: string | null; discordEmbed: boolean } | null = null;
 let previewTimer = 0;
 let previewRevision = 0;
 let controller = new AbortController();
@@ -204,6 +205,7 @@ function reset() {
   manage.hidden = true; table.replaceChildren(); deliveryItems = []; scopeParts = null;
   document.querySelector<HTMLFormElement>('#filters')!.reset(); document.querySelector('#scope')!.textContent = '';
   templateProvider = ''; templateBody.value = templateDefaults; templateFormat.value = 'text';
+  savedTemplate = null;
   templateFormat.disabled = false; templateSave.disabled = true; templateErrors.textContent = ''; templatePreviewError = '';
   templateBody.removeAttribute('aria-invalid'); templatePreview.textContent = '';
   templatePreview.dataset.format = 'text'; templatePreview.dataset.invalid = 'false'; templatePreviewFormat.textContent = '';
@@ -228,13 +230,15 @@ async function loadDeliveries(path: string) {
 
 async function load() {
   const active = controller;
+  const token = input('token').value;
   manage.hidden = true; table.replaceChildren();
   const path = subscriptionPath();
   const result = await call(path);
   const templateEditor = document.querySelector<HTMLElement>('#template-editor')!;
   templateEditor.hidden = true;
+  savedTemplate = null;
   try {
-    await loadTemplate(path, result.provider);
+    await loadTemplate(path, result.provider, active, token);
     templateEditor.hidden = false;
   } catch {
     // Older servers may not provide template management yet.
@@ -325,17 +329,19 @@ function renderSubjectOptions() {
     const previewButton = document.createElement('button'); previewButton.type = 'button'; previewButton.textContent = '문구 미리보기';
     const preview = document.createElement('p'); preview.setAttribute('role', 'status'); preview.setAttribute('aria-live', 'polite');
     previewButton.addEventListener('click', () => {
-      const text = option.message;
-      if (!text) { preview.textContent = '공통 알림 템플릿을 사용합니다.'; return; }
+      const originalMessage = option.message;
+      if (!originalMessage && !savedTemplate) { preview.textContent = '공통 템플릿을 불러오지 못했어요.'; return; }
+      const text = originalMessage || savedTemplate?.template || '{school} {grade}학년 {classroom}반 · {date}\n{after}';
       const error = validateTemplate(text);
       if (error) { preview.textContent = error; return; }
       const active = controller;
       const currentSubject = option.subject;
       preview.textContent = '미리보기 불러오는 중…';
       void call(`${subscriptionPath()}/template/preview`, 'POST', {
-        template: text, subject: currentSubject, discordEmbed: templateProvider === 'discord' && templateFormat.value === 'embed',
+        template: text, subject: currentSubject,
+        discordEmbed: originalMessage ? templateProvider === 'discord' && templateFormat.value === 'embed' : savedTemplate?.discordEmbed ?? false,
       }).then((result) => {
-        if (active !== controller || active.signal.aborted || !group.isConnected || option.message !== text) return;
+        if (active !== controller || active.signal.aborted || !group.isConnected || option.message !== originalMessage) return;
         const payload = result.payload;
         const content = payload?.content ?? payload?.text ?? payload?.embeds?.[0]?.description;
         preview.textContent = typeof content === 'string' ? `예시: ${content}` : '미리보기를 불러오지 못했어요.';
@@ -473,12 +479,14 @@ function queuePreview() {
   previewTimer = window.setTimeout(() => { void previewTemplate(); }, 250);
 }
 
-async function loadTemplate(path: string, provider: string) {
+async function loadTemplate(path: string, provider: string, active: AbortController, token: string) {
   const result = await call(`${path}/template`);
+  if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) throw new Error('stale subscription');
   if ((result.template !== null && typeof result.template !== 'string') || typeof result.discordEmbed !== 'boolean') {
     throw new Error('템플릿 응답을 확인하지 못했어요.');
   }
   templateProvider = result.provider ?? provider ?? '';
+  savedTemplate = { template: result.template, discordEmbed: result.discordEmbed };
   templateBody.value = result.template ?? templateDefaults;
   templateFormat.value = result.discordEmbed === true ? 'embed' : 'text';
   templateFormat.disabled = templateProvider !== 'discord';
@@ -498,8 +506,10 @@ document.querySelectorAll<HTMLButtonElement>('[data-template-variable]').forEach
 });
 document.querySelector('#template-reset')!.addEventListener('click', () => {
   void run(async () => {
-    const path = subscriptionPath();
+    const path = subscriptionPath(), active = controller, token = input('token').value;
     await call(`${path}/template`, 'DELETE');
+    if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
+    savedTemplate = { template: null, discordEmbed: false };
     templateBody.value = templateDefaults; templateFormat.value = 'text';
     await previewTemplate();
     setState('기본 템플릿으로 초기화했어요.');
@@ -511,7 +521,10 @@ templateSave.addEventListener('click', () => {
     templateErrors.textContent = t(invalid);
     templateBody.setAttribute('aria-invalid', String(Boolean(invalid)));
     if (invalid) return;
-    await call(`${subscriptionPath()}/template`, 'PUT', templatePayload());
+    const path = subscriptionPath(), active = controller, token = input('token').value, payload = templatePayload();
+    await call(`${path}/template`, 'PUT', payload);
+    if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
+    savedTemplate = { template: payload.template, discordEmbed: payload.discordEmbed };
     await previewTemplate();
     setState('알림 템플릿을 저장했어요.');
   });
