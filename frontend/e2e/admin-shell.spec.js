@@ -351,6 +351,45 @@ test('can authenticate using suggestions if analytics and access logs are unavai
   await expect(page.getByText('제안이 없습니다.')).toBeVisible();
 });
 
+test('analytics localizes the dashboard and preserves distinctions in recorded metrics', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: {
+    visitors: 3, sessions: 4, pageViews: 5, apiRequests: 6, apiErrorRate: 0, apiAverageMs: 14, droppedApiEvents: 0,
+    cacheStatuses: { hit: 0, miss: 0, stale: 0 }, cacheObserved: 0,
+    daily: [{ day: '2026-11-27', visitors: 3, sessions: 4, page_views: 5, api_requests: 6 }],
+    routes: [{ route: '/api/v1/timetable', requests: 6, errors: 0, avg_ms: 14 }],
+  } }));
+  await page.goto('/admin/');
+  await page.getByLabel('Administrator token').fill('example-admin-token');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  const panel = page.locator('#admin-content');
+  await expect(panel.locator('.admin-view')).toHaveAttribute('lang', 'en');
+  await expect(panel.locator('#metrics')).toContainText('Visiting browsers');
+  await expect(panel.getByRole('columnheader', { name: 'Route', exact: true })).toBeVisible();
+  await expect(panel.locator('#metrics')).toContainText('Not observed');
+  await expect(panel.getByText('/api/v1/timetable', { exact: true }).first()).toBeVisible();
+  await expect(panel.locator('#charts')).toContainText('Visiting browsers');
+});
+
+test('history observations show English labels and preserve observed subjects', async ({ page }) => {
+  test.skip(process.env.VITE_HISTORY_STATS_ENABLED !== '1', 'History statistics are disabled in this build');
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/history-stats?**', route => route.fulfill({ json: {
+    observed: true, totalChanges: 1, affectedClasses: 1, byType: { added: 0, changed: 1, deleted: 0 },
+    subjectPeriods: [{ subject: '수학', classPeriods: 2 }],
+  } }));
+  await page.goto('/admin/');
+  await page.getByLabel('Administrator token').fill('example-admin-token');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Timetable observations' }).click();
+  await page.locator('#history-school').fill('1:Example');
+  await page.locator('#history-week').fill('2026-11-23');
+  await page.locator('#history-stats-load').click();
+  await expect(page.locator('#history-stats-results')).toContainText('Retained observed changes');
+  await expect(page.locator('#history-stats-results')).toContainText('수학: 2 class periods');
+});
+
 test('admin navigation and authentication feedback follow the saved site language', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
   let allowed = false;
