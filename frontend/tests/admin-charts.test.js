@@ -13,6 +13,7 @@ class Element {
     this.textContent = '';
   }
   append(...elements) { this.children.push(...elements); }
+  addEventListener() {}
   setAttribute(name, value) { this.attributes[name] = value; }
   get className() { return this.attributes.class ?? ''; }
   set className(value) { this.attributes.class = value; }
@@ -78,7 +79,7 @@ test('shows missing values separately from zero and handles empty/zero denominat
   const routesSvg = descendants(routes, 'svg')[0];
 
   assert.ok(descendants(hourlySvg, 'circle').length >= 1, 'zero has a visible baseline marker');
-  assert.ok(descendants(hourlySvg, 'text').some((node) => node.textContent === '오류: 자료 없음'));
+  assert.ok(descendants(hourlySvg, 'title').some((node) => node.textContent.includes('오류: 자료 없음')));
   assert.ok(descendants(routesSvg, 'circle').length >= 1);
   assert.ok(descendants(routesSvg, 'rect').length === 0, 'zero denominator does not create invalid-width bars');
   assert.ok(descendants(routesSvg, 'text').some((node) => node.textContent === '0'));
@@ -91,11 +92,30 @@ test('hourly cache charts distinguish observed zero outcomes from no cache obser
     { hour: '2026-11-18T11:00:00+09:00', requests: 2, cache_observed: 0, cache_hits: 0, cache_misses: 0, stale_responses: 0 },
   ] }, doc);
   const cacheSvg = descendants(charts[0], 'svg')[0];
-  const labels = descendants(cacheSvg, 'text').map((node) => node.textContent);
+  const labels = descendants(cacheSvg, 'title').map((node) => node.textContent);
 
   assert.ok(descendants(cacheSvg, 'circle').some((circle) => circle.attributes['aria-label']?.includes('미스: 0')));
-  assert.ok(labels.some((value) => value === '적중: 미관측'));
-  assert.ok(labels.some((value) => value === '미스: 미관측'));
+  assert.ok(labels.some((value) => value.includes('적중: 미관측')));
+  assert.ok(labels.some((value) => value.includes('미스: 미관측')));
+});
+
+test('time-series charts keep a fixed height and thin labels for longer ranges', async () => {
+  const { create, doc } = await chartApi();
+  const rows = Array.from({ length: 48 }, (_, index) => ({
+    hour: `2026-11-18T${String(index % 24).padStart(2, '0')}:00:00+09:00`,
+    requests: index + 1,
+    errors: 0,
+    upstream_errors: 0,
+    overload_errors: 0,
+  }));
+  const [chart] = create({ apiHourly: rows }, doc);
+  const svg = descendants(chart, 'svg')[0];
+  const timeLabels = descendants(svg, 'text').filter((node) => /시$/.test(node.textContent));
+
+  assert.match(svg.attributes.viewBox, /^0 0 600 280$/);
+  assert.ok(timeLabels.length <= 7, 'long ranges show at most seven time labels');
+  assert.equal(descendants(svg, 'rect').length, 24, 'the visible range stays bounded');
+  assert.equal(descendants(chart, 'nav').length, 1, 'earlier periods remain accessible');
 });
 
 test('omits a chart only when its response field is absent and renders present empty arrays safely', async () => {

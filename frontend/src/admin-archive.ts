@@ -30,7 +30,7 @@ export function mountAnalyticsArchive(container: HTMLElement, token: string, bas
     controller?.abort(); controller = new AbortController(); const request = controller;
     refreshing = true;
     back.disabled = true; forward.disabled = true; refresh.disabled = true; status.textContent = t('불러오는 중…', 'Loading…');
-    const query = new URLSearchParams({ archive: '1', limit: '90' });
+    const query = new URLSearchParams({ archive: '1', limit: '20' });
     if (target) query.set('before', target);
     try {
       const response = await fetch(`${base}/api/v1/admin/analytics?${query}`, {

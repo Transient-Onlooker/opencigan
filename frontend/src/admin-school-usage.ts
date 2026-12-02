@@ -12,6 +12,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
   let appliedDays = session.days;
+  let resultPage = 0;
   const heading = document.createElement('h2'); heading.textContent = t('학교별 조회', 'Usage by school');
   const note = document.createElement('p'); note.textContent = t('보존된 접속 로그의 조회 건수입니다. 시간표와 급식은 서로 다른 학교 식별자를 사용합니다.', 'Counts come from retained access logs. Timetables and meals use different school IDs.');
   const form = document.createElement('form');
@@ -85,7 +86,10 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
       const head = document.createElement('thead'); head.append(header); table.append(head);
       const body = document.createElement('tbody');
       const maxRequests = Math.max(1, ...data.items.map((item: { requests: number }) => Number.isFinite(item.requests) ? item.requests : 0));
-      for (const item of data.items) {
+      resultPage = Math.min(resultPage, Math.max(0, Math.ceil(data.items.length / 20) - 1));
+      const renderPage = () => {
+      body.replaceChildren();
+      for (const item of data.items.slice(resultPage * 20, (resultPage + 1) * 20)) {
         const row = document.createElement('tr');
         const timetableCode = item.datatype === 'timetable' && !item.school_name
           ? String(item.school_id).match(/^([0-9]+):/)?.[1]
@@ -101,7 +105,19 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
         bar.style.width = `${Math.max(0, Math.min(100, Number(item.requests) / maxRequests * 100))}%`; bar.setAttribute('aria-hidden', 'true'); count.append(bar); row.append(count);
         body.append(row);
       }
+      };
+      renderPage();
       table.append(body); const wrapper = document.createElement('div'); wrapper.className = 'scroll'; wrapper.tabIndex = 0; wrapper.append(table); results.append(wrapper);
+      if (data.items.length > 20) {
+        const navigation = document.createElement('nav'); navigation.lang = 'ko'; navigation.setAttribute('aria-label', '학교별 조회 페이지 탐색');
+        const previous = document.createElement('button'); previous.type = 'button'; previous.textContent = '이전';
+        const next = document.createElement('button'); next.type = 'button'; next.textContent = '다음';
+        const pageStatus = document.createElement('span'); pageStatus.setAttribute('aria-live', 'polite');
+        const updatePage = () => { renderPage(); previous.disabled = resultPage === 0; next.disabled = (resultPage + 1) * 20 >= data.items.length; pageStatus.textContent = ` ${resultPage + 1} / ${Math.ceil(data.items.length / 20)} `; };
+        previous.addEventListener('click', () => { if (resultPage > 0) { resultPage--; updatePage(); if (previous.disabled) next.focus(); } });
+        next.addEventListener('click', () => { if ((resultPage + 1) * 20 < data.items.length) { resultPage++; updatePage(); if (next.disabled) previous.focus(); } });
+        navigation.append(previous, pageStatus, next); results.append(navigation); updatePage();
+      }
     } catch {
       if (!disposed && !current.signal.aborted) state.textContent = t('통계를 불러오지 못했습니다.', 'Could not load statistics.');
     } finally { if (!disposed && controller === current) button.disabled = false; }
@@ -112,6 +128,7 @@ export function mountSchoolUsage(container: HTMLElement, token: string, base: st
     event.preventDefault();
     if (!form.reportValidity()) return;
     appliedDays = daysInput.value || select.value;
+    resultPage = 0;
     session.days = appliedDays;
     void load();
   });

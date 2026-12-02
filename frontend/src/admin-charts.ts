@@ -64,9 +64,13 @@ function svgElement(doc: Document, name: string, attributes: Record<string, stri
   return element;
 }
 
-function makeChart(doc: Document, title: string, description: string, data: Datum[], series: Series[]): HTMLElement {
+function makeChart(doc: Document, title: string, description: string, allData: Datum[], series: Series[], timeAxis = false, end = allData.length): HTMLElement {
+  const pageSize = 24;
+  const start = timeAxis ? Math.max(0, end - pageSize) : 0;
+  const data = timeAxis ? allData.slice(start, end) : allData;
   const section = doc.createElement('section');
   section.className = 'admin-chart';
+  section.tabIndex = 0;
   const heading = doc.createElement('h3');
   heading.className = 'admin-chart__heading';
   heading.textContent = title;
@@ -85,24 +89,74 @@ function makeChart(doc: Document, title: string, description: string, data: Datu
     legend.append(entry);
   }
 
-  const width = 920;
-  const top = 18;
-  const left = Math.min(210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
-  const right = 24;
-  const rowHeight = Math.max(32, series.length * 18);
-  const height = top + Math.max(1, data.length) * rowHeight + 30;
+  const width = 600;
+  const height = timeAxis ? 280 : 260;
+  const top = 22;
+  const right = 18;
+  const bottom = 42;
+  const left = timeAxis ? 48 : Math.min(210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
   const chart = svgElement(doc, 'svg', {
-    class: 'admin-chart__svg', viewBox: `0 0 ${width} ${height}`, role: 'img',
+    class: `admin-chart__svg${timeAxis ? ' admin-chart__svg--time' : ''}`, viewBox: `0 0 ${width} ${height}`, role: 'img',
     'aria-label': `${title}. ${description}`,
   });
-  const plotWidth = width - left - right;
-  const groupHeight = rowHeight / Math.max(1, series.length);
   const maxValue = Math.max(1, ...data.flatMap((row) => row.values.filter((value): value is number => value !== null && Number.isFinite(value))));
+
+  if (timeAxis) {
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const groupWidth = plotWidth / Math.max(1, data.length);
+    const barWidth = Math.max(1, Math.min(12, groupWidth * 0.72 / Math.max(1, series.length)));
+    const labelInterval = Math.max(1, Math.ceil(data.length / 6));
+
+    for (let tickIndex = 0; tickIndex <= 4; tickIndex += 1) {
+      const y = top + plotHeight * tickIndex / 4;
+      chart.append(svgElement(doc, 'line', { x1: String(left), y1: String(y), x2: String(width - right), y2: String(y), class: 'admin-chart__grid' }));
+      const tick = svgElement(doc, 'text', { x: String(left - 8), y: String(y + 4), 'text-anchor': 'end', class: 'admin-chart__tick' });
+      tick.textContent = numberFormat.format(maxValue * (4 - tickIndex) / 4);
+      chart.append(tick);
+    }
+
+    data.forEach((row, rowIndex) => {
+      const center = left + groupWidth * (rowIndex + 0.5);
+      if (rowIndex % labelInterval === 0 || rowIndex === data.length - 1) {
+        const label = svgElement(doc, 'text', { x: String(center), y: String(height - 14), 'text-anchor': 'middle', class: 'admin-chart__label' });
+        label.textContent = row.label;
+        chart.append(label);
+      }
+
+      const groupStart = center - series.length * barWidth / 2;
+      series.forEach((item, seriesIndex) => {
+        const value = row.values[seriesIndex];
+        const x = groupStart + seriesIndex * barWidth;
+        if (value === null || !Number.isFinite(value)) {
+          const text = `${row.label} ${item.label}: ${row.missingLabel ?? '자료 없음'}`;
+          const missing = svgElement(doc, 'line', { x1: String(x), x2: String(x + barWidth), y1: String(top + plotHeight - 4), y2: String(top + plotHeight), stroke: item.color, 'aria-label': text });
+          const hint = svgElement(doc, 'title'); hint.textContent = text; missing.append(hint); chart.append(missing);
+          return;
+        }
+
+        const barHeight = value / maxValue * plotHeight;
+        if (value === 0) {
+          const mark = svgElement(doc, 'circle', { cx: String(x + barWidth / 2), cy: String(top + plotHeight), r: '3', fill: item.color, 'aria-label': `${row.label} ${item.label}: 0` });
+          const hint = svgElement(doc, 'title'); hint.textContent = `${row.label} ${item.label}: 0`; mark.append(hint); chart.append(mark);
+        } else {
+          const text = `${row.label} ${item.label}: ${numberFormat.format(value)}`;
+          const bar = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - barHeight), width: String(barWidth), height: String(barHeight), fill: item.color, 'aria-label': text });
+          const hint = svgElement(doc, 'title'); hint.textContent = text; bar.append(hint); chart.append(bar);
+        }
+      });
+    });
+  } else {
+    const plotWidth = width - left - right;
+    const rowHeight = Math.min(28, Math.max(18, 20 / Math.max(1, series.length)));
+    const chartHeight = top + Math.max(1, data.length) * rowHeight + bottom;
+    chart.setAttribute('viewBox', `0 0 ${width} ${chartHeight}`);
+    const groupHeight = rowHeight / Math.max(1, series.length);
 
   for (let index = 0; index <= 4; index += 1) {
     const x = left + plotWidth * index / 4;
-    chart.append(svgElement(doc, 'line', { x1: String(x), y1: String(top), x2: String(x), y2: String(height - 20), class: 'admin-chart__grid' }));
-    const tick = svgElement(doc, 'text', { x: String(x), y: String(height - 4), 'text-anchor': 'middle', class: 'admin-chart__tick' });
+    chart.append(svgElement(doc, 'line', { x1: String(x), y1: String(top), x2: String(x), y2: String(chartHeight - 20), class: 'admin-chart__grid' }));
+    const tick = svgElement(doc, 'text', { x: String(x), y: String(chartHeight - 4), 'text-anchor': 'middle', class: 'admin-chart__tick' });
     tick.textContent = numberFormat.format(maxValue * index / 4);
     chart.append(tick);
   }
@@ -115,7 +169,7 @@ function makeChart(doc: Document, title: string, description: string, data: Datu
 
     series.forEach((item, seriesIndex) => {
       const value = row.values[seriesIndex];
-      const barY = y + seriesIndex * groupHeight + 3;
+      const barY = y + seriesIndex * groupHeight + 1;
       if (value === null || !Number.isFinite(value)) {
         const missing = svgElement(doc, 'text', { x: String(left + 4), y: String(barY + groupHeight - 3), class: 'admin-chart__missing' });
         missing.textContent = `${item.label}: ${row.missingLabel ?? '자료 없음'}`;
@@ -129,13 +183,32 @@ function makeChart(doc: Document, title: string, description: string, data: Datu
       } else {
         chart.append(svgElement(doc, 'rect', { x: String(left), y: String(barY), width: String(barWidth), height: String(Math.max(2, groupHeight - 6)), rx: '2', fill: item.color, 'aria-label': `${row.label} ${item.label}: ${numberFormat.format(value)}` }));
       }
-      const valueLabel = svgElement(doc, 'text', { x: String(Math.min(width - right, left + barWidth + 7)), y: String(barY + groupHeight - 3), class: 'admin-chart__value' });
+      const valueLabel = svgElement(doc, 'text', { x: String(Math.min(width - right, left + barWidth + 5)), y: String(barY + groupHeight - 1), class: 'admin-chart__value' });
       valueLabel.textContent = numberFormat.format(value);
       chart.append(valueLabel);
     });
   });
+  }
 
   section.append(heading, legend, chart);
+  if (timeAxis && allData.length > pageSize) {
+    const controls = doc.createElement('nav');
+    controls.setAttribute('aria-label', `${title} 기간 선택`);
+    const previous = doc.createElement('button'); previous.type = 'button'; previous.textContent = '이전 기간'; previous.disabled = start === 0;
+    const next = doc.createElement('button'); next.type = 'button'; next.textContent = '다음 기간'; next.disabled = end === allData.length;
+    const status = doc.createElement('span'); status.textContent = ` ${start + 1}–${end} / ${allData.length} `;
+    const move = (newEnd: number, focus: 'previous' | 'next') => {
+      const replacement = makeChart(doc, title, description, allData, series, true, newEnd);
+      section.replaceWith(replacement);
+      const buttons = replacement.querySelectorAll<HTMLButtonElement>('nav button');
+      const preferred = focus === 'previous' ? buttons[0] : buttons[1];
+      const alternative = focus === 'previous' ? buttons[1] : buttons[0];
+      (preferred?.disabled ? alternative : preferred)?.focus();
+    };
+    previous.addEventListener('click', () => move(start, 'previous'));
+    next.addEventListener('click', () => move(Math.min(allData.length, end + pageSize), 'next'));
+    controls.append(previous, status, next); section.append(controls);
+  }
   return section;
 }
 
@@ -168,8 +241,8 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
     }));
   const charts: HTMLElement[] = [];
 
-  if (summary.daily) charts.push(makeChart(doc, '일별 이용', '날짜별 방문 브라우저, 세션, 페이지 조회, API 요청 수입니다. 자료 누락은 자료 없음으로 표시합니다.', toData(summary.daily, 'day', dailySeries, kstDate), dailySeries));
-  if (summary.apiHourly) charts.push(makeChart(doc, '시간별 API 요청', '한국 시간 기준 시간대별 요청과 오류 수입니다. 요청이 없던 시간대는 응답 자료에 포함되지 않습니다.', toData(summary.apiHourly, 'hour', hourlySeries, kstHour), hourlySeries));
+  if (summary.daily) charts.push(makeChart(doc, '일별 이용', '날짜별 방문 브라우저, 세션, 페이지 조회, API 요청 수입니다. 자료 누락은 자료 없음으로 표시합니다.', toData(summary.daily, 'day', dailySeries, kstDate), dailySeries, true));
+  if (summary.apiHourly) charts.push(makeChart(doc, '시간별 API 요청', '한국 시간 기준 시간대별 요청과 오류 수입니다. 요청이 없던 시간대는 응답 자료에 포함되지 않습니다.', toData(summary.apiHourly, 'hour', hourlySeries, kstHour), hourlySeries, true));
   if (summary.cacheHourly) {
     const cacheData = summary.cacheHourly.map((row) => ({
       label: kstHour(row.hour),
@@ -178,13 +251,13 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
         : cacheSeries.map(() => null),
       missingLabel: row.cache_observed === 0 ? '미관측' : '미제공',
     }));
-    charts.push(makeChart(doc, '시간별 캐시 응답', '선택한 기간의 시간대별 캐시 응답입니다. 분모는 같은 시간대의 캐시 상태 기록 건수이며, 분모가 0이면 미관측으로 표시합니다.', cacheData, cacheSeries));
+    charts.push(makeChart(doc, '시간별 캐시 응답', '선택한 기간의 시간대별 캐시 응답입니다. 분모는 같은 시간대의 캐시 상태 기록 건수이며, 분모가 0이면 미관측으로 표시합니다.', cacheData, cacheSeries, true));
   } else if (summary.apiHourly) {
-    charts.push(makeChart(doc, '시간별 캐시 응답 (최근 24시간)', '이전 서버의 최근 24시간 자료입니다. 관측 분모는 제공되지 않습니다.', toData(summary.apiHourly, 'hour', cacheSeries, kstHour), cacheSeries));
+    charts.push(makeChart(doc, '시간별 캐시 응답 (최근 24시간)', '이전 서버의 최근 24시간 자료입니다. 관측 분모는 제공되지 않습니다.', toData(summary.apiHourly, 'hour', cacheSeries, kstHour), cacheSeries, true));
   }
   if (summary.apiHourly) {
     const errors = summary.apiHourly.map((row) => ({ label: kstHour(row.hour), values: [typeof row.requests === 'number' && row.requests > 0 && typeof row.errors === 'number' ? Math.round(row.errors / row.requests * 1000) / 10 : null] }));
-    charts.push(makeChart(doc, '시간별 API 오류율 (%)', '각 시간의 오류 응답 수를 전체 API 요청 수로 나눈 값입니다.', errors, [{ key: 'rate', label: '오류율 %', color: '#dc2626' }]));
+    charts.push(makeChart(doc, '시간별 API 오류율 (%)', '각 시간의 오류 응답 수를 전체 API 요청 수로 나눈 값입니다.', errors, [{ key: 'rate', label: '오류율 %', color: '#dc2626' }], true));
   }
   if (summary.routes) charts.push(makeChart(doc, 'API 경로별 이용', '경로별 요청과 오류 수입니다. 자료 누락은 0과 구별합니다.', toData(summary.routes, 'route', routeSeries, (label) => label), routeSeries));
   if (summary.routes) charts.push(makeChart(doc, 'API 경로별 평균 응답 시간 (ms)', '기록된 요청의 평균 처리 시간입니다.', toData(summary.routes, 'route', [{ key: 'avg_ms', label: '평균 ms', color: '#7c3aed' }], (label) => label), [{ key: 'avg_ms', label: '평균 ms', color: '#7c3aed' }]));
