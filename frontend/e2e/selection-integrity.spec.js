@@ -1598,6 +1598,15 @@ test('legacy favorites remain stored while settings search and keyboard help wor
   await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeVisible();
   await help.press('Escape');
   await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeHidden();
+  if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+    await page.locator('.brand').hover();
+    await help.hover();
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    await help.press('Escape');
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeHidden();
+    await page.locator('.brand').hover();
+  }
   const emptyPeriodHelp = page.getByLabel('빈 교시 도움말');
   await page.setViewportSize({ width: 320, height: 844 });
   await emptyPeriodHelp.focus();
