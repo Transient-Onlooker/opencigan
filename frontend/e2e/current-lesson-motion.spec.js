@@ -59,9 +59,18 @@ test('calendar controls and settings details honor motion preferences', async ({
   await page.getByLabel('애니메이션 사용').uncheck();
   await expect(contents).toHaveCSS('animation-name', 'none');
   await page.getByLabel('애니메이션 사용').check();
+  const summary = detail.locator('summary');
+  expect(await summary.evaluate((node) => getComputedStyle(node, '::after').transitionProperty)).toBe('transform');
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(contents).toBeHidden();
+  await expect(summary).toBeFocused();
+  await summary.press('Enter');
+  await expect(contents).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(parseFloat(await contents.evaluate((node) => getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.00001);
   await expect(settings).toHaveCSS('transition-property', 'none');
+  expect(await summary.evaluate((node) => getComputedStyle(node, '::after').transitionProperty)).toBe('none');
 });
 
 test('timetable errors respect motion preferences without hiding the alert', async ({ page }) => {
