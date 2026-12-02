@@ -55,6 +55,35 @@ class HistoryFeedTests(unittest.TestCase):
             self.assertEqual(status, 503)
             self.assertIn(b"history_disabled", body)
 
+    def test_atom_respects_feed_filters_and_has_its_own_validator(self):
+        records = [dict(grade=1, date=self.week, period=i, subject="수학", teacher="", **{"class": 1}) for i in (1, 2)]
+        self.store.observe(self.school, self.week, records, self.now)
+        changed_at = self.now + timedelta(seconds=1)
+        self.store.observe(self.school, self.week, [{**r, "subject": "새 & <과목>"} for r in records], changed_at)
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        query = self.query + "&group=daily&period=1"
+        with patch("backend.app._history_store", return_value=self.store):
+            _, rss_headers, rss = dispatch_request("GET", self.path, query)
+            query += "&format=atom"
+            status, headers, body = dispatch_request("GET", self.path, query,
+                                                     request_headers={"If-None-Match": rss_headers["ETag"]})
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "application/atom+xml; charset=utf-8")
+            self.assertNotEqual(headers["ETag"], rss_headers["ETag"])
+            root = ElementTree.fromstring(body)
+            entries = root.findall("a:entry", ns)
+            self.assertEqual(len(entries), 1)
+            entry = entries[0]
+            self.assertEqual(entry.findtext("a:id", namespaces=ns), ElementTree.fromstring(rss).findtext("channel/item/guid"))
+            self.assertEqual(entry.findtext("a:content", namespaces=ns), "1교시 수학 → 새 & <과목>")
+            self.assertEqual(entry.find("a:content", ns).get("type"), "text")
+            self.assertEqual(root.findtext("a:updated", namespaces=ns), entry.findtext("a:updated", namespaces=ns))
+            status, _, unchanged = dispatch_request("GET", self.path, query,
+                                                     request_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual((status, unchanged), (304, b""))
+            for value in ("", "json", "atom&format=rss"):
+                self.assertEqual(dispatch_request("GET", self.path, self.query + "&format=" + value)[0], 400)
+
     def test_combined_filters_run_before_limit_and_match_both_sides(self):
         records = [dict(grade=1, date=self.week, period=i, subject="공통", teacher="A", **{"class": 1}) for i in range(2, 62)]
         records.append(dict(grade=1, date=self.week, period=1, subject="수학", teacher="김교사", **{"class": 1}))

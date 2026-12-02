@@ -689,6 +689,12 @@ class OpenApiContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(headers["Content-Type"].startswith("application/rss+xml"))
         Draft202012Validator(self.response_schema(path, status, "application/rss+xml")).validate(body.decode("utf-8"))
+        with patch("backend.app._history_store", return_value=store):
+            query = urlencode({"school": "2:예시학교", "grade": 2, "class": 3, "format": "atom"})
+            status, headers, body = dispatch_request("GET", path, query, self.cache)
+        self.assertEqual(status, 200)
+        self.assertTrue(headers["Content-Type"].startswith("application/atom+xml"))
+        Draft202012Validator(self.response_schema(path, status, "application/atom+xml")).validate(body.decode("utf-8"))
 
     def test_calendar_modes_and_conditional_response_match_contract(self):
         path = "/api/v1/timetable.ics"

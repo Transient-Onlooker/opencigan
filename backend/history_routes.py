@@ -41,10 +41,13 @@ def timetable_history(path, query, request_headers, headers, query_param, timeta
         group = query_param(query, "group", 7) if "group" in query else "changes"
         if group not in ("changes", "daily"):
             raise ValueError("group은 changes 또는 daily여야 합니다")
+        feed_format = query_param(query, "format", 4) if "format" in query else "rss"
+        if feed_format not in ("rss", "atom"):
+            raise ValueError("format은 rss 또는 atom이어야 합니다.")
         changes = store.list(school, week, grade=grade_filter, classroom=class_filter, include_ids=True, filters=filters)["changes"]
-        body = render_feed(school, grade_filter, class_filter, changes, group=group)
+        body = render_feed(school, grade_filter, class_filter, changes, group=group, atom_week=week if feed_format == "atom" else None)
         etag = '"' + hashlib.sha256(body).hexdigest() + '"'
-        headers.update({"Content-Type": "application/rss+xml; charset=utf-8", "ETag": etag,
+        headers.update({"Content-Type": f"application/{feed_format}+xml; charset=utf-8", "ETag": etag,
                         "Cache-Control": "private, max-age=0, must-revalidate"})
         validators = (request_headers or {}).get("If-None-Match", "").strip()
         if validators == "*" or etag in (tag.strip().removeprefix("W/") for tag in validators.split(",")):

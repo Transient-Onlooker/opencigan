@@ -37,7 +37,7 @@
 | GET | `/api/v1/timetable.ics` | `school`, `grade`, `class` | 지속해서 사용하는 iCalendar 구독 URL, 기본 이번 주·`weeks=2`면 다음 주까지 |
 | GET | `/api/v1/meals` | `school`, `from`, `to` | NEIS 학교 ID와 최대 7일(양 끝 포함) |
 | GET | `/api/v1/timetable/history` | `school`, `week` | 선택적 `cursor`. 변경 이력 미설정 시 503 |
-| GET | `/api/v1/timetable/history.rss` | `school`, `grade`, `class` | 학급별 관측 변경 RSS. 이력 미설정 시 503 |
+| GET | `/api/v1/timetable/history.rss` | `school`, `grade`, `class` | 학급별 관측 변경 피드. 기본 RSS, `format=atom`으로 Atom 선택. 이력 미설정 시 503 |
 
 NEIS 학교·급식 정보의 출처는 교육부·시도교육청의 [나이스 교육정보 개방 포털](https://open.neis.go.kr/)입니다. 데이터 재사용 시 [서비스 이용약관](https://open.neis.go.kr/portal/userAgreementPage.do)과 개별 데이터의 조건을 확인하고 출처를 표시하세요. Opencigan의 코드 라이선스는 원본 데이터의 이용 권한을 대신하지 않습니다.
 
@@ -109,7 +109,7 @@ RSS는 `/api/v1/timetable/history.rss?school=1234%3A예시학교&grade=2&class=3
 
 필요하면 `subject`, `teacher`(각 1~50자 부분 일치, 대소문자 구분), `weekday`(월~금 1~5), `period`(1~20), `type`(`added`, `deleted`, `changed`)을 조합할 수 있습니다. 과목과 교사는 각각 변경 전이나 변경 후 어느 쪽이든 일치하면 됩니다. 조건을 모두 적용한 뒤 최신 50건을 반환합니다.
 
-`group=daily`를 사용하면 조회된 최대 50건을 수업 날짜별 항목으로 묶습니다. 새 관측이 포함되면 요약 항목의 식별자가 바뀌며, 알림 횟수와 갱신 방식은 RSS 리더에 따라 다릅니다. 기본값 `group=changes`는 변경별 항목입니다.
+`group=daily`를 사용하면 조회된 최대 50건을 수업 날짜별 항목으로 묶습니다. 새 관측이 포함되면 요약 항목의 식별자가 바뀌며, 알림 횟수와 갱신 방식은 피드 리더에 따라 다릅니다. 기본값 `group=changes`는 변경별 항목입니다. 같은 URL에 `&format=atom`을 추가하면 Atom 1.0으로 받을 수 있습니다. 두 형식은 별도의 ETag를 사용합니다.
 
 ## 오류 및 호출 정책
 
