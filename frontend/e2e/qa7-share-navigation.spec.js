@@ -141,3 +141,18 @@ test('failed hashchange without a saved school asks the user to select one witho
     localStorage.getItem('opensigan-class'),
   ])).toEqual([null, null, null]);
 });
+
+for (const failure of ['network', 'stale', 'missing']) {
+  test(`fresh profile keeps compact link unverified and explains ${failure} lookup`, async ({ page }) => {
+    await mockApi(page);
+    await page.route('**/api/v1/schools?*', route => {
+      if (failure === 'network') return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+      return route.fulfill({ json: { schools: failure === 'stale' ? [school] : [], stale: failure === 'stale' } });
+    });
+    await page.goto('/' + sharedHash());
+    await expect(page.getByRole('status').filter({ hasText: '학교와 학급을 직접 선택해 주세요' })).toBeVisible();
+    expect(await page.evaluate(() => [
+      localStorage.getItem('opensigan-school'), localStorage.getItem('opensigan-grade'), localStorage.getItem('opensigan-class'),
+    ])).toEqual([null, null, null]);
+  });
+}
