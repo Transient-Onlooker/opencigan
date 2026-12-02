@@ -5,6 +5,7 @@ import { mountSchoolUsage } from './admin-school-usage';
 import { mountAnalyticsArchive } from './admin-archive';
 import { mountAdmin } from './admin';
 import { mountAccessLogs } from './access-logs';
+import { readAnimations } from './preferences';
 import analyticsTemplate from '../analytics.html?raw';
 import accessLogsTemplate from '../access-logs.html?raw';
 
@@ -19,6 +20,19 @@ let token = '';
 let generation = 0;
 let loginRequest: AbortController | undefined;
 let disposeContent: (() => void) | undefined;
+
+function applyMotionPreference() {
+  try {
+    document.body.classList.toggle('motion-off', !readAnimations(localStorage));
+  } catch {
+    document.body.classList.add('motion-off');
+  }
+}
+
+applyMotionPreference();
+window.addEventListener('storage', (event) => {
+  if (event.key === 'opensigan-animations' || event.key === null) applyMotionPreference();
+});
 
 function clearContent() {
   disposeContent?.();
@@ -47,22 +61,25 @@ function showPage(page: string) {
   document.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.page === page));
   });
+  const panel = document.createElement('div');
+  panel.className = 'admin-view';
+  content.append(panel);
   if (page === 'suggestions') {
-    disposeContent = mountSuggestions(content, token, base);
+    disposeContent = mountSuggestions(panel, token, base);
     return;
   }
   if (page === 'schools') {
-    disposeContent = mountSchoolUsage(content, token, base);
+    disposeContent = mountSchoolUsage(panel, token, base);
     return;
   }
   if (page === 'archive') {
-    disposeContent = mountAnalyticsArchive(content, token, base);
+    disposeContent = mountAnalyticsArchive(panel, token, base);
     return;
   }
   if ((page === 'history' && import.meta.env.VITE_HISTORY_STATS_ENABLED !== '1') || (page === 'anomalies' && import.meta.env.VITE_ACCESS_ANOMALIES_ENABLED !== '1')) {
     const notice = document.createElement('p'); notice.setAttribute('role', 'status');
     notice.textContent = page === 'history' ? '시간표 관측 통계가 이 배포에서 활성화되지 않았습니다.' : '이상 접근 검토가 이 배포에서 활성화되지 않았습니다.';
-    content.append(notice); return;
+    panel.append(notice); return;
   }
   if (page === 'status') {
     const controller = new AbortController();
@@ -70,7 +87,7 @@ function showPage(page: string) {
     const heading = document.createElement('h2'); heading.textContent = '서비스 상태';
     const message = document.createElement('p'); message.setAttribute('role', 'status'); message.textContent = '확인 중…';
     const description = document.createElement('p'); description.textContent = '백엔드 프로세스의 응답 상태입니다. 원본 시간표 서버의 상태는 이용 통계의 갱신 관측에서 확인하세요.';
-    content.append(heading, message, description);
+    panel.append(heading, message, description);
     void fetch(`${base}/api/v1/status`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) })
       .then(async (response) => {
         const data = await response.json();
@@ -84,20 +101,20 @@ function showPage(page: string) {
   const main = template.querySelector('main');
   if (!main) { state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
   main.querySelector('header')?.remove();
-  content.replaceChildren(...Array.from(main.childNodes));
-  const field = content.querySelector<HTMLInputElement>('#token');
-  if (!field) { content.replaceChildren(); state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
+  panel.replaceChildren(...Array.from(main.childNodes));
+  const field = panel.querySelector<HTMLInputElement>('#token');
+  if (!field) { panel.replaceChildren(); state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
   field.required = false;
   field.closest('label')?.setAttribute('hidden', '');
-  content.querySelector(isAnalytics ? '#clear' : '#lock-btn')?.setAttribute('hidden', '');
+  panel.querySelector(isAnalytics ? '#clear' : '#lock-btn')?.setAttribute('hidden', '');
   const readToken = () => token;
-  disposeContent = isAnalytics ? mountAdmin(content, readToken) : mountAccessLogs(content, readToken);
+  disposeContent = isAnalytics ? mountAdmin(panel, readToken) : mountAccessLogs(panel, readToken);
   if (page === 'analytics' || page === 'logs') {
-    content.querySelector(isAnalytics ? '#history-stats-section' : '#anomaly-review')?.setAttribute('hidden', '');
-    if (page === 'analytics') content.querySelector<HTMLFormElement>('#login')?.requestSubmit();
+    panel.querySelector(isAnalytics ? '#history-stats-section' : '#anomaly-review')?.setAttribute('hidden', '');
+    if (page === 'analytics') panel.querySelector<HTMLFormElement>('#login')?.requestSubmit();
   } else {
-    content.querySelector(isAnalytics ? '#login' : '#filter-form')?.setAttribute('hidden', '');
-    content.querySelector('#state')?.setAttribute('hidden', '');
+    panel.querySelector(isAnalytics ? '#login' : '#filter-form')?.setAttribute('hidden', '');
+    panel.querySelector('#state')?.setAttribute('hidden', '');
   }
 }
 
