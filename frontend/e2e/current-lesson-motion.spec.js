@@ -33,3 +33,23 @@ test('current lesson motion respects app and system preferences', async ({ page 
   await expect(lesson).toHaveCount(1);
   expect(parseFloat(await lesson.evaluate((node) => getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.00001);
 });
+
+test('calendar controls and settings details honor motion preferences', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const menu = page.locator('.calendar-menu');
+  const settings = menu.getByRole('button', { name: '설정', exact: true });
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings).toHaveCSS('transition-property', 'background-color, color, border-color');
+  const detail = page.locator('#settings-panel details').filter({ hasText: '일반 설정' });
+  await detail.locator('summary').click();
+  const contents = detail.locator(':scope > .display-settings-grid');
+  await expect(contents).toHaveCSS('animation-name', 'detail-reveal');
+  await page.getByLabel('애니메이션 사용').uncheck();
+  await expect(contents).toHaveCSS('animation-name', 'none');
+  await page.getByLabel('애니메이션 사용').check();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(parseFloat(await contents.evaluate((node) => getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.00001);
+  await expect(settings).toHaveCSS('transition-property', 'none');
+});
