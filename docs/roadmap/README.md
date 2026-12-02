@@ -19,20 +19,20 @@
 
 **단기 개발 단계 종료·통합 (2026-11-28):** 통합 전 최종 스냅샷 38/48(역사적 집계), 원본 교시 매핑 완료 및 운영 증거 추가 확보. 잔여 조건은 상세 로드맵에 편입한다. [보관된 단기 실행 기록](https://github.com/Transient-Onlooker/opencigan/blob/74fcd8bee81d2508555c79f651615e1a096fb310/docs/roadmap/short-term-2026-11-21.md). 별도의 단기 진행률은 더 이상 갱신하지 않는다.
 
-**최신 운영 QA (2026-12-01):** [6차 QA](qa6-followup-2026-12-01.md) — CONDITIONAL PASS, 검증 웹 `2df2029` 및 [동일 SHA CI 46432368049](https://github.com/Transient-Onlooker/opencigan/actions/runs/46432368049) 성공. QA5 핵심 5건과 QA4-002 운영 확인 완료; 관리자 표시 QA6-001(P3)·QA6-002(P4)는 #426에서 구현·자동검사 완료, 수정 후 운영 표본 확인 별도. [QA5](qa5-followup-2026-11-28.md)는 당시 기록으로 보존.
+**최신 운영 QA (2026-12-02):** [7차 QA](qa7-followup-2026-12-02.md) — CONDITIONAL PASS, 웹 표시 `5e6b1fc`(로드맵 전용 변경), 운영 담당 보고 기준 백엔드 `2c9600e`. 관리자 iframe 제거·전체 폭·로그 페이지 탐색·학교명 저장 및 장기 집계 표본 정상. 신규 QA7-001(P2) 단축 공유 링크 신규 프로필 복원 실패 최우선, QA7-002(P3) 학교별 조회 기간 초기화 및 자동 갱신 운영 표시 불일치 조사. 기존 pageview 503과 QA6 표시 표본 잔여 유지. [6차 QA](qa6-followup-2026-12-01.md)와 [5차 QA](qa5-followup-2026-11-28.md)는 당시 기록으로 보존.
 
 ## 현재 개발 우선순위 (2026-12-02)
 
 | 순서 | 범위 | 완료 조건 |
 | --- | --- | --- |
-| 1 | 7차 운영 QA 및 P0 잔여 확인 | 운영 담당의 12/02 배포 보고에서 Pages·Pi `2c9600e` 정렬, 핵심 API·내부 API·관리자 인증 및 저장 자료 보존 확인. 변경된 관리자 화면·인증된 장기 집계·학교명 표시와 RSS/Atom 등 실제 사용 표본은 7차 QA에서 확인. Worker 정확한 SHA·종단 예산·요청 제한은 별도. |
+| 1 | QA7 결함 수정 및 집중 회귀 | QA7-001 단축 링크 신규 프로필 복원 실패를 최우선 재현·수정하고 QA7-002 학교별 조회 기간·자동 갱신을 확인한다. P2 분석 이벤트 저장 경합 개선을 병행할 수 있다. 수정 후 해당 기능만 실제 운영에서 집중 재검증. P0 종단 예산·실제 요청 제한은 기존 항목에서 추적. |
 | 2 | 선택적 클라우드 설정 저장·동기화 (P1/P2) | 다음 주요 신규 기능. 인증·복구·데이터 범위·충돌/삭제·저장 한도 설계를 먼저 확정한 뒤 승인된 범위만 구현한다. 기존 로컬 저장·JSON 호환 유지 |
-| 3 | 분석 저장 경합 개선 및 필요한 집중 회귀 | pageview 503(`analytics_unavailable`) 재현·원인 분류와 제한된 개선을 [API·운영](api-operations.md)에서 추적한다. QA7에서 확인된 신규 결함만 추가 수정. 웹·알리미 단축 링크 구현 및 알리미 배포 보고 완료(실제 발송 확인 별도). #459/#460 병합 완료. 영어 지원 확대 제외. |
+| 3 | 운영 표본 잔여 및 필요한 집중 회귀 | QA6-001 미확인 이름 행·QA6-002 미제공 표본, 장기 자동 갱신 확인. 이미 구현된 관리자 통합·학교명 저장·목록·모션은 반복 개발하지 않는다. 알리미 단축 링크 실제 발송 확인은 별도. 영어 지원 확대 제외. |
 | 4 | Webhook/예약 알림, 제안 공감·상태, 가용성/공개 통계, P4 확장 | 선행 정책·별도 운영 승인; 기본 비활성 발송 유지. Jev는 P4 미착수 |
 
 **완료된 P0 작업:** Worker 자동 배포 운영 활성화. [#402](https://github.com/Transient-Onlooker/opencigan/pull/402)·[#412](https://github.com/Transient-Onlooker/opencigan/pull/412) 파이프라인, [최초 성공 CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757), 운영 실패 후 자동 롤백 보고 및 [#413](https://github.com/Transient-Onlooker/opencigan/pull/413) 인증된 학교별 조회 HTTP 200·항목 배열 확인. QA6에서 집계 수치·식별자 구분을 확인했다. 이름 미확인 식별자 표시 정책은 #426에서 수정했다. 학교명 매핑 지속 저장은 #433에서 구현했으며 운영 표본 대조가 남아 있다.
 
-**개발 기준선:** QA6 웹 `2df2029`의 [CI 46432368049](https://github.com/Transient-Onlooker/opencigan/actions/runs/46432368049) 성공. 2026-12-02 최신 확인 main `2c9600e`의 [main CI 46870360642](https://github.com/Transient-Onlooker/opencigan/actions/runs/46870360642) check·deploy-gateway 성공. #459/#460 및 #462~#466 병합, #461 미병합 종료. 운영 담당 보고에서 Pages·Pi `2c9600e` 정렬 및 주요 읽기·인증·자료 보존 확인. Worker SHA는 미확인, 관리자 실제 조회 및 변경 기능의 독립 7차 QA는 별도. 기존 Cloudflare Pages + Worker + Pi 구조 유지.
+**개발 기준선:** QA6 웹 `2df2029`의 [CI 46432368049](https://github.com/Transient-Onlooker/opencigan/actions/runs/46432368049) 성공. 2026-12-02 최신 확인 main `2c9600e`의 [main CI 46870360642](https://github.com/Transient-Onlooker/opencigan/actions/runs/46870360642) check·deploy-gateway 성공. #459/#460 및 #462~#466 병합, #461 미병합 종료. 운영 담당 보고에서 Pages·Pi `2c9600e` 정렬 및 주요 읽기·인증·자료 보존 확인. Worker SHA는 미확인, 독립 QA7 결과는 위 보고서 참조. QA7 신규 결함 및 미검증 범위는 별도 추적. 기존 Cloudflare Pages + Worker + Pi 구조 유지.
 
 화면 폭별 시각 비교는 기존 사용자 결정대로 보류한다. 신규 설계와 기존 회귀 수정은 충돌 범위를 분리하고 근거 없는 반복 리팩터링은 하지 않는다.
 
