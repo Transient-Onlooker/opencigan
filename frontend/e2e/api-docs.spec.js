@@ -47,6 +47,8 @@ test('playground follows the site language and preserves the request form when s
   });
   await page.goto('/api-docs.html');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  await expect(page.getByText('백엔드 프로세스가 응답하는지 확인합니다.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Process liveness; upstream providers are not checked.')).toBeHidden();
   const origin = page.getByLabel('API 서버 주소 (선택)');
   await origin.fill('https://api.example.test/path');
   const status = page.locator('[data-path="/api/v1/status"]');
@@ -54,6 +56,7 @@ test('playground follows the site language and preserves the request form when s
   await expect(status.locator('.result')).toContainText('올바른 API 서버 주소');
   await page.getByLabel('Language / 언어').selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByText('Process liveness; upstream providers are not checked.')).toBeVisible();
   await expect(page.getByLabel('API server origin (optional)')).toHaveValue('https://api.example.test/path');
   await expect(status.locator('.result')).toContainText('Enter a valid API server origin');
   await page.reload();
