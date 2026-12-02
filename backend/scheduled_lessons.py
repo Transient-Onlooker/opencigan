@@ -1,6 +1,7 @@
 """Select lessons for an opt-in morning reminder without fetching or sending."""
 
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import re
 
 from backend.webhook_store import quiet_until, validate_filters
@@ -20,12 +21,19 @@ def scheduled_time(day, clock, quiet_hours=None):
     return datetime.fromtimestamp(deferred, KST) if deferred is not None else scheduled
 
 
-def scheduled_event_id(subscription_id, mode, day):
-    """Keep one stable event identity per subscription, mode and KST day."""
+def scheduled_event_id(subscription_id, mode, day, subject=None):
+    """Keep a stable identity per day and, for separate reminders, per subject."""
     if (not isinstance(subscription_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}", subscription_id)
             or mode not in ("daily_summary", "subject_prep") or type(day) is not date):
         raise ValueError("invalid scheduled event identity")
-    return f"scheduled_{mode}_{subscription_id}_{day:%Y%m%d}"
+    event_id = f"scheduled_{mode}_{subscription_id}_{day:%Y%m%d}"
+    if subject is None:
+        return event_id
+    if (mode != "subject_prep" or not isinstance(subject, str) or not subject.strip()
+            or len(subject) > 50 or any(ord(char) < 32 or ord(char) == 127 for char in subject)):
+        raise ValueError("invalid scheduled subject")
+    digest = hashlib.sha256(subject.strip().encode("utf-8")).hexdigest()
+    return f"{event_id}_{digest}"
 
 
 def preparation_periods(response, school, grade, classroom, subject, now, max_age, filters=None):

@@ -28,6 +28,9 @@ let controller = new AbortController();
 let rotationToken = '';
 let actionRunning = false;
 let scheduleSubjectsContract = false;
+let subjectOptionsContract = false;
+type SubjectOption = { subject: string; time: string; message: string | null };
+let subjectOptions: SubjectOption[] = [];
 let locale: Locale = 'ko';
 try { locale = readLocale(window.localStorage); } catch { /* Storage may be unavailable. */ }
 let stateMessage = '';
@@ -207,6 +210,7 @@ function reset() {
   document.querySelector<HTMLElement>('#schedule-editor')!.hidden = true;
   document.querySelector<HTMLFormElement>('#schedule-form')!.reset();
   scheduleSubjectsContract = false;
+  subjectOptionsContract = false; subjectOptions = []; renderSubjectOptions();
   updateScheduleFields();
   buttons.forEach((button) => { button.disabled = false; });
 }
@@ -270,6 +274,16 @@ async function loadSchedule(path: string, token: string, active: AbortController
     scheduleSubjects().value = scheduleSubjectsContract
       ? configuredSubjects.map((value: string) => value.trim()).join('\n')
       : response.schedule?.subject ?? '체육';
+    const options = response.schedule?.subjectOptions;
+    const names = scheduleSubjects().value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+    if (options !== undefined && (!Array.isArray(options) || options.length !== names.length ||
+        options.some((option: SubjectOption, index: number) => !option || option.subject !== names[index] ||
+          typeof option.time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(option.time) ||
+          (option.message !== null && typeof option.message !== 'string')))) throw new Error('invalid schedule');
+    subjectOptionsContract = Array.isArray(options);
+    subjectOptions = subjectOptionsContract ? options.map((option: SubjectOption) => ({ ...option })) : [];
+    input('subject-options-enabled').checked = subjectOptionsContract;
+    renderSubjectOptions();
     updateScheduleFields();
     document.querySelector<HTMLElement>('#schedule-editor')!.hidden = false;
   } catch {
@@ -288,8 +302,31 @@ function updateScheduleFields() {
   document.querySelector<HTMLElement>('#schedule-time-label')!.hidden = mode === 'immediate';
   input('schedule-time').required = mode !== 'immediate';
   document.querySelector<HTMLElement>('#schedule-subject-label')!.hidden = !subject;
+  document.querySelector<HTMLElement>('#subject-options-section')!.hidden = !subject;
   scheduleSubjects().required = subject;
 }
+
+function renderSubjectOptions() {
+  const container = document.querySelector<HTMLElement>('#subject-options')!;
+  container.replaceChildren();
+  if (!input('subject-options-enabled').checked) return;
+  const names = scheduleSubjects().value.split(/\r?\n/).map((name) => name.trim()).filter(Boolean).slice(0, 10);
+  subjectOptions = names.map((subject) => subjectOptions.find((option) => option.subject === subject) ??
+    { subject, time: input('schedule-time').value || '07:30', message: null });
+  subjectOptions.forEach((option) => {
+    const group = document.createElement('fieldset');
+    const legend = document.createElement('legend'); legend.textContent = option.subject; group.append(legend);
+    const timeLabel = document.createElement('label'); timeLabel.textContent = '알림 시각';
+    const time = document.createElement('input'); time.type = 'time'; time.required = true; time.value = option.time;
+    time.addEventListener('input', () => { option.time = time.value; }); timeLabel.append(time);
+    const messageLabel = document.createElement('label'); messageLabel.textContent = '알림 문구';
+    const message = document.createElement('textarea'); message.maxLength = 1200; message.rows = 2; message.value = option.message ?? '';
+    message.addEventListener('input', () => { option.message = message.value || null; }); messageLabel.append(message);
+    group.append(timeLabel, messageLabel); container.append(group);
+  });
+}
+scheduleSubjects().addEventListener('input', renderSubjectOptions);
+input('subject-options-enabled').addEventListener('change', renderSubjectOptions);
 
 function parseScheduleSubjects() {
   const subjects = scheduleSubjects().value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
@@ -312,9 +349,17 @@ document.querySelector('#schedule-form')!.addEventListener('submit', (event) => 
       subject: subjects ? subjects[0] : null,
     };
     if (scheduleSubjectsContract || (subjects && subjects.length > 1)) payload.subjects = subjects;
+    if (subjects && input('subject-options-enabled').checked) {
+      payload.subjects = subjects;
+      payload.subjectOptions = subjectOptions;
+    } else if (subjectOptionsContract) {
+      payload.subjects = subjects;
+      payload.subjectOptions = null;
+    }
     await call(`${path}/schedule`, 'PUT', payload);
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
     scheduleSubjectsContract = Boolean(subjects && subjects.length > 1);
+    subjectOptionsContract = Boolean(subjects && input('subject-options-enabled').checked);
     setState('알림 일정을 저장했어요.');
   });
 });
@@ -324,7 +369,8 @@ document.querySelector('#schedule-reset')!.addEventListener('click', () => {
     await call(`${path}/schedule`, 'DELETE');
     if (active !== controller || active.signal.aborted || input('token').value !== token || `/${input('id').value.trim()}` !== path) return;
     select('schedule-mode').value = 'immediate'; input('schedule-time').value = '07:30';
-    scheduleSubjectsContract = false; scheduleSubjects().value = '체육'; updateScheduleFields();
+    scheduleSubjectsContract = false; subjectOptionsContract = false; subjectOptions = [];
+    input('subject-options-enabled').checked = false; renderSubjectOptions(); scheduleSubjects().value = '체육'; updateScheduleFields();
     setState('예약 알림을 껐어요.');
   });
 });

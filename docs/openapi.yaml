@@ -548,10 +548,27 @@ paths:
                                 maxItems: 10
                                 uniqueItems: true
                                 items: { type: string, minLength: 1, maxLength: 50, pattern: '^[^\r\n]*\S[^\r\n]*$' }
+                          subjectOptions:
+                            description: 과목별 일정은 subjects와 순서와 이름이 같아야 합니다. 기존 설정을 제거하려면 null을 명시합니다. 메시지에는 기존 템플릿 변수를 사용하며 null이면 공통 템플릿을 사용합니다.
+                            oneOf:
+                              - { type: 'null' }
+                              - type: array
+                                minItems: 1
+                                maxItems: 10
+                                items:
+                                  type: object
+                                  required: [subject, time, message]
+                                  additionalProperties: false
+                                  properties:
+                                    subject: { type: string, minLength: 1, maxLength: 50 }
+                                    time: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+                                    message: { type: [string, 'null'], minLength: 1, maxLength: 1200, pattern: '\S' }
                         allOf:
                           - if: { properties: { mode: { const: subject_prep } } }
                             then: { properties: { subject: { type: string, minLength: 1, pattern: '\S' }, subjects: { type: array } } }
                             else: { properties: { subject: { type: 'null' }, subjects: { type: 'null' } } }
+                          - if: { required: [subjectOptions], properties: { subjectOptions: { type: array } } }
+                            then: { required: [subjects], properties: { mode: { const: subject_prep }, subjects: { type: array } } }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/WebhookUnavailable' }

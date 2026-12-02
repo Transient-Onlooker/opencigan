@@ -29,6 +29,7 @@
 <label data-i18n="text">알림 방식<select id="schedule-mode" aria-describedby="schedule-explanation"><option value="immediate" data-i18n="text">변경 즉시</option><option value="daily_summary" data-i18n="text">하루 변경 요약</option><option value="subject_prep" data-i18n="text">수업 준비</option></select></label>
 <label id="schedule-time-label" hidden data-i18n="text">예약 시각<input id="schedule-time" type="time" value="07:30" aria-describedby="schedule-timing"></label>
 <label id="schedule-subject-label" hidden data-i18n="text">준비할 과목 (한 줄에 하나)<textarea id="schedule-subjects" rows="4" maxlength="509" aria-describedby="schedule-explanation schedule-subject-help">체육</textarea><span id="schedule-subject-help" class="template-help" data-i18n="text">원본 과목명과 정확히 일치하는 과목을 최대 10개까지 입력할 수 있어요. 각 과목은 1~50자이며 앞뒤 공백은 제거되고 중복 과목은 허용되지 않습니다.</span></label>
+<div id="subject-options-section" hidden><label><input id="subject-options-enabled" type="checkbox"> 과목별 시각과 문구 설정</label><div id="subject-options"></div><p class="template-help">문구를 비우면 공통 알림 템플릿을 사용합니다.</p></div>
 <button type="submit" data-i18n="text">일정 저장</button><button id="schedule-reset" type="button" data-i18n="text">일정 사용 안 함</button>
 </form>
 </section>

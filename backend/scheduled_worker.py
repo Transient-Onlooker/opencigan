@@ -60,6 +60,52 @@ def _history_summary(store, schedule, day, deadline, filters):
     return lines
 
 
+def _run_subject_options(store, cache, fetch_timetable, schedule, filters, now):
+    """Queue separately configured subjects while retaining the existing safety gates."""
+    local = now.astimezone(KST)
+    day = local.date()
+    subjects = json.loads(schedule['subjects_json']) if schedule.get('subjects_json') else [schedule['subject']]
+    subjects = store._validate_subjects('subject_prep', schedule['subject'], subjects)
+    options = store._validate_subject_options(subjects, json.loads(schedule['options_json']))
+    due_options = []
+    for option in options:
+        due = scheduled_time(day, option['time'], filters.get('quietHours'))
+        if due.date() == day and due <= local and not store.already_handled(schedule['subscription_id'], 'subject_prep', day.isoformat(), option['subject']):
+            due_options.append((option, due))
+    if not due_options:
+        return 0
+    week = (day - timedelta(days=day.weekday())).isoformat()
+    response = cache.get(('timetable', schedule['school'], week), lambda: fetch_timetable(schedule['school'], week))
+    template = json.loads(schedule['template_json']) if schedule['template_json'] else None
+    queued = 0
+    for option, due in due_options:
+        subject = option['subject']
+        periods = preparation_periods(response, schedule['school'], schedule['grade'], schedule['classroom'],
+                                      subject, now, timedelta(minutes=30), filters)
+        if periods is None:
+            continue
+        if not periods:
+            store.mark_noop(schedule['subscription_id'], schedule['revision'], day.isoformat(),
+                            expected_filters=schedule['filters_json'], subject=subject)
+            continue
+        values = {'school': schedule['school'].split(':', 1)[-1], 'grade': schedule['grade'],
+                  'classroom': schedule['classroom'], 'date': day.isoformat(),
+                  'after': f"{subject} · {', '.join(str(period) + '교시' for period in periods)}",
+                  'period': ', '.join(map(str, periods)), 'type': '수업 준비', 'before': ''}
+        default = '{school} {grade}학년 {classroom}반 · {date}\n{after}'
+        message = option['message'] or (template['template'] if template else default)
+        try:
+            payload = render_template(schedule['provider'], message, values,
+                                      discord_embed=template['discordEmbed'] if template else False)
+        except (ValueError, TypeError, KeyError):
+            payload = render_template(schedule['provider'], default, values)
+        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        if store.enqueue_due(schedule['subscription_id'], schedule['revision'], day.isoformat(), body, due.timestamp(),
+                             expected_filters=schedule['filters_json'], expected_template=schedule['template_json'], subject=subject):
+            queued += 1
+    return queued
+
+
 def run_once(store, cache, fetch_timetable, now, *, enabled=False):
     """Process due schedules using injected data access; default is inert."""
     if not enabled:
@@ -72,6 +118,9 @@ def run_once(store, cache, fetch_timetable, now, *, enabled=False):
     for schedule in store.active_schedules():
         try:
             filters = validate_filters(json.loads(schedule["filters_json"]))
+            if schedule['mode'] == 'subject_prep' and schedule.get('options_json'):
+                queued += _run_subject_options(store, cache, fetch_timetable, schedule, filters, now)
+                continue
             for day in (local.date() - timedelta(days=1), local.date()):
                 due = scheduled_time(day, schedule["time_kst"], filters.get("quietHours"))
                 if due.date() != local.date() or due > local or store.already_handled(schedule["subscription_id"], schedule["mode"], day.isoformat()):

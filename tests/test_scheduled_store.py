@@ -49,6 +49,51 @@ class ScheduledStoreTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertNotEqual(stored, token)
 
+    def test_subject_options_are_explicit_and_cannot_be_overwritten_by_old_clients(self):
+        identifier, token = self.subscription['id'], self.subscription['token']
+        subjects = ['체육', '음악']
+        options = [{'subject': '체육', 'time': '07:30', 'message': '{period}교시'},
+                   {'subject': '음악', 'time': '08:00', 'message': None}]
+        saved = self.store.set_schedule(identifier, token, 'subject_prep', '07:30', '체육',
+                                        subjects=subjects, subject_options=options)
+        self.assertEqual(saved['subjectOptions'], options)
+        self.assertEqual(self.store.get_schedule(identifier, token)['subjectOptions'], options)
+        self.assertEqual(self.store.set_schedule(identifier, token, 'subject_prep', '07:30', '체육',
+                                                 subjects=subjects, subject_options=options)['revision'], saved['revision'])
+        with self.assertRaises(ValueError):
+            self.store.set_schedule(identifier, token, 'subject_prep', '07:30', '체육', subjects=subjects)
+        self.assertEqual(self.store.get_schedule(identifier, token)['subjectOptions'], options)
+        self.assertTrue(self.store.cancel_schedule(identifier, token))
+        self.assertIsNone(self.store.get_schedule(identifier, token))
+
+    def test_subject_occurrences_are_separate_idempotent_and_cancel_pending(self):
+        identifier, token = self.subscription['id'], self.subscription['token']
+        subjects = ['체육', '음악']
+        options = [{'subject': name, 'time': '07:30', 'message': None} for name in subjects]
+        saved = self.store.set_schedule(identifier, token, 'subject_prep', '07:30', subjects[0],
+                                        subjects=subjects, subject_options=options)
+        for name in subjects:
+            self.assertTrue(self.store.enqueue_due(identifier, saved['revision'], '2026-11-23', b'{}', 100, subject=name))
+            self.assertFalse(self.store.enqueue_due(identifier, saved['revision'], '2026-11-23', b'{}', 100, subject=name))
+            self.assertTrue(self.store.already_handled(identifier, 'subject_prep', '2026-11-23', name))
+        self.assertFalse(self.store.enqueue_due(identifier, saved['revision'], '2026-11-23', b'{}', 100, subject='수학'))
+        self.assertTrue(self.store.cancel_schedule(identifier, token))
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM webhook_deliveries').fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM scheduled_subject_occurrences WHERE state='canceled'").fetchone()[0], 2)
+
+    def test_sent_legacy_occurrence_prevents_new_subject_notifications_that_day(self):
+        identifier, token = self.subscription['id'], self.subscription['token']
+        saved = self.store.set_schedule(identifier, token, 'subject_prep', '07:30', '체육')
+        self.assertTrue(self.store.enqueue_due(identifier, saved['revision'], '2026-11-23', b'{}', 100))
+        delivery = self.webhooks.claim(now=100)
+        self.assertTrue(self.webhooks.finish(delivery['id'], delivery['leaseToken'], {'delivered': True}, now=101))
+        options = [{'subject': '체육', 'time': '08:00', 'message': None}]
+        updated = self.store.set_schedule(identifier, token, 'subject_prep', '08:00', '체육',
+                                          subjects=['체육'], subject_options=options)
+        self.assertTrue(self.store.already_handled(identifier, 'subject_prep', '2026-11-23', '체육'))
+        self.assertFalse(self.store.enqueue_due(identifier, updated['revision'], '2026-11-23', b'{}', 200, subject='체육'))
+
     def test_due_enqueue_is_atomic_idempotent_and_survives_restart(self):
         identifier, token = self.subscription["id"], self.subscription["token"]
         revision = self.store.set_schedule(identifier, token, "daily_summary", "07:30")["revision"]
