@@ -549,7 +549,7 @@ paths:
                                 uniqueItems: true
                                 items: { type: string, minLength: 1, maxLength: 50, pattern: '^[^\r\n]*\S[^\r\n]*$' }
                           subjectOptions:
-                            description: Optional per-subject schedules, ordered to match subjects exactly. Set null explicitly to remove existing options. Messages use the existing template variables; null uses the shared template.
+                            description: 과목별 일정은 subjects와 순서와 이름이 같아야 합니다. 기존 설정을 제거하려면 null을 명시합니다. 메시지에는 기존 템플릿 변수를 사용하며 null이면 공통 템플릿을 사용합니다.
                             oneOf:
                               - { type: 'null' }
                               - type: array
