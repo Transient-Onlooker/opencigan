@@ -7,6 +7,8 @@ from backend.webhook_delivery import send_webhook, validate_destination
 
 def send_admin_alert(destination, secret, event_id, kind, status_group=None, *, send=send_webhook):
     provider = validate_destination(destination)
+    if provider not in {'discord', 'google-chat'}:
+        raise ValueError('unsupported administrator alert provider')
     if kind not in {"status_errors", "request_volume", "error_ratio", "school_scan"}:
         raise ValueError("invalid alert kind")
     if kind == "status_errors":

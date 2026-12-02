@@ -21,6 +21,8 @@ class AdminAlertDeliveryTests(unittest.TestCase):
     def test_invalid_destination_and_kind_do_not_send(self):
         send = Mock()
         for url, kind, group in (("http://127.0.0.1/", "status_errors", "429"),
+                                 ("https://example.com/hook", "status_errors", "429"),
+                                 ("https://hooks.slack.com/services/T/B/token", "status_errors", "429"),
                                  ("https://discord.com/api/webhooks/123/token", "unknown", None),
                                  ("https://discord.com/api/webhooks/123/token", "status_errors", "200")):
             with self.subTest(url=url, kind=kind, group=group), self.assertRaises(ValueError):

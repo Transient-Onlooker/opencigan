@@ -3,13 +3,13 @@
 <body><main>
 <a class="settings-return" href="./?view=settings" data-i18n="text">← 설정으로 돌아가기</a>
 <label for="language" data-i18n="language-label">언어<select id="language" aria-label="언어" data-i18n-aria-label="언어"><option value="ko" data-i18n="text">한국어</option><option value="en" data-i18n="text">English</option></select></label>
-<header><a class="brand" href="./" data-i18n="text"><span class="brand-mark" aria-hidden="true" data-i18n="text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></span><span data-i18n="text">Opencigan</span></a><h1 data-i18n="text">시간표 변경 알림</h1><p data-i18n="text">관측된 시간표 변경을 Discord 또는 Google Chat으로 받습니다. 관측 사이의 변경은 누락될 수 있습니다.</p></header>
+<header><a class="brand" href="./" data-i18n="text"><span class="brand-mark" aria-hidden="true" data-i18n="text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></span><span data-i18n="text">Opencigan</span></a><h1 data-i18n="text">시간표 변경 알림</h1><p>시간표 변경을 Discord, Google Chat, Slack 또는 일반 웹훅으로 받아보세요.</p></header>
 <p data-i18n="text">알림 기능은 서버에서 활성화한 경우 사용할 수 있습니다. 관리 정보는 브라우저에 저장되지 않습니다. 관리 링크와 토큰은 공유하거나 북마크하지 말고 안전하게 보관하세요.</p>
 <h2 data-i18n="text">새 구독</h2><form id="create">
 <label data-i18n="text">학교 ID<input id="school" required maxlength="100" placeholder="학교코드:학교명" data-i18n-placeholder="학교코드:학교명"></label>
 <label data-i18n="text">학년<input id="grade" type="number" required min="1" max="6" value="1"></label>
 <label data-i18n="text">반<input id="classroom" type="number" required min="1" max="99" value="1"></label>
-<label data-i18n="text">Webhook 주소<input id="destination" type="password" required maxlength="2048" autocomplete="off" placeholder="Discord 또는 Google Chat 주소" data-i18n-placeholder="Discord 또는 Google Chat 주소"></label>
+<label>Webhook 주소<input id="destination" type="password" required maxlength="2048" autocomplete="off" placeholder="HTTPS 웹훅 주소" aria-describedby="destination-help"></label><p id="destination-help">서비스의 수신 웹훅 주소를 입력하세요. 일반 웹훅은 공개 HTTPS 주소만 지원합니다.</p>
 <button type="submit" data-i18n="text">구독 만들기</button></form>
 <h2 data-i18n="text">구독 관리</h2><form id="connect"><label data-i18n="text">구독 ID<input id="id" required autocomplete="off"></label><label data-i18n="text">관리 토큰<input id="token" type="password" required autocomplete="off"></label><button type="submit" data-i18n="text">구독 불러오기</button><button id="copy-link" type="button" data-i18n="text">관리 링크 복사</button><button id="lock" type="button" data-i18n="text">잠금</button></form>
 <p id="state" role="status" aria-live="polite" data-i18n="text"></p>
@@ -40,7 +40,7 @@
 <div class="template-layout">
 <div class="template-controls">
 <label for="template-format" data-i18n="text">메시지 형식<select id="template-format" aria-describedby="template-format-help"><option value="text" data-i18n="text">일반 메시지</option><option value="embed" data-i18n="text">Discord 임베드</option></select></label>
-<p id="template-format-help" class="template-help" data-i18n="text">Google Chat은 일반 메시지 형식만 지원합니다.</p>
+<p id="template-format-help" class="template-help">Google Chat, Slack과 일반 웹훅은 일반 메시지 형식을 사용합니다.</p>
 <label for="template-body" data-i18n="text">템플릿 내용</label>
 <textarea id="template-body" rows="7" maxlength="1200" aria-describedby="template-help template-errors"></textarea>
 <p id="template-help" class="template-help" data-i18n="text">사용할 변수를 선택하거나 중괄호 형식으로 입력하세요. 최대 1,200자입니다.</p>

@@ -17,7 +17,7 @@ _CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
 
 def render_template(provider, template, values, *, discord_embed=False):
-    if provider not in ('discord', 'google-chat') or not isinstance(template, str) or not template.strip():
+    if provider not in ('discord', 'google-chat', 'slack', 'generic') or not isinstance(template, str) or not template.strip():
         raise ValueError('invalid template')
     if len(template) > MAX_TEMPLATE_LENGTH or not isinstance(values, dict):
         raise ValueError('invalid template')

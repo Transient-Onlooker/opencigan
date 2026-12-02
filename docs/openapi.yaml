@@ -368,7 +368,7 @@ paths:
                 school: { type: string, pattern: '^[0-9]+:[^:\x00-\x1f\x7f]{1,50}$' }
                 grade: { type: integer, minimum: 1, maximum: 6 }
                 class: { type: integer, minimum: 1, maximum: 99 }
-                destination: { type: string, format: uri, maxLength: 2048, description: Only supported Discord or Google Chat HTTPS webhook URLs. }
+                destination: { type: string, format: uri, maxLength: 2048, description: HTTPS webhook URL; generic destinations must resolve exclusively to public addresses. }
       responses:
         '200':
           description: Created; token is only returned once.
@@ -380,7 +380,7 @@ paths:
                 properties:
                   id: { type: string }
                   token: { type: string }
-                  provider: { type: string, enum: [discord, google-chat] }
+                  provider: { type: string, enum: [discord, google-chat, slack, generic] }
         '400': { description: Invalid request. }
         '413':
           description: Request body exceeds 4096 bytes.
@@ -633,7 +633,7 @@ paths:
                 properties:
                   template: { type: [string, 'null'], maxLength: 1200 }
                   discordEmbed: { type: boolean }
-                  provider: { type: string, enum: [discord, google-chat] }
+                  provider: { type: string, enum: [discord, google-chat, slack, generic] }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/WebhookUnavailable' }
