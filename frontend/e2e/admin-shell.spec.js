@@ -65,6 +65,23 @@ test('school usage auto refresh is opt-in and stops when locked', async ({ page 
   await expect(page.locator('#admin-content')).toBeEmpty();
 });
 
+test('school usage localizes its report without translating school data', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/school-usage?**', route => route.fulfill({ json: {
+    items: [{ datatype: 'timetable', school_id: '123:가상고', school_name: '가상고', requests: 4 }],
+    retention_days: 7, start_day: '2026-11-01', end_day: '2026-11-07',
+  } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('test-token');
+  await page.getByRole('button', { name: /^(잠금 해제|Unlock)$/ }).click();
+  await page.getByRole('button', { name: /^(학교별 조회|Usage by school)$/ }).click();
+  const panel = page.locator('#admin-content');
+  await expect(panel.getByRole('heading', { name: 'Usage by school' })).toBeVisible();
+  await expect(panel.getByRole('columnheader', { name: 'Requests' })).toBeVisible();
+  await expect(panel.getByRole('cell', { name: '가상고', exact: true })).toBeVisible();
+});
+
 test('school usage hides the unverified name embedded in timetable identifiers', async ({ page }) => {
   await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
   await page.route('**/api/v1/admin/school-usage?**', route => route.fulfill({ json: {
