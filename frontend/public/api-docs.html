@@ -24,7 +24,7 @@ code,pre{font: .9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}code{ove
 input,button{min-height:44px;padding:.55rem;border:1px solid var(--line);border-radius:0;background:var(--surface);color:var(--ink);font:inherit}
 input{min-width:0;width:100%}button{cursor:pointer;font-weight:700}button:disabled{opacity:.55;cursor:not-allowed}
 button:hover:not(:disabled){background:var(--ink);color:var(--surface)}
-button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;padding:.8rem;background:var(--soft);border:1px solid var(--line);border-radius:0;min-height:2.6rem}
 .error{border-style:dashed;text-decoration:underline;text-decoration-thickness:2px}a{color:var(--ink);text-decoration-thickness:1px;text-underline-offset:3px}a:hover{background:var(--ink);color:var(--surface)}
 summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
@@ -50,7 +50,6 @@ summary{cursor:pointer;min-height:44px;padding:.6rem 0;font-weight:650}
 <section class="endpoint" data-path="/api/v1/timetable/history"><h3><span class="method">GET</span> <code>/api/v1/timetable/history?school=…&amp;week=…&amp;cursor=…</code></h3><p lang="en">List observed changes for the required school and Monday week. Pass <code>nextCursor</code> back as optional <code>cursor</code>. First observation establishes a baseline; history is retained for 30 days.</p><div class="fields"><label><span data-ko="학교 ID">School ID</span><input name="school" value="2:봄빛고등학교"></label><label><span data-ko="주 시작일 (월요일)">Monday date</span><input name="week" type="date"></label><label><span data-ko="커서 (선택)">Cursor (optional)</span><input name="cursor" placeholder="nextCursor"></label></div><button class="run">Try request</button><pre class="result" aria-live="polite">Response will appear here.</pre></section>
 <h2 data-ko="응답과 오류">Responses and errors</h2><p lang="en">Errors are JSON objects containing <code>error</code> and <code>code</code>.</p><ul><li lang="en"><code>400 invalid_request</code>: invalid or missing query values.</li><li lang="en"><code>404 not_found</code>: unknown route.</li><li lang="en"><code>405 method_not_allowed</code>: unsupported method.</li><li lang="en"><code>429 rate_limited</code>: Python HTTP server client limit; observe <code>Retry-After</code>. Status is exempt. Worker origin refresh spacing is separate and is not a caller rate limit.</li><li lang="en"><code>503 upstream_unavailable</code>: provider, credentials, or cache unavailable.</li><li lang="en"><code>503 history_disabled</code>: history database is not configured.</li></ul><p lang="en">OpenAPI 3.1: <a href="./openapi.yaml">Download openapi.yaml</a> (copied from canonical <code>docs/openapi.yaml</code> during dev/build).</p><details><summary>View OpenAPI document</summary><pre id="openapi-source">Loading OpenAPI document…</pre></details>
 <script>
-</script></body></html><script>
 (() => {
   const localeSelect = document.querySelector('#locale');
   const themeToggle = document.querySelector('#theme-toggle');
