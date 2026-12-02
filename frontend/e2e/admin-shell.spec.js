@@ -475,6 +475,28 @@ test('suggestion actions require confirmation and report failed writes', async (
   await expect(page.getByRole('heading', { name: '제안', exact: true })).toBeVisible();
 });
 
+test('suggestion review localizes actions but leaves submissions unchanged', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/suggestions?**', route => route.fulfill({ json: {
+    suggestions: [{ id: 'b'.repeat(24), title: '새 기능', description: '제안 본문', context: null, status: 'pending', created_at: '2026-11-27', reviewed_at: null, merged_into: null, reviewer_note: null }],
+    nextCursor: null,
+  } }));
+  await page.goto('/admin/');
+  await page.getByLabel('Administrator token').fill('example-admin-token');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Feature suggestions' }).click();
+  await expect(page.getByRole('heading', { name: 'Manage suggestions' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '새 기능' })).toBeVisible();
+  const message = new Promise(resolve => page.once('dialog', async (dialog) => {
+    await dialog.dismiss();
+    resolve(dialog.message());
+  }));
+  await page.getByRole('button', { name: 'Delete' }).click();
+  expect(await message).toBe('Delete “새 기능”? This cannot be undone.');
+  await expect(page.getByText('제안 본문')).toBeVisible();
+});
+
 test('enabled history and anomaly views use the shared token', async ({ page }) => {
   test.skip(process.env.VITE_HISTORY_STATS_ENABLED !== '1' || process.env.VITE_ACCESS_ANOMALIES_ENABLED !== '1', 'Optional administrator views are disabled in this build');
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
