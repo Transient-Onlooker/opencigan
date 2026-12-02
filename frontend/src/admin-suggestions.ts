@@ -1,3 +1,5 @@
+import { readLocale } from './locale';
+
 type SuggestionStatus = 'pending' | 'approved' | 'rejected' | 'merged';
 
 interface Suggestion {
@@ -17,22 +19,20 @@ interface SuggestionPage {
   nextCursor: string | null;
 }
 
-const statuses: { value: SuggestionStatus | ''; label: string }[] = [
-  { value: '', label: '전체 상태' },
-  { value: 'pending', label: '검토 대기' },
-  { value: 'approved', label: '승인' },
-  { value: 'rejected', label: '거절' },
-  { value: 'merged', label: '병합' },
-];
-
-const statusLabels: Record<SuggestionStatus, string> = {
-  pending: '검토 대기',
-  approved: '승인',
-  rejected: '거절',
-  merged: '병합',
-};
-
 export function mountSuggestions(container: HTMLElement, token: string, base: string): () => void {
+  let english = false;
+  try { english = readLocale(localStorage) === 'en'; } catch { /* Use Korean without storage. */ }
+  const t = (ko: string, en: string) => english ? en : ko;
+  const statusLabels: Record<SuggestionStatus, string> = {
+    pending: t('검토 대기', 'Pending review'),
+    approved: t('승인', 'Approved'),
+    rejected: t('거절', 'Rejected'),
+    merged: t('병합', 'Merged'),
+  };
+  const statuses = [
+    { value: '', label: t('전체 상태', 'All statuses') },
+    ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+  ];
   let adminToken = token;
   let cursor: string | null = null;
   let pageCursor: string | null = null;
@@ -44,14 +44,15 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   const doc = container.ownerDocument;
 
   const root = doc.createElement('section');
-  root.setAttribute('aria-label', '기능 제안 관리');
+  root.lang = english ? 'en' : 'ko';
+  root.setAttribute('aria-label', t('기능 제안 관리', 'Manage suggestions'));
   const heading = doc.createElement('h2');
-  heading.textContent = '기능 제안 관리';
+  heading.textContent = t('기능 제안 관리', 'Manage suggestions');
   const form = doc.createElement('form');
   const statusLabel = doc.createElement('label');
-  statusLabel.textContent = '상태 필터';
+  statusLabel.textContent = t('상태 필터', 'Status filter');
   const statusSelect = doc.createElement('select');
-  statusSelect.setAttribute('aria-label', '상태 필터');
+  statusSelect.setAttribute('aria-label', t('상태 필터', 'Status filter'));
   for (const optionData of statuses) {
     const option = doc.createElement('option');
     option.value = optionData.value;
@@ -61,7 +62,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   statusLabel.append(statusSelect);
   const refreshButton = doc.createElement('button');
   refreshButton.type = 'submit';
-  refreshButton.textContent = '조회';
+  refreshButton.textContent = t('조회', 'Apply');
   form.append(statusLabel, refreshButton);
 
   const state = doc.createElement('p');
@@ -70,9 +71,9 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   const list = doc.createElement('div');
   const moreButton = doc.createElement('button');
   moreButton.type = 'button';
-  moreButton.textContent = '다음 페이지';
+  moreButton.textContent = t('다음 페이지', 'Next page');
   moreButton.hidden = true;
-  const previousButton = doc.createElement('button'); previousButton.type = 'button'; previousButton.textContent = '이전 페이지'; previousButton.hidden = true;
+  const previousButton = doc.createElement('button'); previousButton.type = 'button'; previousButton.textContent = t('이전 페이지', 'Previous page'); previousButton.hidden = true;
   root.append(heading, form, state, list, previousButton, moreButton);
   container.replaceChildren(root);
 
@@ -91,37 +92,37 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       const title = doc.createElement('h3');
       title.textContent = item.title;
       const meta = doc.createElement('p');
-      meta.textContent = `${statusLabels[item.status] ?? '알 수 없는 상태'} · ${item.created_at}`;
+      meta.textContent = `${statusLabels[item.status] ?? t('알 수 없는 상태', 'Unknown status')} · ${item.created_at}`;
       const description = doc.createElement('p');
       description.textContent = item.description;
       article.append(title, meta, description);
       if (item.context) {
         const context = doc.createElement('p');
-        context.textContent = `사용 맥락: ${item.context}`;
+        context.textContent = t(`사용 맥락: ${item.context}`, `Context: ${item.context}`);
         article.append(context);
       }
       if (item.reviewer_note) {
         const note = doc.createElement('p');
-        note.textContent = `검토 메모: ${item.reviewer_note}`;
+        note.textContent = t(`검토 메모: ${item.reviewer_note}`, `Review note: ${item.reviewer_note}`);
         article.append(note);
       }
 
       const noteInput = doc.createElement('input');
       noteInput.type = 'text';
       noteInput.maxLength = 500;
-      noteInput.setAttribute('aria-label', `${item.title} 검토 메모`);
+      noteInput.setAttribute('aria-label', t(`${item.title} 검토 메모`, `Review note for ${item.title}`));
       article.append(noteInput);
 
       if (item.status === 'pending') {
         article.append(
-          makeButton('승인', () => void transition(item, 'approved', noteInput.value)),
-          makeButton('거절', () => void transition(item, 'rejected', noteInput.value)),
+          makeButton(t('승인', 'Approve'), () => void transition(item, 'approved', noteInput.value)),
+          makeButton(t('거절', 'Reject'), () => void transition(item, 'rejected', noteInput.value)),
         );
         const targetSelect = doc.createElement('select');
-        targetSelect.setAttribute('aria-label', `${item.title} 병합 대상`);
+        targetSelect.setAttribute('aria-label', t(`${item.title} 병합 대상`, `Merge target for ${item.title}`));
         const placeholder = doc.createElement('option');
         placeholder.value = '';
-        placeholder.textContent = '병합 대상 선택';
+        placeholder.textContent = t('병합 대상 선택', 'Select a merge target');
         targetSelect.append(placeholder);
         for (const target of visibleItems.filter((candidate) => candidate.id !== item.id && candidate.status !== 'rejected' && candidate.status !== 'merged')) {
           const option = doc.createElement('option');
@@ -129,16 +130,16 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
           option.textContent = target.title;
           targetSelect.append(option);
         }
-        article.append(targetSelect, makeButton('병합', () => {
-          if (!targetSelect.value) { state.textContent = '병합할 제안을 선택해 주세요.'; return; }
+        article.append(targetSelect, makeButton(t('병합', 'Merge'), () => {
+          if (!targetSelect.value) { state.textContent = t('병합할 제안을 선택해 주세요.', 'Select a suggestion to merge into.'); return; }
           void transition(item, 'merged', noteInput.value, targetSelect.value);
         }));
       } else if (item.status === 'approved') {
-        article.append(makeButton('거절', () => void transition(item, 'rejected', noteInput.value)));
+        article.append(makeButton(t('거절', 'Reject'), () => void transition(item, 'rejected', noteInput.value)));
       } else if (item.status === 'rejected') {
-        article.append(makeButton('승인', () => void transition(item, 'approved', noteInput.value)));
+        article.append(makeButton(t('승인', 'Approve'), () => void transition(item, 'approved', noteInput.value)));
       }
-      article.append(makeButton('삭제', () => void remove(item)));
+      article.append(makeButton(t('삭제', 'Delete'), () => void remove(item)));
       list.append(article);
     }
   }
@@ -158,7 +159,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     refreshButton.disabled = true;
     moreButton.disabled = true;
     previousButton.disabled = true;
-    state.textContent = '제안을 불러오는 중…';
+    state.textContent = t('제안을 불러오는 중…', 'Loading suggestions…');
     const controller = beginRequest();
     const params = new URLSearchParams({ limit: '50' });
     if (selectedStatus) params.set('status', selectedStatus);
@@ -168,10 +169,10 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
         headers: { Authorization: `Bearer ${adminToken}`, Accept: 'application/json' },
         credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
       });
-      if (!response.ok) throw new Error(response.status === 401 ? '관리자 토큰을 확인해 주세요.' : `제안을 불러오지 못했습니다. (${response.status})`);
+      if (!response.ok) throw new Error(response.status === 401 ? t('관리자 토큰을 확인해 주세요.', 'Check the administrator token.') : t(`제안을 불러오지 못했습니다. (${response.status})`, `Could not load suggestions. (${response.status})`));
       const data = await response.json() as SuggestionPage;
       if (!Array.isArray(data.suggestions) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) {
-        throw new Error('서버 응답 형식이 올바르지 않습니다.');
+        throw new Error(t('서버 응답 형식이 올바르지 않습니다.', 'The server returned an invalid response.'));
       }
       if (disposed || controller.signal.aborted) return;
       if (direction === 'next') previousCursors.push(pageCursor);
@@ -183,9 +184,9 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       render(data.suggestions, false);
       previousButton.hidden = previousCursors.length === 0;
       moreButton.hidden = !cursor;
-      state.textContent = visibleItems.length ? `${visibleItems.length}건의 제안을 표시하고 있습니다.` : '제안이 없습니다.';
+      state.textContent = visibleItems.length ? t(`${visibleItems.length}건의 제안을 표시하고 있습니다.`, `Showing ${visibleItems.length} ${visibleItems.length === 1 ? 'suggestion' : 'suggestions'}.`) : t('제안이 없습니다.', 'No suggestions.');
     } catch (error) {
-      if (!disposed && !controller.signal.aborted) state.textContent = error instanceof Error ? error.message : '제안을 불러오지 못했습니다.';
+      if (!disposed && !controller.signal.aborted) state.textContent = error instanceof Error ? error.message : t('제안을 불러오지 못했습니다.', 'Could not load suggestions.');
     } finally {
       controllers.delete(controller);
       busy = false;
@@ -195,13 +196,13 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
 
   async function transition(item: Suggestion, status: SuggestionStatus, reviewerNote: string, mergedInto?: string) {
     const action = status === 'approved' ? '승인' : status === 'rejected' ? '거절' : '병합';
-    if (!window.confirm(`이 제안을 ${action}할까요?`)) return;
-    await mutate(item, 'PATCH', { status, reviewer_note: reviewerNote.trim() || null, ...(mergedInto ? { merged_into: mergedInto } : {}) }, `${action}했습니다.`);
+    if (!window.confirm(t(`이 제안을 ${action}할까요?`, `${status === 'approved' ? 'Approve' : status === 'rejected' ? 'Reject' : 'Merge'} this suggestion?`))) return;
+    await mutate(item, 'PATCH', { status, reviewer_note: reviewerNote.trim() || null, ...(mergedInto ? { merged_into: mergedInto } : {}) }, t(`${action}했습니다.`, status === 'approved' ? 'Suggestion approved.' : status === 'rejected' ? 'Suggestion rejected.' : 'Suggestions merged.'));
   }
 
   async function remove(item: Suggestion) {
-    if (!window.confirm(`“${item.title}” 제안을 삭제할까요? 이 작업은 되돌릴 수 없습니다.`)) return;
-    await mutate(item, 'DELETE', undefined, '제안을 삭제했습니다.');
+    if (!window.confirm(t(`“${item.title}” 제안을 삭제할까요? 이 작업은 되돌릴 수 없습니다.`, `Delete “${item.title}”? This cannot be undone.`))) return;
+    await mutate(item, 'DELETE', undefined, t('제안을 삭제했습니다.', 'Suggestion deleted.'));
   }
 
   async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: unknown, success: string) {
@@ -210,7 +211,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     statusSelect.disabled = true;
     refreshButton.disabled = true;
     moreButton.disabled = true;
-    state.textContent = '변경 사항을 저장하는 중…';
+    state.textContent = t('변경 사항을 저장하는 중…', 'Saving changes…');
     const controller = beginRequest();
     let shouldReload = false;
     try {
@@ -220,12 +221,12 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
         ...(payload ? { body: JSON.stringify(payload) } : {}),
         credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
       });
-      if (!response.ok) throw new Error(response.status === 401 ? '관리자 토큰을 확인해 주세요.' : response.status === 404 ? '제안을 찾을 수 없습니다.' : response.status === 400 ? '상태 변경 조건을 확인해 주세요.' : `변경을 저장하지 못했습니다. (${response.status})`);
+      if (!response.ok) throw new Error(response.status === 401 ? t('관리자 토큰을 확인해 주세요.', 'Check the administrator token.') : response.status === 404 ? t('제안을 찾을 수 없습니다.', 'Suggestion not found.') : response.status === 400 ? t('상태 변경 조건을 확인해 주세요.', 'Check the requirements for this change.') : t(`변경을 저장하지 못했습니다. (${response.status})`, `Could not save changes. (${response.status})`));
       if (disposed || controller.signal.aborted) return;
       state.textContent = success;
       shouldReload = true;
     } catch (error) {
-      if (!disposed && !controller.signal.aborted) state.textContent = error instanceof Error ? error.message : '변경을 저장하지 못했습니다.';
+      if (!disposed && !controller.signal.aborted) state.textContent = error instanceof Error ? error.message : t('변경을 저장하지 못했습니다.', 'Could not save changes.');
     } finally {
       controllers.delete(controller);
       busy = false;
