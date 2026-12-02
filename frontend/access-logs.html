@@ -117,6 +117,11 @@
 </div>
 </section>
 </main>
-<script type="module" src="/src/access-logs.ts"></script>
+<script type="module">
+import '/src/admin.css';
+import '/src/standalone-theme.ts';
+import { mountAccessLogs } from '/src/access-logs.ts';
+mountAccessLogs(document);
+</script>
 </body>
 </html>
