@@ -309,6 +309,29 @@ test('can authenticate using suggestions if analytics and access logs are unavai
   await expect(page.getByText('제안이 없습니다.')).toBeVisible();
 });
 
+test('admin navigation and authentication feedback follow the saved site language', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('opensigan-locale', 'en'));
+  let allowed = false;
+  await page.route('**/api/v1/admin/analytics?**', route => allowed
+    ? route.fulfill({ json: { daily: [], routes: [] } })
+    : route.fulfill({ status: 401, json: {} }));
+  await page.route('**/api/v1/status', route => route.fulfill({ json: { status: 'ok', scope: 'process liveness' } }));
+  await page.goto('/admin/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: 'Administration' })).toBeVisible();
+  const token = page.getByLabel('Administrator token');
+  await token.fill('example-admin-token');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.locator('#admin-state')).toHaveText('Check the administrator token.');
+  allowed = true;
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Service status' }).click();
+  await expect(page.getByText('The backend is responding.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(page.locator('#admin-state')).toHaveText('Locked.');
+  await expect(token).toHaveValue('');
+});
+
 test('admin sign-in and menu can be operated with the keyboard', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
