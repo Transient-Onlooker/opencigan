@@ -548,10 +548,27 @@ paths:
                                 maxItems: 10
                                 uniqueItems: true
                                 items: { type: string, minLength: 1, maxLength: 50, pattern: '^[^\r\n]*\S[^\r\n]*$' }
+                          subjectOptions:
+                            description: Optional per-subject schedules, ordered to match subjects exactly. Set null explicitly to remove existing options. Messages use the existing template variables; null uses the shared template.
+                            oneOf:
+                              - { type: 'null' }
+                              - type: array
+                                minItems: 1
+                                maxItems: 10
+                                items:
+                                  type: object
+                                  required: [subject, time, message]
+                                  additionalProperties: false
+                                  properties:
+                                    subject: { type: string, minLength: 1, maxLength: 50 }
+                                    time: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+                                    message: { type: [string, 'null'], minLength: 1, maxLength: 1200, pattern: '\S' }
                         allOf:
                           - if: { properties: { mode: { const: subject_prep } } }
                             then: { properties: { subject: { type: string, minLength: 1, pattern: '\S' }, subjects: { type: array } } }
                             else: { properties: { subject: { type: 'null' }, subjects: { type: 'null' } } }
+                          - if: { required: [subjectOptions], properties: { subjectOptions: { type: array } } }
+                            then: { required: [subjects], properties: { mode: { const: subject_prep }, subjects: { type: array } } }
         '401': { $ref: '#/components/responses/WebhookUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/WebhookUnavailable' }

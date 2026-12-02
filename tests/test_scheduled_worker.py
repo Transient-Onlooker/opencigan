@@ -103,6 +103,24 @@ class ScheduledWorkerTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(SystemExit):
             main()
 
+    def test_per_subject_times_messages_and_idempotency(self):
+        subscription = self.webhooks.create('2:Example School', 2, 3, 'https://discord.com/api/webhooks/123/secret')
+        subjects = ['체육', '음악']
+        options = [{'subject': '체육', 'time': '07:30', 'message': '체육 {period}교시'},
+                   {'subject': '음악', 'time': '08:01', 'message': '음악 {period}교시'}]
+        self.schedules.set_schedule(subscription['id'], subscription['token'], 'subject_prep', '07:30', subjects[0],
+                                    subjects=subjects, subject_options=options)
+        data = self.timetable()
+        data['records'].append({'date': self.day.isoformat(), 'grade': 2, 'class': 3, 'period': 4, 'subject': '음악'})
+        cache = Cache()
+        self.assertEqual(run_once(self.schedules, cache, lambda *_: data, self.now, enabled=True), 1)
+        self.assertEqual(run_once(self.schedules, cache, lambda *_: data, self.now, enabled=True), 0)
+        self.assertEqual(run_once(self.schedules, cache, lambda *_: data, self.now + timedelta(minutes=2), enabled=True), 1)
+        self.assertEqual(run_once(self.schedules, cache, lambda *_: data, self.now + timedelta(minutes=2), enabled=True), 0)
+        with closing(sqlite3.connect(self.path)) as db:
+            bodies = [json.loads(row[0])['content'] for row in db.execute('SELECT body FROM webhook_deliveries ORDER BY id')]
+        self.assertEqual(bodies, ['체육 1, 3교시', '음악 4교시'])
+
     def test_morning_is_deduplicated_and_same_school_fetch_is_shared(self):
         first = self.subscribe("subject_prep", subject="체육")
         second = self.subscribe("subject_prep", subject="체육")

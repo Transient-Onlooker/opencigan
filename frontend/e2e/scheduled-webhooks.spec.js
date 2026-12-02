@@ -62,6 +62,25 @@ test('plural subjects are trimmed and sent with the legacy primary subject', asy
   });
 });
 
+test('individual subject times and messages round-trip without losing settings', async ({ page }) => {
+  const calls = [];
+  const schedule = { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'],
+    subjectOptions: [{ subject: '체육', time: '07:20', message: '준비 {period}교시' },
+      { subject: '수학', time: '08:00', message: null }] };
+  await mockSubscription(page, true, calls, schedule);
+  await expect(page.getByLabel('과목별 시각과 문구 설정')).toBeChecked();
+  const math = page.locator('#subject-options fieldset').filter({ hasText: '수학' });
+  await math.getByLabel('알림 시각').fill('08:10');
+  await math.getByLabel('알림 문구').fill('수학 {period}교시');
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  await expect(page.locator('#state')).toContainText('저장');
+  expect(calls.find(call => call.method === 'PUT').body).toEqual({ ...schedule,
+    subjectOptions: [schedule.subjectOptions[0], { subject: '수학', time: '08:10', message: '수학 {period}교시' }] });
+  await page.getByLabel('과목별 시각과 문구 설정').uncheck();
+  await page.getByRole('button', { name: '일정 저장' }).click();
+  expect(calls.filter(call => call.method === 'PUT')[1].body.subjectOptions).toBeNull();
+});
+
 test('existing plural schedule sends subjects null when changing mode', async ({ page }) => {
   const calls = [];
   await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] });

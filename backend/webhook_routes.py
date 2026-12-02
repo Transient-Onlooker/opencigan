@@ -53,15 +53,19 @@ def webhook_api(method, path, body, request_headers, client, headers, rate_allow
                 result = {"mode": saved["mode"], "time": saved["time_kst"], "subject": saved["subject"]}
                 if 'subjects' in saved:
                     result['subjects'] = saved['subjects']
+                if 'subjectOptions' in saved:
+                    result['subjectOptions'] = saved['subjectOptions']
                 return result
             if method in ("GET", "HEAD"):
                 saved = schedules.get_schedule(identifier, token)
                 result = {"schedule": schedule_response(saved)}
             elif method == "PUT":
                 payload = json.loads(body or b"{}")
-                if not isinstance(payload, dict) or set(payload) not in ({"mode", "time", "subject"}, {"mode", "time", "subject", "subjects"}):
+                if not isinstance(payload, dict) or set(payload) not in ({"mode", "time", "subject"}, {"mode", "time", "subject", "subjects"}, {"mode", "time", "subject", "subjects", "subjectOptions"}):
                     raise ValueError("invalid schedule payload")
                 kwargs = {'subjects': payload['subjects']} if 'subjects' in payload else {}
+                if 'subjectOptions' in payload:
+                    kwargs['subject_options'] = payload['subjectOptions']
                 saved = schedules.set_schedule(identifier, token, payload["mode"], payload["time"], payload["subject"], **kwargs)
                 result = {"schedule": schedule_response(saved)} if saved else None
             else:

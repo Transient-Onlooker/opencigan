@@ -23,6 +23,17 @@ class ScheduledLessonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scheduled_event_id("bad", "subject_prep", day)
 
+    def test_subject_identities_are_private_and_distinct(self):
+        day, identifier = date(2026, 11, 23), "a" * 24
+        first = scheduled_event_id(identifier, "subject_prep", day, "체육")
+        self.assertEqual(first, scheduled_event_id(identifier, "subject_prep", day, " 체육 "))
+        self.assertNotIn("체육", first)
+        self.assertNotEqual(first, scheduled_event_id(identifier, "subject_prep", day, "음악"))
+        self.assertNotEqual(first, scheduled_event_id(identifier, "subject_prep", day))
+        for mode, subject in (("daily_summary", "체육"), ("subject_prep", ""), ("subject_prep", "체육\n")):
+            with self.assertRaises(ValueError):
+                scheduled_event_id(identifier, mode, day, subject)
+
     def setUp(self):
         self.now = datetime.fromisoformat("2026-11-22T15:05:00+00:00")
         self.data = {"schoolId": "123:예시학교", "weekStart": "2026-11-23", "stale": False,

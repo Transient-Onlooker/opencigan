@@ -61,6 +61,21 @@ class ScheduledApiTests(unittest.TestCase):
             self.assertEqual(self.request('PUT', {'mode': 'immediate', 'time': '07:30', 'subject': None, 'subjects': None}, token)[0], 200)
             self.assertEqual(self.request('PUT', {'mode': 'subject_prep', 'time': '07:30', 'subject': '수학'}, token)[0], 200)
 
+    def test_subject_options_roundtrip_and_legacy_clients_cannot_erase_them(self):
+        token = self.subscription['token']
+        payload = {'mode': 'subject_prep', 'time': '07:30', 'subject': '체육', 'subjects': ['체육', '음악'],
+                   'subjectOptions': [{'subject': '체육', 'time': '07:30', 'message': '{period}교시'},
+                                      {'subject': '음악', 'time': '08:00', 'message': None}]}
+        with patch.dict(os.environ, {'OPENCIGAN_SCHEDULER_ENABLED': '1'}):
+            self.assertEqual(json.loads(self.request('PUT', payload, token)[2]), {'schedule': payload})
+            self.assertEqual(json.loads(self.request('GET', token=token)[2]), {'schedule': payload})
+            self.assertEqual(self.request('PUT', {k: v for k, v in payload.items() if k != 'subjectOptions'}, token)[0], 400)
+            self.assertEqual(json.loads(self.request('GET', token=token)[2]), {'schedule': payload})
+            self.assertEqual(self.request('PUT', {**payload, 'subjectOptions': None}, token)[0], 200)
+            single = {**payload, 'subjects': ['체육'], 'subjectOptions': payload['subjectOptions'][:1]}
+            self.assertEqual(json.loads(self.request('PUT', single, token)[2]), {'schedule': single})
+            self.assertEqual(json.loads(self.request('GET', token=token)[2]), {'schedule': single})
+
 
 if __name__ == "__main__":
     unittest.main()
