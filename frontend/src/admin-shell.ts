@@ -3,6 +3,10 @@ import './standalone-theme';
 import { mountSuggestions } from './admin-suggestions';
 import { mountSchoolUsage } from './admin-school-usage';
 import { mountAnalyticsArchive } from './admin-archive';
+import { mountAdmin } from './admin';
+import { mountAccessLogs } from './access-logs';
+import analyticsTemplate from '../analytics.html?raw';
+import accessLogsTemplate from '../access-logs.html?raw';
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 const form = document.querySelector<HTMLFormElement>('#admin-login')!;
@@ -19,8 +23,6 @@ let disposeContent: (() => void) | undefined;
 function clearContent() {
   disposeContent?.();
   disposeContent = undefined;
-  const frame = content.querySelector<HTMLIFrameElement>('iframe');
-  frame?.contentWindow?.dispatchEvent(new Event('opencigan-admin-lock'));
   content.replaceChildren();
 }
 
@@ -40,7 +42,7 @@ function lock() {
 
 function showPage(page: string) {
   if (!token || !['analytics', 'logs', 'anomalies', 'history', 'suggestions', 'status', 'schools', 'archive'].includes(page)) return;
-  const current = ++generation;
+  ++generation;
   clearContent();
   document.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.page === page));
@@ -77,32 +79,26 @@ function showPage(page: string) {
       .catch(() => { if (!controller.signal.aborted) message.textContent = '백엔드 응답을 확인하지 못했습니다.'; });
     return;
   }
-  const frame = document.createElement('iframe');
   const isAnalytics = page === 'analytics' || page === 'history';
-  frame.title = page === 'history' ? '시간표 관측' : page === 'anomalies' ? '이상 접근' : isAnalytics ? '이용 통계' : '접속 로그';
-  frame.className = 'admin-frame';
-  frame.addEventListener('load', () => {
-    if (generation !== current || !token || !frame.isConnected) return;
-    const doc = frame.contentDocument;
-    const field = doc?.querySelector<HTMLInputElement>('#token');
-    if (!doc || !field) { state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
-    field.value = token;
-    field.closest('label')?.setAttribute('hidden', '');
-    doc.querySelector('header')?.setAttribute('hidden', '');
-    const oldLock = doc.querySelector<HTMLButtonElement>(isAnalytics ? '#clear' : '#lock-btn');
-    oldLock?.addEventListener('click', (event) => { event.stopImmediatePropagation(); lock(); }, { capture: true });
-    if (page === 'analytics') doc.querySelector<HTMLFormElement>('#login')?.requestSubmit();
-    if (page === 'history') {
-      doc.querySelector('#login')?.setAttribute('hidden', '');
-      doc.querySelector('#state')?.setAttribute('hidden', '');
-    }
-    if (page === 'anomalies') {
-      doc.querySelector('#filter-form')?.setAttribute('hidden', '');
-      doc.querySelector('#state')?.setAttribute('hidden', '');
-    }
-  }, { once: true });
-  frame.src = isAnalytics ? '/analytics.html' : '/access-logs.html';
-  content.append(frame);
+  const template = new DOMParser().parseFromString(isAnalytics ? analyticsTemplate : accessLogsTemplate, 'text/html');
+  const main = template.querySelector('main');
+  if (!main) { state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
+  main.querySelector('header')?.remove();
+  content.replaceChildren(...Array.from(main.childNodes));
+  const field = content.querySelector<HTMLInputElement>('#token');
+  if (!field) { content.replaceChildren(); state.textContent = '관리 화면을 불러오지 못했습니다.'; return; }
+  field.required = false;
+  field.closest('label')?.setAttribute('hidden', '');
+  content.querySelector(isAnalytics ? '#clear' : '#lock-btn')?.setAttribute('hidden', '');
+  const readToken = () => token;
+  disposeContent = isAnalytics ? mountAdmin(content, readToken) : mountAccessLogs(content, readToken);
+  if (page === 'analytics' || page === 'logs') {
+    content.querySelector(isAnalytics ? '#history-stats-section' : '#anomaly-review')?.setAttribute('hidden', '');
+    if (page === 'analytics') content.querySelector<HTMLFormElement>('#login')?.requestSubmit();
+  } else {
+    content.querySelector(isAnalytics ? '#login' : '#filter-form')?.setAttribute('hidden', '');
+    content.querySelector('#state')?.setAttribute('hidden', '');
+  }
 }
 
 form.addEventListener('submit', async (event) => {
