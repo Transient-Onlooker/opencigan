@@ -54,6 +54,23 @@ class WebhookTemplateApiTests(unittest.TestCase):
         headers = {"Authorization": "Bearer " + token} if token else {}
         return dispatch_request(method, path, "", request_body=body, request_headers=headers)
 
+    def test_subject_test_message_is_authenticated_rate_limited_and_marked(self):
+        with patch.dict('os.environ', {'OPENCIGAN_HISTORY_DB': self.path, 'OPENCIGAN_WEBHOOKS_ENABLED': '1'}):
+            _, _, body = self.request('POST', '/api/v1/webhooks', self.payload)
+            created = json.loads(body)
+            path = f"/api/v1/webhooks/{created['id']}/test"
+            spec = {'template': '{after}', 'discordEmbed': False, 'subject': '체육'}
+            self.assertEqual(self.request('POST', path, spec, 'invalid')[0], 401)
+            self.assertEqual(self.request('POST', path, {**spec, 'subject': '체육\n음악'}, created['token'])[0], 400)
+            self.assertEqual(self.request('POST', path, spec, created['token'])[0], 200)
+            self.assertEqual(self.request('POST', path, spec, created['token'])[0], 429)
+            with closing(sqlite3.connect(self.path)) as db:
+                rows = db.execute('SELECT body FROM webhook_deliveries').fetchall()
+            self.assertEqual(len(rows), 1)
+            payload = json.loads(rows[0][0])
+            self.assertEqual(payload['content'], '[테스트] 체육 · 1교시, 3교시')
+            self.assertEqual(payload['allowed_mentions'], {'parse': []})
+
     def test_template_api_is_authenticated_validated_and_resettable(self):
         with patch.dict("os.environ", {"OPENCIGAN_HISTORY_DB": self.path, "OPENCIGAN_WEBHOOKS_ENABLED": "1"}):
             _, _, body = self.request("POST", "/api/v1/webhooks", self.payload)

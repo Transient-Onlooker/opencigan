@@ -325,7 +325,23 @@ class WebhookStore:
                                  WHERE subscription_id=? ORDER BY id DESC LIMIT 50""", (identifier,)).fetchall()
         return [dict(row) for row in rows]
 
-    def enqueue_test(self, identifier, token, now=None):
+    def enqueue_test(self, identifier, token, now=None, *, template=None, discord_embed=False, subject=None):
+        if template is None:
+            if subject is not None or discord_embed is not False:
+                raise ValueError('invalid test template')
+            custom_payload = None
+        else:
+            if subject is None:
+                raise ValueError('subject required')
+            custom_payload = self.preview_template(identifier, token, template, discord_embed, subject=subject)
+            if custom_payload is None:
+                return None
+            if 'content' in custom_payload:
+                custom_payload['content'] = '[테스트] ' + custom_payload['content']
+            elif 'text' in custom_payload:
+                custom_payload['text'] = '[테스트] ' + custom_payload['text']
+            else:
+                custom_payload['embeds'][0]['description'] = '[테스트] ' + custom_payload['embeds'][0]['description']
         now = time.time() if now is None else now
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -342,7 +358,7 @@ class WebhookStore:
                     return False
                 event_id = "test_" + secrets.token_urlsafe(18)
                 text = "OpenCigan 테스트 알림입니다. 이 메시지는 시간표 변경이 아닙니다."
-                payload = {"content": text, "allowed_mentions": {"parse": []}} if row["provider"] == "discord" else {"text": text}
+                payload = custom_payload if custom_payload is not None else ({"content": text, "allowed_mentions": {"parse": []}} if row["provider"] == "discord" else {"text": text})
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 if (pending >= MAX_PENDING_PER_SUBSCRIPTION or not delivery_capacity_available(db)
                         or not delivery_payload_capacity_available(db, len(body))):
