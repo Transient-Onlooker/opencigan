@@ -275,10 +275,15 @@ test('school usage accepts a custom number of days within retention', async ({ p
 });
 
 test('archive pages through anonymous daily totals and clears on lock', async ({ page }) => {
+  await page.clock.install();
+  let latestRequests = 0;
+  let olderRequests = 0;
   await page.route('**/api/v1/admin/analytics?**', route => {
     const query = new URL(route.request().url()).searchParams;
     if (!query.has('archive')) return route.fulfill({ json: { daily: [], routes: [] } });
     const older = query.has('before');
+    if (older) olderRequests++;
+    else latestRequests++;
     return route.fulfill({ json: { next_before: older ? null : '2026-11-01', items: [{
       day: older ? '2026-10-31' : '2026-11-01', page_views: 12, api_requests: 20, api_errors: 1,
       average_ms: 15, cache_observed: 10, cache_hits: 6, cache_misses: 3, cache_stale: 1,
@@ -289,10 +294,25 @@ test('archive pages through anonymous daily totals and clears on lock', async ({
   await page.getByRole('button', { name: '잠금 해제' }).click();
   await page.getByRole('button', { name: '장기 이용 통계' }).click();
   await expect(page.locator('#admin-content')).toContainText('2026-11-01');
+  const auto = page.getByLabel('최신 페이지 자동 갱신');
+  await expect(auto).toHaveValue('0');
+  await auto.selectOption('60');
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => latestRequests).toBe(2);
+  await expect(page.getByRole('button', { name: '다음 페이지' })).toBeEnabled();
   await page.getByRole('button', { name: '다음 페이지' }).click();
   await expect(page.locator('#admin-content')).toContainText('2026-10-31');
+  await page.clock.fastForward(60_000);
+  expect(latestRequests).toBe(2);
+  expect(olderRequests).toBe(1);
+  await page.getByRole('button', { name: '현재 페이지 새로고침' }).click();
+  await expect.poll(() => olderRequests).toBe(2);
+  await expect(page.getByRole('button', { name: '이전 페이지' })).toBeEnabled();
   await page.getByRole('button', { name: '잠금', exact: true }).click();
   await expect(page.locator('#admin-content')).toBeEmpty();
+  await page.clock.fastForward(60_000);
+  expect(latestRequests).toBe(2);
+  expect(olderRequests).toBe(2);
 });
 
 test('can authenticate using suggestions if analytics and access logs are unavailable', async ({ page }) => {
