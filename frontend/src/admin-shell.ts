@@ -1,7 +1,7 @@
 import './admin.css';
 import './standalone-theme';
 import { mountSuggestions } from './admin-suggestions';
-import { mountSchoolUsage } from './admin-school-usage';
+import { mountSchoolUsage, type SchoolUsageSession } from './admin-school-usage';
 import { mountAnalyticsArchive } from './admin-archive';
 import { mountAdmin } from './admin';
 import { mountAccessLogs } from './access-logs';
@@ -21,6 +21,7 @@ let token = '';
 let generation = 0;
 let loginRequest: AbortController | undefined;
 let disposeContent: (() => void) | undefined;
+const schoolUsageSession: SchoolUsageSession = { days: '', refresh: '0' };
 let locale: Locale = 'ko';
 try { locale = readLocale(localStorage); } catch { /* Korean remains available without storage. */ }
 const text = (ko: string, en: string) => locale === 'en' ? en : ko;
@@ -56,6 +57,7 @@ function lock() {
   loginRequest?.abort();
   loginRequest = undefined;
   token = '';
+  schoolUsageSession.days = ''; schoolUsageSession.refresh = '0';
   input.value = '';
   clearContent();
   workspace.hidden = true;
@@ -81,7 +83,7 @@ function showPage(page: string) {
     return;
   }
   if (page === 'schools') {
-    disposeContent = mountSchoolUsage(panel, token, base);
+    disposeContent = mountSchoolUsage(panel, token, base, schoolUsageSession);
     return;
   }
   if (page === 'archive') {
