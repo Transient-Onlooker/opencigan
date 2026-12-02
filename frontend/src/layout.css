@@ -40,3 +40,5 @@ button,.school-option,.footer-links a{transition:background-color .16s ease,colo
 .timetable.density-relaxed thead th{height:78px}
 .timetable.density-relaxed td{height:110px;padding:15px 8px}
 .timetable.density-relaxed .class-cell{gap:8px}
+.footer-links a.footer-feature-link{max-width:100%;padding:0 10px;border:1px solid var(--line);text-decoration:none;overflow-wrap:anywhere}
+.footer-links a.footer-feature-link:hover{background:var(--soft);border-color:var(--ink)}

@@ -2,14 +2,15 @@ import { expect, test } from '@playwright/test';
 
 test('standalone navigation links retain their target and keyboard focus', async ({ page }) => {
   await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ok' } }));
-  for (const [path, targets] of [
+  for (const [path, targets, selector = '.page-nav-link'] of [
     ['/status.html', ['/']],
     ['/admin/', ['/']],
     ['/analytics.html', ['./', './access-logs.html']],
     ['/access-logs.html', ['./', './analytics.html']],
+    ['/webhooks.html', ['./?view=settings'], '.settings-return'],
   ]) {
     await page.goto(path);
-    const links = page.locator('.page-nav-link');
+    const links = page.locator(selector);
     await expect(links).toHaveCount(targets.length);
     for (let i = 0; i < targets.length; i++) {
       const link = links.nth(i);
