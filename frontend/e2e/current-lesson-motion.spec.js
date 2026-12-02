@@ -53,3 +53,27 @@ test('calendar controls and settings details honor motion preferences', async ({
   expect(parseFloat(await contents.evaluate((node) => getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.00001);
   await expect(settings).toHaveCSS('transition-property', 'none');
 });
+
+test('timetable errors respect motion preferences without hiding the alert', async ({ page }) => {
+  const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript((value) => localStorage.setItem('opensigan-school', JSON.stringify(value)), school);
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/timetable') return route.fulfill({ status: 503, json: { error: 'upstream_unavailable' } });
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/');
+  const notice = page.locator('#timetable-panel .notice[role="alert"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCSS('animation-name', 'status-reveal');
+  await page.evaluate(() => localStorage.setItem('opensigan-animations', 'off'));
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCSS('animation-name', 'none');
+  await page.evaluate(() => localStorage.setItem('opensigan-animations', 'on'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(notice).toBeVisible();
+  expect(parseFloat(await notice.evaluate((node) => getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.00001);
+});
