@@ -1,5 +1,44 @@
 import { test, expect } from '@playwright/test';
 
+test('admin workspace uses the available width without a nested frame', async ({ page }) => {
+  await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await expect(page.locator('#admin-content #results')).toBeVisible();
+  for (const width of [320, 390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('iframe')).toHaveCount(0);
+    const geometry = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth, main: document.querySelector('main').getBoundingClientRect().width }));
+    expect(geometry.scroll).toBeLessThanOrEqual(geometry.width);
+    expect(geometry.main).toBeGreaterThanOrEqual(width - 34);
+  }
+});
+
+test('leaving analytics discards an in-flight response and clears its token', async ({ page }) => {
+  let count = 0, release, started;
+  const pending = new Promise(resolve => { release = resolve; });
+  const requestStarted = new Promise(resolve => { started = resolve; });
+  await page.route('**/api/v1/admin/analytics?**', async route => {
+    if (++count === 1) return route.fulfill({ json: { daily: [], routes: [] } });
+    started();
+    await pending;
+    await route.fulfill({ json: { visitors: 99, sessions: 0, pageViews: 1, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }).catch(() => {});
+  });
+  await page.route('**/api/v1/status', route => route.fulfill({ json: { status: 'ok', scope: 'process liveness' } }));
+  await page.goto('/admin/');
+  await page.locator('#admin-token').fill('example-admin-token');
+  await page.getByRole('button', { name: '잠금 해제' }).click();
+  await requestStarted;
+  await page.getByRole('button', { name: '서비스 상태' }).click();
+  release();
+  await expect(page.getByText('백엔드 프로세스 응답 정상')).toBeVisible();
+  await expect(page.locator('#admin-content #token')).toHaveCount(0);
+  await expect(page.locator('#admin-content #metrics')).toHaveCount(0);
+  await page.getByRole('button', { name: '잠금', exact: true }).click();
+  await expect(page.locator('#admin-content')).toBeEmpty();
+});
+
 test('school usage auto refresh is opt-in and stops when locked', async ({ page }) => {
   let requests = 0;
   await page.clock.install();
@@ -101,12 +140,15 @@ test('admin login, charts, navigation and lock keep credentials out of URLs and 
   await expect(page.locator('#admin-workspace')).toBeHidden();
   await page.locator('#admin-token').fill('example-admin-token');
   await page.getByRole('button', { name: '잠금 해제' }).click();
-  const analytics = page.frameLocator('iframe[title="이용 통계"]');
+  const analytics = page.locator('#admin-content');
+  await expect(page.locator('iframe')).toHaveCount(0);
   await expect(analytics.locator('#charts svg')).toHaveCount(7);
   await expect(analytics.locator('#metrics').getByText('미제공')).toHaveCount(7);
   expect(requests).toEqual(['Bearer example-admin-token', 'Bearer example-admin-token']);
   await page.getByRole('button', { name: '접속 로그' }).click();
-  await expect(page.frameLocator('iframe[title="접속 로그"]').locator('#token')).toHaveValue('example-admin-token');
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('#admin-content #filter-form')).toBeVisible();
+  await expect(page.locator('#admin-content #token')).toBeEmpty();
   await page.getByRole('button', { name: '기능 제안' }).click();
   await expect(page.getByRole('heading', { name: '<b>테스트</b>' })).toBeVisible();
   await expect(page.locator('#admin-content b')).toHaveCount(0);
@@ -121,13 +163,13 @@ test('admin login, charts, navigation and lock keep credentials out of URLs and 
   await expect(page.locator('.school-bar')).toHaveCount(1);
   await page.getByRole('button', { name: '시간표 관측' }).click();
   if (process.env.VITE_HISTORY_STATS_ENABLED === '1') {
-    await expect(page.frameLocator('iframe[title="시간표 관측"]').locator('#history-stats-section')).toBeVisible();
+    await expect(page.locator('#admin-content').locator('#history-stats-section')).toBeVisible();
   } else {
     await expect(page.getByText('시간표 관측 통계가 이 배포에서 활성화되지 않았습니다.')).toBeVisible();
   }
   await page.getByRole('button', { name: '이상 접근' }).click();
   if (process.env.VITE_ACCESS_ANOMALIES_ENABLED === '1') {
-    await expect(page.frameLocator('iframe[title="이상 접근"]').locator('#anomaly-review')).toBeVisible();
+    await expect(page.locator('#admin-content').locator('#anomaly-review')).toBeVisible();
   } else {
     await expect(page.getByText('이상 접근 검토가 이 배포에서 활성화되지 않았습니다.')).toBeVisible();
   }
@@ -158,18 +200,24 @@ test('reports analytics rate limits after authentication', async ({ page }) => {
   await page.goto('/admin/');
   await page.locator('#admin-token').fill('example-admin-token');
   await page.getByRole('button', { name: '잠금 해제' }).click();
-  await expect(page.frameLocator('iframe[title="이용 통계"]').locator('#state')).toHaveText('요청이 많아요. 잠시 후 다시 시도해 주세요.');
+  await expect(page.locator('#admin-content').locator('#state')).toHaveText('요청이 많아요. 잠시 후 다시 시도해 주세요.');
 });
 
 test('can authenticate using access logs if analytics is unavailable', async ({ page }) => {
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ status: 503, json: { code: 'analytics_disabled' } }));
-  await page.route('**/api/v1/admin/access-logs?**', (route) => route.fulfill({ json: { items: [], next_cursor: null, limit: 1, has_more: false } }));
+  const headers = [];
+  await page.route('**/api/v1/admin/access-logs?**', (route) => {
+    headers.push(route.request().headers().authorization);
+    return route.fulfill({ json: { items: [], next_cursor: null, limit: 1, has_more: false } });
+  });
   await page.goto('/admin/');
   await page.locator('#admin-token').fill('example-admin-token');
   await page.getByRole('button', { name: '잠금 해제' }).click();
   await expect(page.locator('#admin-workspace')).toBeVisible();
   await page.getByRole('button', { name: '접속 로그' }).click();
-  await expect(page.frameLocator('iframe[title="접속 로그"]').locator('#token')).toHaveValue('example-admin-token');
+  await expect(page.locator('#admin-content #token')).toBeEmpty();
+  await page.locator('#search-btn').click();
+  await expect.poll(() => headers).toEqual(['Bearer example-admin-token', 'Bearer example-admin-token']);
 });
 
 test('limits school usage periods to the configured retention and explains disabled storage', async ({ page }) => {
@@ -334,15 +382,26 @@ test('suggestion actions require confirmation and report failed writes', async (
 test('enabled history and anomaly views use the shared token', async ({ page }) => {
   test.skip(process.env.VITE_HISTORY_STATS_ENABLED !== '1' || process.env.VITE_ACCESS_ANOMALIES_ENABLED !== '1', 'Optional administrator views are disabled in this build');
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
+  await page.route('**/api/v1/admin/history-stats?**', route => route.fulfill({ json: { observed: false, totalChanges: null } }));
+  await page.route('**/api/v1/admin/access-anomalies?**', route => route.fulfill({ json: { findings: [] } }));
   await page.goto('/admin/');
   await page.locator('#admin-token').fill('example-admin-token');
   await page.getByRole('button', { name: '잠금 해제' }).click();
   await page.getByRole('button', { name: '시간표 관측' }).click();
-  const history = page.frameLocator('iframe[title="시간표 관측"]');
+  const history = page.locator('#admin-content');
   await expect(history.locator('#history-stats-section')).toBeVisible();
-  await expect(history.locator('#token')).toHaveValue('example-admin-token');
+  await expect(history.locator('#token')).toBeEmpty();
+  await history.locator('#history-school').fill('1:Example');
+  await history.locator('#history-week').fill('2026-11-23');
+  const historyRequest = page.waitForRequest('**/api/v1/admin/history-stats?**');
+  await history.locator('#history-stats-load').click();
+  expect((await historyRequest).headers().authorization).toBe('Bearer example-admin-token');
   await page.getByRole('button', { name: '이상 접근' }).click();
-  const anomalies = page.frameLocator('iframe[title="이상 접근"]');
+  const anomalies = page.locator('#admin-content');
   await expect(anomalies.locator('#anomaly-review')).toBeVisible();
-  await expect(anomalies.locator('#token')).toHaveValue('example-admin-token');
+  await expect(anomalies.locator('#token')).toBeEmpty();
+  const anomalyRequest = page.waitForRequest('**/api/v1/admin/access-anomalies?**');
+  await anomalies.locator('#anomaly-submit').click();
+  expect((await anomalyRequest).headers().authorization).toBe('Bearer example-admin-token');
+  await expect(page.locator('iframe')).toHaveCount(0);
 });

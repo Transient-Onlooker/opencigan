@@ -34,5 +34,8 @@
 <p id="history-stats-state" role="status" aria-live="polite"></p>
 <div id="history-stats-results" hidden aria-label="이력 통계 결과"></div>
 </section>
-</main><script type="module" src="/src/admin.ts"></script>
+</main><script type="module">
+import { mountAdmin } from '/src/admin.ts';
+mountAdmin(document);
+</script>
 </body></html>
