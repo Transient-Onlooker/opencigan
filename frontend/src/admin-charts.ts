@@ -105,17 +105,21 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     legend.append(entry);
   }
 
-  const width = 600;
   const height = timeAxis ? 280 : 260;
   const top = 22;
   const right = 34;
   const bottom = 42;
   const left = timeAxis ? 48 : Math.min(210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
+  const width = timeAxis ? Math.max(600, left + right + data.length * (series.length * 8 + 4)) : 600;
   const chart = svgElement(doc, 'svg', {
     class: `admin-chart__svg${timeAxis ? ' admin-chart__svg--time' : ''}`, viewBox: `0 0 ${width} ${height}`, role: 'img',
     'aria-label': `${title}. ${description}`,
   });
   chart.setAttribute('role', 'group');
+  if (timeAxis && width > 600) {
+    section.className += ' admin-chart--dense';
+    chart.style.minWidth = `${width}px`;
+  }
   const maxValue = Math.max(1, ...data.flatMap((row) => row.values.filter((value): value is number => value !== null && Number.isFinite(value))));
   const tickStep = integerTickStep(maxValue);
   const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
@@ -161,7 +165,8 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
     const groupWidth = plotWidth / Math.max(1, data.length);
-    const barWidth = Math.max(1, Math.min(12, groupWidth * 0.72 / Math.max(1, series.length)));
+    const slotWidth = Math.min(14, (groupWidth - 4) / Math.max(1, series.length));
+    const markWidth = slotWidth - 2;
     const labelInterval = Math.max(1, Math.ceil(data.length / 6));
 
     for (let tickIndex = 0; tickIndex <= tickCount; tickIndex += 1) {
@@ -174,31 +179,32 @@ function makeChart(doc: Document, title: string, description: string, allData: D
 
     data.forEach((row, rowIndex) => {
       const center = left + groupWidth * (rowIndex + 0.5);
-      if (rowIndex % labelInterval === 0 || rowIndex === data.length - 1) {
+      const lastRow = data.length - 1;
+      if (rowIndex === lastRow || (rowIndex % labelInterval === 0 && (lastRow - rowIndex) * groupWidth >= 60)) {
         const label = svgElement(doc, 'text', { x: String(center), y: String(height - 14), 'text-anchor': 'middle', class: 'admin-chart__label' });
         label.textContent = row.label;
         chart.append(label);
       }
 
-      const groupStart = center - series.length * barWidth / 2;
+      const groupStart = center - series.length * slotWidth / 2;
       series.forEach((item, seriesIndex) => {
         const value = row.values[seriesIndex];
-        const x = groupStart + seriesIndex * barWidth;
+        const x = groupStart + seriesIndex * slotWidth + 1;
         const detail = `${row.detail ?? row.label} · ${row.seriesDetails?.[seriesIndex] ?? `${item.label} · ${value === null || !Number.isFinite(value) ? row.missingLabel ?? '자료 없음' : numberFormat.format(value)}`}`;
         if (value === null || !Number.isFinite(value)) {
-          const missing = svgElement(doc, 'line', { x1: String(x), x2: String(x + Math.max(barWidth, 8)), y1: String(top + plotHeight - 4), y2: String(top + plotHeight), stroke: item.color, 'stroke-width': '8' });
+          const missing = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - 2), width: String(markWidth), height: '4', fill: item.color, opacity: '0.45' });
           addDetail(missing, detail); chart.append(missing);
           return;
         }
 
         const barHeight = value / tickMaximum * plotHeight;
         if (value === 0) {
-          const mark = svgElement(doc, 'circle', { cx: String(x + barWidth / 2), cy: String(top + plotHeight), r: '5', fill: item.color });
+          const mark = svgElement(doc, 'circle', { cx: String(x + markWidth / 2), cy: String(top + plotHeight), r: String(Math.min(5, markWidth / 2)), fill: item.color });
           addDetail(mark, detail);
           const hint = svgElement(doc, 'title'); hint.textContent = `${row.label} ${item.label}: 0`; mark.append(hint); chart.append(mark);
         } else {
           const text = `${row.label} ${item.label}: ${numberFormat.format(value)}`;
-          const bar = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - barHeight), width: String(Math.max(6, barWidth)), height: String(barHeight), fill: item.color });
+          const bar = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - barHeight), width: String(markWidth), height: String(barHeight), fill: item.color });
           addDetail(bar, detail);
           const hint = svgElement(doc, 'title'); hint.textContent = text; bar.append(hint); chart.append(bar);
         }

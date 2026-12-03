@@ -115,10 +115,18 @@ test('time-series charts keep a fixed height and thin labels for longer ranges',
   const svg = descendants(chart, 'svg')[0];
   const timeLabels = descendants(svg, 'text').filter((node) => /시$/.test(node.textContent));
 
-  assert.match(svg.attributes.viewBox, /^0 0 600 280$/);
+  assert.match(svg.attributes.viewBox, /^0 0 \d+ 280$/);
   assert.ok(timeLabels.length <= 7, 'long ranges show at most seven time labels');
   assert.equal(descendants(svg, 'rect').length, 24, 'the visible range stays bounded');
   assert.equal(descendants(chart, 'nav').length, 1, 'earlier periods remain accessible');
+  const markers = [...descendants(svg, 'rect'), ...descendants(svg, 'circle')].map(({ attributes }) => {
+    const center = Number(attributes.cx);
+    const radius = Number(attributes.r);
+    return attributes.cx === undefined
+      ? [Number(attributes.x), Number(attributes.x) + Number(attributes.width)]
+      : [center - radius, center + radius];
+  }).sort((a, b) => a[0] - b[0]);
+  assert.ok(markers.every(([left], index) => index === 0 || left > markers[index - 1][1]));
 });
 
 test('omits a chart only when its response field is absent and renders present empty arrays safely', async () => {
