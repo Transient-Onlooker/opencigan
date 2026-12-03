@@ -74,9 +74,12 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(oldServerObservation.nth(5)).toHaveText('—');
   await expect(oldServerObservation.nth(6)).toHaveText('—');
   await expect(oldServerObservation.nth(9)).toHaveText('—');
-  const cacheChart = page.locator('#charts .admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 캐시 응답' }) }).getByRole('img');
-  await expect(cacheChart).toContainText('적중: 미관측');
-  await expect(cacheChart).toContainText('적중: 미제공');
+  const cacheChart = page.locator('#charts .admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 캐시 응답', exact: true }) });
+  const tooltip = cacheChart.getByRole('tooltip');
+  for (const state of ['미관측', '미제공']) {
+    await cacheChart.getByRole('button', { name: new RegExp(`적중 · ${state}`) }).first().focus();
+    await expect(tooltip).toContainText(`적중 · ${state}`);
+  }
   await expect(cacheChart).toContainText('11. 18. 11시');
   await page.getByRole('button', { name: '잠금' }).click();
   await expect(page.locator('#hourly tr')).toHaveCount(0);

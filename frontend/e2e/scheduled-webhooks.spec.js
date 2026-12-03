@@ -58,7 +58,7 @@ test('schedule can be saved and canceled with the management token', async ({ pa
   await expect(page.locator('#schedule-explanation')).toContainText('변경이 관측되면');
   await page.getByLabel('알림 방식').selectOption('subject_prep');
   await expect(page.locator('#schedule-explanation')).toContainText('원본 과목명과 정확히 일치');
-  await expect(page.locator('#schedule-timing')).toContainText('다음 날로 미뤄지면 보내지 않습니다');
+  await expect(page.locator('#schedule-timing')).toContainText('수업 준비 알림은 당일에만 보내며');
   await page.getByLabel('예약 시각').fill('07:20');
   await page.locator('#schedule-subjects').fill('체육');
   await page.getByRole('button', { name: '일정 저장' }).click();
