@@ -6,6 +6,7 @@ import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
 from backend.comcigan_proxy import remaining_comcigan_budget
@@ -153,12 +154,13 @@ class Cache:
                         break
                     cause = cause.__cause__
                 status = cause.code if isinstance(cause, HTTPError) and type(cause.code) is int and 100 <= cause.code <= 599 else None
-                cause_type = next((cls.__name__ for cls in (HTTPError, URLError, TimeoutError, OSError, ValueError, RuntimeError)
+                cause_type = next((cls.__name__ for cls in (HTTPError, URLError, TimeoutError, OSError, HTTPException, ValueError, RuntimeError)
                                    if isinstance(cause, cls)), "other")
                 failure_kind = ("timeout" if isinstance(cause, TimeoutError) or
                                 isinstance(getattr(cause, "reason", None), TimeoutError) else
                                 "http" if isinstance(cause, HTTPError) else
                                 "network" if isinstance(cause, (URLError, OSError)) else
+                                "http" if isinstance(cause, HTTPException) else
                                 "provider_response" if isinstance(cause, (ValueError, RuntimeError)) else "other")
                 with self.guard:
                     self._store(key, previous_value, previous_fetched_at, now + self.retry_delay)

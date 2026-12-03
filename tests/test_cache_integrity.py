@@ -1,6 +1,7 @@
 import unittest
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from http.client import IncompleteRead, RemoteDisconnected
 from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
@@ -10,19 +11,25 @@ from backend.comcigan_proxy import with_comcigan_budget
 
 class CacheIntegrityTests(unittest.TestCase):
     def test_last_failure_kind_distinguishes_network_and_http_without_private_details(self):
+        truncated = RuntimeError('secret')
+        truncated.__cause__ = IncompleteRead(b'private response body', 1)
         for error, kind in ((URLError('secret'), 'network'),
                             (HTTPError('https://private.invalid', 403, 'secret', {}, None), 'http'),
+                            (truncated, 'http'),
+                            (RemoteDisconnected('secret'), 'network'),
                             (URLError(TimeoutError('secret')), 'timeout'),
                             (TypeError('secret'), 'other')):
             with self.subTest(kind=kind):
                 cache = Cache(retry_delay=0)
-                with self.assertLogs('opensigan.cache', level='WARNING'):
+                with self.assertLogs('opensigan.cache', level='WARNING') as captured:
                     with self.assertRaises(type(error)):
                         cache.get(('timetable', 'private-school', 'week'), lambda: (_ for _ in ()).throw(error))
                 observation = cache.observations()['timetable']
                 self.assertEqual(observation['lastFailureKind'], kind)
                 self.assertNotIn('secret', str(observation))
                 self.assertNotIn('private', str(observation))
+                self.assertNotIn('private', captured.output[0])
+                self.assertNotIn('secret', captured.output[0])
 
     def test_non_comcigan_wait_does_not_use_comcigan_budget(self):
         cache = Cache(lock_stripes=1)
