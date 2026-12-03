@@ -36,6 +36,22 @@ test('new profile restores a legacy shared link and keeps it on reload', async (
   await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
 });
 
+test('a fresh compact link shows loading before the school lookup finishes', async ({ page }) => {
+  let releaseSearch;
+  await mockApi(page, new Promise((resolve) => { releaseSearch = resolve; }));
+  await page.goto('/' + shortSharedHash());
+  const loading = page.getByRole('status').filter({ hasText: '공유 시간표를 불러오는 중이에요.' });
+  try {
+    await expect(loading).toBeVisible();
+    await expect(page.getByRole('heading', { name: '어느 학교에 다니나요?' })).toHaveCount(0);
+  } finally {
+    releaseSearch();
+  }
+  await expect(loading).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: school.name })).toBeVisible();
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+});
+
 for (const key of ['opensigan-allergies', 'opensigan-meal-preferences']) {
   test(`malformed ${key} does not prevent saved class restoration`, async ({ page }) => {
     await mockApi(page);
@@ -1229,7 +1245,7 @@ test('failed meal refresh marks retained meals stale until a retry succeeds', as
   await page.locator('#timetable-panel').getByRole('button', { name: '오늘', exact: true }).click();
   const todayMeals = page.locator('.today-meals');
   await expect(todayMeals.getByRole('alert')).toContainText('이전 급식 정보를 표시');
-  await expect(todayMeals.getByText('저장된 급식 정보예요. 최신 정보가 아닐 수 있습니다.')).toHaveCount(0);
+  await expect(todayMeals.getByText('이전에 저장한 식단을 표시하고 있어요.')).toHaveCount(0);
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await panel.getByRole('button', { name: '다시 시도' }).click();
   await expect(panel).toContainText('갱신 식단');
@@ -1419,8 +1435,7 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.getByText('열량: 650 kcal')).toBeVisible();
-  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('모든 메뉴 표시 중');
-  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
+  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('알레르기 정보: NEIS');
   const allergyWarning = page.locator('.meal-types li.warning').filter({ hasText: '계란말이' });
   await expect(allergyWarning).toContainText('⚠ 주의: 1. 난류');
   await expect(allergyWarning).toHaveCSS('border-left-color', 'rgb(196, 38, 61)');
@@ -1434,8 +1449,6 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.getByText('알레르기 관리 (1개 선택)', { exact: true }).click();
   await page.getByLabel('메뉴 표시 방식').selectOption('marked');
   await page.getByRole('button', { name: '급식', exact: true }).click();
-  await expect(page.getByText('알레르기 필터 적용 중', { exact: false })).toBeVisible();
-  await expect(page.locator('.meal-filter-note')).toContainText('선택한 알레르기 1개');
   await expect(page.getByText('계란말이(1.2)')).toBeVisible();
   await expect(page.getByText('김치볶음밥(5.6)')).toHaveCount(0);
   await page.getByRole('button', { name: '알레르기 설정', exact: true }).click();
@@ -1444,7 +1457,7 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.getByText('김치볶음밥(5.6)')).toBeVisible();
   await expect(page.getByText('계란말이(1.2)')).toHaveCount(0);
-  await expect(page.getByText(/알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요/)).toBeVisible();
+  await expect(page.getByText(/알레르기 정보: NEIS/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.getByText('김치볶음밥(5.6)')).toBeVisible();
@@ -1453,15 +1466,13 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await expect(page.getByText('검색·필터에 맞는 메뉴가 없어요.')).toBeVisible();
   await page.getByRole('searchbox', { name: '메뉴 검색' }).clear();
   await page.getByRole('button', { name: '주간 식단' }).click();
-  await expect(page.locator('#meals-panel .meal-filter-note')).toContainText('선택한 알레르기 1개');
   await expect(page.getByText('김치볶음밥(5.6)')).toBeVisible();
   await page.getByRole('button', { name: '하루 식단' }).click();
   await page.getByRole('button', { name: '알레르기 설정', exact: true }).click();
   await page.getByRole('checkbox', { name: '1. 난류' }).uncheck();
   await page.getByLabel('메뉴 표시 방식').selectOption('marked');
   await page.getByRole('button', { name: '급식', exact: true }).click();
-  await expect(page.getByText(/주의 알레르기를 선택해 주세요/)).toBeVisible();
-  await expect(page.locator('.meal-filter-note')).toContainText('선택한 알레르기 0개');
+  await expect(page.getByText(/필터에 사용할 알레르기를 선택해 주세요/)).toBeVisible();
   await expect(page.getByText('검색·필터에 맞는 메뉴가 없어요.')).toBeVisible();
   await page.getByRole('button', { name: '알레르기 설정', exact: true }).click();
   await page.getByRole('checkbox', { name: '1. 난류' }).check();
@@ -1469,7 +1480,6 @@ test('meal menu search, allergy filters, NEIS details and timetable date link wo
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole('button', { name: '다크 모드로 전환' }).click();
-  await expect(page.getByText(/알레르기 필터 적용 중/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByText('영양·원산지 정보').click();
   await expect(page.locator('.meal-source-text').first()).toContainText('탄수화물 : 90g');
@@ -1487,8 +1497,9 @@ test('active allergy filter remains visible without a selected school or meal da
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(page.locator('#meals-panel').getByText('학교를 먼저 선택해 주세요')).toBeVisible();
   const note = page.locator('.meal-filter-note');
-  await expect(note).toContainText('선택한 알레르기 0개');
-  await expect(note).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
+  await expect(note).toContainText('주의 표시 없는 메뉴만');
+  await expect(note).toContainText('필터에 사용할 알레르기를 선택해 주세요');
+  await expect(note).toContainText('알레르기 정보: NEIS');
   await page.reload();
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await expect(note).toBeVisible();
@@ -1505,6 +1516,7 @@ test('meal date remains available outside timetable range', async ({ page }) => 
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
   const panel = page.locator('#meals-panel');
+  await expect(panel.locator('.meal-filter-note')).toHaveText('알레르기 설정');
   const date = panel.getByLabel('날짜 선택');
   await date.fill('2026-12-25');
   await date.blur();
@@ -1526,8 +1538,7 @@ test('today meals show allergy status and link to settings', async ({ page }) =>
   await page.getByRole('group', { name: '시간표 보기' }).getByRole('button', { name: '오늘', exact: true }).click();
   const note = page.locator('.today-meals .meal-filter-note');
   await expect(note).toBeVisible();
-  await expect(note).toContainText('선택한 알레르기 1개');
-  await expect(note).toContainText('알레르기 정보는 NEIS 기준이며, 실제 재료는 학교에 확인하세요');
+  await expect(note).toContainText('알레르기 정보: NEIS');
   await note.getByRole('button', { name: '알레르기 설정' }).click();
   await expect(page.getByLabel('메뉴 표시 방식')).toBeFocused();
 });
@@ -1538,7 +1549,6 @@ test('active allergy filter is visible when the school has no meals', async ({ p
   await page.route('**/api/v1/meals?*', (route) => route.fulfill({ json: { meals: [], stale: false } }));
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
-  await expect(page.locator('.meal-filter-note')).toContainText('선택한 알레르기 0개');
   await expect(page.getByRole('button', { name: '알레르기 설정' })).toBeVisible();
 });
 
@@ -1597,28 +1607,11 @@ test('legacy favorites remain stored while settings search and keyboard help wor
   await expect(page.locator('.quick-class select').nth(1)).toHaveValue('1');
   await expect(page.getByRole('button', { name: '현재 학급 즐겨찾기 추가' })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('opensigan-favorites'))).toBe('[{"legacy":true}]');
-  const help = page.getByLabel('시간표 조회 범위 도움말');
-  await help.focus();
-  await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeHidden();
-  await help.press('Enter');
-  await expect(help).toHaveAttribute('aria-expanded', 'true');
-  await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeVisible();
-  await help.press('Escape');
-  await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeHidden();
-  if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
-    await page.locator('.brand').hover();
-    await help.hover();
-    await expect(help).toHaveAttribute('aria-expanded', 'true');
-    await help.press('Escape');
-    await expect(help).toHaveAttribute('aria-expanded', 'false');
-    await expect(help.locator('..').getByText(/원본 서비스가 제공하는/)).toBeHidden();
-    await page.locator('.brand').hover();
-  }
   const emptyPeriodHelp = page.getByLabel('빈 교시 도움말');
   await page.setViewportSize({ width: 320, height: 844 });
   await emptyPeriodHelp.focus();
   await emptyPeriodHelp.press('Enter');
-  const popover = emptyPeriodHelp.locator('..').getByText(/수집된 수업 기록이 없는 칸/);
+  const popover = emptyPeriodHelp.locator('..').getByText(/수업 정보가 없는 교시/);
   await expect(popover).toBeVisible();
   const bounds = await popover.boundingBox();
   expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -1936,8 +1929,7 @@ test('source lesson starts follow the selected school', async ({ page }) => {
   await expect(page.locator('#timetable-panel').getByRole('table')).toBeVisible();
   await page.locator('#timetable-panel').getByRole('button', { name: '오늘', exact: true }).click();
   await expect(page.locator('#timetable-panel .lesson-time')).toHaveText('09:00 시작');
-  await expect(page.locator('#timetable-panel .day-summary')).toContainText('종료 시각이 없어 현재·다음 수업을 확인할 수 없어요.');
-  await expect(page.locator('#timetable-panel .day-summary')).toContainText('각 교시의 시작·종료 시각을 입력해 주세요.');
+  await expect(page.locator('#timetable-panel .day-summary')).toContainText('설정에서 교시 종료 시각을 입력하면 현재·다음 수업을 볼 수 있어요.');
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await page.getByText('학교 교시 시각 설정', { exact: true }).click();
   await expect(page.getByLabel('원본 교시 시작 시각')).toContainText('1교시 09:00');
@@ -1960,7 +1952,7 @@ test('saving a missing lesson end enables the current lesson summary', async ({ 
   await page.goto('/' + sharedHash(1));
   const panel = page.locator('#timetable-panel');
   await panel.getByRole('button', { name: '오늘', exact: true }).click();
-  await expect(panel.locator('.day-summary')).toContainText('종료 시각이 없어');
+  await expect(panel.locator('.day-summary')).toContainText('설정에서 교시 종료 시각을 입력하면');
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await page.getByText('학교 교시 시각 설정', { exact: true }).click();
   await page.getByText('상세 시간 설정하기', { exact: true }).click();
@@ -1970,7 +1962,7 @@ test('saving a missing lesson end enables the current lesson summary', async ({ 
   await expect(page.getByRole('status').filter({ hasText: '교시 시각을 저장했어요' })).toBeVisible();
   await page.getByRole('button', { name: '시간표', exact: true }).click();
   await expect(panel.locator('.day-summary')).toContainText('현재 1교시');
-  await expect(panel.locator('.day-summary')).not.toContainText('종료 시각이 없어');
+  await expect(panel.locator('.day-summary')).not.toContainText('설정에서 교시 종료 시각을 입력하면');
 });
 
 test('late source timetable responses cannot replace the selected school defaults', async ({ page }) => {

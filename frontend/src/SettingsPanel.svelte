@@ -238,7 +238,7 @@
                </div>
                <details class="subject-settings">
                  <summary>{$mainLocale === 'en' ? 'Manage subject colors and display names' : '과목 색상·표시 이름 관리'}</summary>
-                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'Original subject names are unchanged. Selected colors apply when you choose “Choose colors” above.' : '원본 과목명은 바뀌지 않아요. 선택한 색상은 과목 색상에서 ‘직접 선택’을 선택하면 적용돼요.'}</p>
+                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'Select “Choose colors” above to apply your colors.' : '과목 색상을 ‘직접 선택’으로 바꾸면 설정한 색상을 쓸 수 있어요.'}</p>
                  <label class="subject-search">{$mainLocale === 'en' ? 'Search subjects' : '과목 목록 검색'}<input type="search" aria-label={$mainLocale === 'en' ? 'Search subjects' : '과목 목록 검색'} bind:value={subjectQuery} placeholder={$mainLocale === 'en' ? 'Original or display name' : '원본 이름 또는 표시 이름'} /></label>
                  {#if visibleSubjects.length}
                    <ul class="subject-list" aria-label={$mainLocale === 'en' ? 'Subject colors and display names' : '과목 색상과 표시 이름 목록'}>
@@ -254,7 +254,7 @@
                </details>
                <details class="teacher-alias-settings">
                  <summary>{$mainLocale === 'en' ? 'Manage teacher display names' : '교사 표시 이름 관리'}</summary>
-                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'Original names are unchanged. Teachers with the same name are updated together when the source does not distinguish them.' : '원본 이름은 변경하지 않아요. 이름이 같은 교사는 원본에서 구분되지 않으면 함께 적용됩니다.'}</p>
+                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'A nickname applies to teachers listed under the same name.' : '같은 이름으로 등록된 교사에게는 같은 별칭이 적용돼요.'}</p>
                  <label class="teacher-alias-search">{$mainLocale === 'en' ? 'Search teachers' : '교사 목록 검색'}<input type="search" aria-label={$mainLocale === 'en' ? 'Search teachers' : '교사 목록 검색'} bind:value={teacherAliasQuery} placeholder={$mainLocale === 'en' ? 'Original or display name' : '원본 이름 또는 표시 이름'} /></label>
                  {#if visibleAliasTeachers.length}
                    <ul class="teacher-alias-list" aria-label={$mainLocale === 'en' ? 'Teacher display names' : '교사 표시 이름 목록'}>
@@ -306,7 +306,7 @@
                {/if}
                <details class="lesson-time-detail" bind:open={lessonDetailsOpen}>
                  <summary>{$mainLocale === 'en' ? 'Set times manually' : '상세 시간 설정하기'}</summary>
-                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'Manual time edits are saved. Calculation inputs are stored separately in this browser for this school and are not included in backups. To change actual times, apply the calculated values and save.' : '직접 수정한 시각이 저장됩니다. 계산 입력은 이 학교의 브라우저에만 별도로 보관되며 백업 파일에는 포함되지 않아요. 실제 시각을 바꾸려면 계산값을 적용하고 저장해 주세요.'}</p>
+                 <p class="display-settings-hint">{$mainLocale === 'en' ? 'Apply the calculated times and save to use them. Backups include saved period times only.' : '계산 결과를 적용한 후 저장해 주세요. 백업에는 저장된 교시 시각만 담겨요.'}</p>
                <div class="lesson-time-grid">
                  {#each lessonTimePeriods as period}
                    <div class="lesson-time-row">
@@ -372,8 +372,8 @@
 .personal-export{margin:16px 0;color:var(--muted);font-size:12px;line-height:1.6}.personal-export button{min-height:44px}
 .settings-search input{min-height:44px;max-width:100%;width:100%;border:1px solid var(--line);padding:8px;background:var(--surface);color:var(--ink)}
 .settings-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.settings-results button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer}
-.settings-results button:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right}
+.settings-results button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing)}
+.settings-results button:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right;font-size:12px}
 @media(max-width:700px){.settings-search input{font-size:16px}}
 .display-settings{margin:0 0 14px;border:1px solid var(--line);padding:0 14px}
 .display-settings summary{min-height:44px;align-content:center;cursor:pointer;font-size:14px;font-weight:650}

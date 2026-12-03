@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+
+test.use({ serviceWorkers: 'block' });
+
+test('settings disclosures keep native toggling and honor reduced and disabled motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/suggestions') return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?view=settings');
+
+  const generalSettings = page.locator('#settings-panel .settings-cards > details').nth(1);
+  const summary = generalSettings.locator(':scope > summary');
+  const animationsToggle = generalSettings.locator('input[type="checkbox"]');
+  await summary.click();
+  await expect(generalSettings).toHaveAttribute('open', '');
+
+  const suggestions = page.locator('details.suggestions');
+  await expect(suggestions).toBeVisible();
+  const suggestionsSummary = suggestions.locator(':scope > summary');
+  await suggestionsSummary.click();
+  await expect(suggestions).toHaveAttribute('open', '');
+  await expect.poll(() => suggestionsSummary.evaluate((element) => getComputedStyle(element, '::after').transitionDuration)).toBe('0s');
+  await suggestionsSummary.click();
+  await expect(suggestions).not.toHaveAttribute('open', '');
+  await expect(suggestions.getByRole('searchbox')).toHaveCount(0);
+
+  await expect.poll(() => summary.evaluate((element) => getComputedStyle(element, '::after').transitionDuration)).toBe('0s');
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await animationsToggle.uncheck();
+  await expect.poll(() => summary.evaluate((element) => getComputedStyle(element, '::after').transitionDuration)).toBe('0s');
+
+  await summary.click();
+  await expect(generalSettings).not.toHaveAttribute('open', '');
+  await summary.click();
+  await expect(generalSettings).toHaveAttribute('open', '');
+  await animationsToggle.check();
+  const mealSettings = page.getByText('급식 설정', { exact: true });
+  await mealSettings.press('Enter');
+  const allergySettings = page.getByText('알레르기 관리', { exact: true });
+  await expect(allergySettings).toBeVisible();
+  await allergySettings.press('Enter');
+  await expect(page.getByLabel('메뉴 표시 방식')).toBeVisible();
+
+  await suggestionsSummary.press('Enter');
+  for (const width of [320, 390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(suggestions.getByRole('searchbox')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.getByRole('button', { name: '다크 모드로 전환' }).click();
+  await suggestions.getByRole('searchbox').fill('시간표');
+  const searchCompleted = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/suggestions' && url.searchParams.get('q') === '시간표' && response.ok();
+  });
+  await suggestions.getByRole('button', { name: '검색', exact: true }).click();
+  await searchCompleted;
+  await expect(suggestions.getByText('공개된 제안이 없어요.')).toBeVisible();
+});
+

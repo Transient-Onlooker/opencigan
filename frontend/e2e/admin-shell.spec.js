@@ -173,6 +173,62 @@ test('school usage auto refresh skips an in-flight request and stops on navigati
   await expect(page.getByRole('button', { name: '서비스 상태' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('dense route chart details fit the viewport and keep the applied period', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 320, height: 720 } });
+  try {
+    const page = await context.newPage();
+    await page.clock.install();
+    let requests = 4889;
+    const routeName = '/api/v1/timetable/' + 'long-path-'.repeat(10);
+    await page.route('**/api/v1/admin/analytics?**', (route) => {
+      const days = Number(new URL(route.request().url()).searchParams.get('days'));
+      return route.fulfill({ json: {
+        visitors: 1, sessions: 1, pageViews: 1, apiRequests: requests, periodDays: days, daily: [],
+        routes: [
+          { route: routeName, requests, errors: 0, avg_ms: 32.5, cache_observed: requests, cache_hits: requests, cache_misses: 0 },
+          { route: '/api/v1/meals', requests: 0, errors: 0, cache_observed: 0 },
+        ],
+      } });
+    });
+    await page.goto('/admin/');
+    await page.locator('#admin-token').fill('example-admin-token');
+    await page.getByRole('button', { name: '잠금 해제' }).click();
+    const chart = page.locator('.admin-chart').filter({ has: page.getByRole('heading', { name: 'API 경로별 캐시 비율 (%)', exact: true }) });
+    const hit = chart.getByRole('button', { name: /100%/ });
+    const tooltip = chart.getByRole('tooltip');
+    for (const width of [320, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 720 });
+      await hit.tap();
+      await expect(tooltip).toContainText(routeName);
+      await expect(tooltip).toContainText('최근 30일');
+      await expect(tooltip).toContainText('100%');
+      expect((await chart.locator('svg').boundingBox()).width).toBeLessThanOrEqual(660);
+      const bounds = await tooltip.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(720);
+    }
+    await chart.getByRole('button', { name: /미관측/ }).first().focus();
+    await expect(tooltip).toContainText('미관측');
+    await page.locator('#days').selectOption('7');
+    await page.locator('#load').click();
+    await expect(tooltip).toHaveCount(0);
+    await hit.hover();
+    await expect(tooltip).toContainText('최근 7일');
+    await page.locator('#auto-refresh').selectOption('60');
+    requests = 5001;
+    await page.clock.fastForward(60_000);
+    await expect(hit).toHaveAccessibleName(/5001건/);
+    await expect(tooltip).toHaveCount(0);
+    await hit.tap();
+    await expect(tooltip).toContainText('최근 7일');
+    await expect(tooltip).toContainText('적중 5001건 / 관측 5001건');
+  } finally {
+    await context.close();
+  }
+});
+
 test('admin login, charts, navigation and lock keep credentials out of URLs and storage', async ({ page }) => {
   const requests = [];
   await page.route('**/api/v1/admin/analytics?**', async (route) => {
@@ -197,6 +253,14 @@ test('admin login, charts, navigation and lock keep credentials out of URLs and 
   const analytics = page.locator('#admin-content');
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(analytics.locator('#charts svg')).toHaveCount(7);
+  const hourly = analytics.locator('.admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 API 요청', exact: true }) });
+  const mark = hourly.getByRole('button').first();
+  await mark.focus();
+  await expect(hourly.getByRole('tooltip')).toContainText('KST');
+  await mark.press('Escape');
+  await expect(hourly.getByRole('tooltip')).toHaveCount(0);
+  await mark.press('Enter');
+  await expect(hourly.getByRole('tooltip')).toBeVisible();
   await expect(analytics.locator('#metrics').getByText('미제공')).toHaveCount(7);
   expect(requests).toEqual(['Bearer example-admin-token', 'Bearer example-admin-token']);
   await page.getByRole('button', { name: '접속 로그' }).click();

@@ -22,6 +22,20 @@ button,.school-option,.footer-links a{transition:background-color .16s ease,colo
 .calendar-content details > summary::-webkit-details-marker{display:none}
 .calendar-content details > summary::after{content:"";position:absolute;inset-inline-end:5px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-50%) rotate(-45deg);transition:transform .14s ease-out;pointer-events:none}
 .calendar-content details[open] > summary::after{transform:translateY(-70%) rotate(45deg)}
+.app-shell :is(#settings-panel details,.suggestions) > summary{position:relative;display:block;list-style:none;padding-inline-end:24px}
+.app-shell :is(#settings-panel details,.suggestions) > summary::-webkit-details-marker{display:none}
+.app-shell :is(#settings-panel details,.suggestions) > summary::after{content:"";position:absolute;inset-inline-end:6px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-65%) rotate(-45deg);transition:transform var(--motion-duration) var(--motion-easing);pointer-events:none}
+.app-shell :is(#settings-panel details,.suggestions)[open] > summary::after{transform:translateY(-35%) rotate(45deg)}
+@supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  .app-shell :is(#settings-panel details,.suggestions){interpolate-size:allow-keywords}
+  .app-shell :is(#settings-panel details,.suggestions)::details-content{height:0;overflow:clip;content-visibility:hidden;transition:height var(--motion-duration) var(--motion-easing),content-visibility var(--motion-duration) allow-discrete,opacity var(--motion-duration) var(--motion-easing)}
+  .app-shell :is(#settings-panel details,.suggestions)[open]::details-content{height:auto;content-visibility:visible;opacity:1}
+  .app-shell :is(#settings-panel details,.suggestions):not([open])::details-content{opacity:0}
+  .app-shell.motion-off :is(#settings-panel details,.suggestions)::details-content{transition:none}
+  @media(prefers-reduced-motion:reduce){
+    .app-shell :is(#settings-panel details,.suggestions)::details-content{transition:none}
+  }
+}
 .app-shell :is(.calendar-menu,.view-switch) button:enabled:active{animation:control-press .08s ease-out both}
 @keyframes control-press{to{transform:translateY(1px)}}
 .skip-link{position:absolute;left:16px;top:-100px;z-index:20;padding:12px;background:var(--ink);color:var(--surface)}

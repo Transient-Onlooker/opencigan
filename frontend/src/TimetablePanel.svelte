@@ -1,7 +1,6 @@
 <script lang="ts">
   import { localizeStatus } from './main-messages';
   import Icon from './Icon.svelte';
-  import Help from './Help.svelte';
   import QuickClass from './QuickClass.svelte';
   import GradeComparison from './GradeComparison.svelte';
   import TeacherTimetable from './TeacherTimetable.svelte';
@@ -57,8 +56,6 @@
   export let periods: number[];
   export let filtered: TimetableRecord[];
   export let missingWeekdays: string[];
-  export let observedClassCount: number;
-  export let teacherNames: string[];
   export let exportTimetable: (format: 'PNG' | 'PDF') => Promise<void>;
   export let sharePng: () => Promise<void>;
   export let refreshTimetable: () => void;
@@ -83,7 +80,6 @@
            <div class="view-switch timetable-switch" role="group" aria-label={$mainLocale === 'en' ? 'Timetable view' : '시간표 보기'}><button aria-pressed={timetableView === 'today'} onclick={() => selectTimetableView('today')}><Icon name="today" /> {$mainLocale === 'en' ? 'Today' : '오늘'}</button><button aria-pressed={timetableView === 'week'} onclick={() => selectTimetableView('week')}><Icon name="week" /> {$mainLocale === 'en' ? 'This week' : '이번 주'}</button><button aria-pressed={timetableView === 'grade'} onclick={() => selectTimetableView('grade')}><Icon name="grade" /> {$mainLocale === 'en' ? `Grade ${grade}` : `${grade}학년`}</button><button aria-pressed={timetableView === 'teacher'} onclick={() => selectTimetableView('teacher')}><Icon name="teacher" /> {$mainLocale === 'en' ? 'Teacher' : '교사'}</button></div>
            {#if school}<QuickClass {grade} {classroom} {gradeOptions} {availableClasses} {tableLoading} {selectGrade} {selectClass} showClass={timetableView !== 'grade'} />{/if}
            <div class="calendar-toolbar"><button class="arrow-button" onclick={() => changeWeek(-1)} disabled={week <= current} aria-label={$mainLocale === 'en' ? 'Previous week' : '이전 주'}><Icon name="previous" /></button><div class="calendar-date" aria-live="polite">{#key timetableView === 'today' ? selectedDay : week}<strong>{timetableView === 'today' ? dateText(selectedDay, { year: 'numeric', month: 'numeric', day: 'numeric' }) : shortDate(week) + ' ~ ' + shortDate(addDays(week, weekendClasses ? 6 : 4))}</strong>{/key}</div><button class="arrow-button" onclick={() => changeWeek(1)} disabled={week >= addDays(current, 7)} aria-label={$mainLocale === 'en' ? 'Next week' : '다음 주'}><Icon name="next" /></button></div>
-           <div class="quick-class-hint">{$mainLocale === 'en' ? 'Only this week and next week are available.' : '이번 주·다음 주만 조회할 수 있어요.'} <Help label={$mainLocale === 'en' ? 'Timetable date range' : '시간표 조회 범위'} text={$mainLocale === 'en' ? 'The source service provides the current week and the following week. Timetables for the past or more distant future are unavailable.' : '원본 서비스가 제공하는 현재 주와 다음 주를 조회합니다. 과거 또는 더 먼 미래의 시간표는 제공하지 않아요.'} /></div>
           {#if tableState}<div class="notice" role="alert">{tableRefreshState === '새로고침 실패' ? ($mainLocale === 'en' ? 'Refresh failed. ' : '새로고침 실패. ') : ''}{timetable ? ($mainLocale === 'en' ? 'Showing the previous timetable. ' : '이전 시간표를 표시하고 있어요. ') : ($mainLocale === 'en' ? 'No timetable is saved for this school and week. ' : '이 학교와 주에 저장된 시간표가 없어요. ')}{localizeStatus(tableState, $mainLocale)}{tableRefreshState === '새로고침 실패' && timetableCheckedAt ? ($mainLocale === 'en' ? ' · Last checked ' : ' · 마지막 확인 ') + timeText(timetableCheckedAt, true) : ''} <button class="text-button" onclick={refreshTimetable}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Try again' : '다시 시도'}</button></div>{/if}
           {#if tableLoading && timetable}<p class="state-inline" role="status">{$mainLocale === 'en' ? 'Showing the previous timetable while checking for updates.' : '새 시간표를 확인하는 동안 이전 시간표를 표시하고 있어요.'}</p>{/if}
           <div class:today-layout={timetableView === 'today'}><div class="timetable-content">
@@ -109,14 +105,13 @@
               {:else}
                 {#if todayMeal.mealState}<div class="notice" role="alert">{$mainLocale === 'en' ? 'Could not load meals. ' : '급식을 불러오지 못했어요. '}{todayMeal.hasMeals ? ($mainLocale === 'en' ? 'Showing previous meal information. ' : '이전 급식 정보를 표시하고 있어요. ') : ''}{localizeStatus(todayMeal.mealState, $mainLocale)} <button class="text-button" onclick={() => todayMeal.loadMeals(true)}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Try again' : '다시 시도'}</button></div>{/if}
                 {#if todayMeal.mealLoading}<p role="status">{todayMeal.hasMeals ? ($mainLocale === 'en' ? 'Checking for updates while showing the previous menu.' : '이전 식단을 표시하며 확인하고 있어요.') : ($mainLocale === 'en' ? 'Loading menu…' : '식단을 불러오고 있어요.')}</p>{/if}
-                {#if todayMeal.mealsStale && todayMeal.hasMeals && !todayMeal.mealState}<p class="notice">{$mainLocale === 'en' ? 'Saved meal information may not be up to date.' : '저장된 급식 정보예요. 최신 정보가 아닐 수 있습니다.'}</p>{/if}
+                {#if todayMeal.mealsStale && todayMeal.hasMeals && !todayMeal.mealState}<p class="notice">{$mainLocale === 'en' ? 'Showing previously saved meals.' : '이전에 저장한 식단을 표시하고 있어요.'}</p>{/if}
                 {#if todayMeal.hasMeals}<MealMenu meals={todayMeal.meals} dates={[selectedDay]} {today} visibleTypes={todayMeal.visibleMealTypes} allergySelection={todayMeal.allergySelection} allergyFilter={todayMeal.mealAllergyFilter} showAllergenNumbers={todayMeal.showAllergenNumbers} timetableFrom={current} timetableTo={addDays(current, 13)} formatDate={(date) => dateText(date, { month: 'numeric', day: 'numeric', weekday: 'long' })} />{/if}
               {/if}
             </aside>
           {/if}
           </div>
            {#if timetable}<div class="freshness" aria-live="polite">{#if timetableFromDevice}<span>{$mainLocale === 'en' ? 'Timetable saved on this device · May not be up to date' : '이 기기에 저장된 시간표 · 최신 정보가 아닐 수 있어요'}</span>{:else if timetable.stale}<span>{$mainLocale === 'en' ? 'Saved timetable · May not be up to date' : '저장된 시간표 · 최신 정보가 아닐 수 있어요'}</span>{/if}<span>{$mainLocale === 'en' ? 'Source updated ' : '원본 갱신 '}{timeText(timetable.sourceUpdatedAt)}</span></div>{/if}
-           {#if timetable?.records.length}<details class="dataset-details"><summary>{$mainLocale === 'en' ? `Class data · ${observedClassCount} classes · ${teacherNames.length} teacher names` : `수업 데이터 규모 · 학급 ${observedClassCount}개 · 교사 이름 ${teacherNames.length}개`}</summary><p>{$mainLocale === 'en' ? 'Based on the selected week’s timetable.' : '선택한 주의 시간표 기준입니다.'}</p></details>{/if}
         </section>
 
 <style>
@@ -125,10 +120,6 @@
 .today-meals{display:none;min-width:0}
 @container (min-width: 900px){.today-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;align-items:start}.today-meals{display:block}.today-meals h3{font-size:17px;margin:0 0 10px}}
 .last-fetched{font-size:12px;color:var(--muted);white-space:nowrap}
-.dataset-details{margin:8px 0 0;font-size:12px;color:var(--muted)}
-.dataset-details summary{display:list-item;width:fit-content;min-height:36px;align-content:center;cursor:pointer}
-.dataset-details summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.dataset-details p{margin:0 0 8px;line-height:1.6}
 .refresh-button{display:inline-flex;align-items:center;gap:6px}
 .refresh-button svg{width:17px;height:17px;flex:none}
 .refresh-button svg.spinning{animation:refresh-spin .85s linear infinite}
