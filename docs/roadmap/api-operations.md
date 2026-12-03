@@ -99,7 +99,7 @@
 - [ ] **P2 · 분석 이벤트 저장 경합 및 pageview 503 개선 (2026-12-02 운영 보고)**: 반복되는 `analytics_unavailable` 응답으로 페이지 조회 통계의 일부 유실 가능성이 보고됐다. 당시 `backend/analytics.py`의 SQLite 연결 잠금 대기 50ms 및 pageview/API 기록의 동일 DB 쓰기를 코드로 확인했다. SQLite 쓰기 경합이 유력하나 실제 예외 종류는 미확정이며 `analytics event could not be stored` 경고는 비동기 API 기록자의 실패 로그이므로 pageview 실패와 직접 동일시하지 않는다. 격리 SQLite에서 동시 기록·잠금 유지로 재현하고 개인정보 없는 오류 분류를 보강한다. 필요시 제한된 대기·재시도 또는 쓰기 경계 개선을 적용하되 핵심 조회 응답을 분석 저장에 의존시키지 않고 큐·시간 한도와 기존 API 계약을 유지한다. 원시 기록과 일별 집계를 동일 트랜잭션으로 유지하고 불명확한 커밋 이후 재시도로 중복 집계하지 않는다. 완료 조건: 합성 동시 쓰기 테스트, 실패 및 복구 시 원시/집계 정합·이벤트 유실 관측·요청 지연/큐 제한 회귀, 배포 후 소수 운영 표본 확인. 운영 부하 테스트·기존 자료 초기화 금지.
   - [#467](https://github.com/Transient-Onlooker/opencigan/pull/467)에서 쓰기 잠금 대기를 1초로 늘리고 실제 파일 DB의 일시적 잠금 후 기록·집계 복구를 검증했다. 운영 503의 원인 확정 및 나머지 실패·부하 검증은 미완료다.
   - [#471](https://github.com/Transient-Onlooker/opencigan/pull/471)은 요청·경로를 기록하지 않는 저장 오류 분류와 잠금 시간 초과·원시/집계 원자성·복구 검사를 구현하고 CI 통과 후 병합했다. 백엔드 배포와 운영 확인은 남아 있다.
-  - [#474](https://github.com/Transient-Onlooker/opencigan/pull/474)의 파일 DB 동시 쓰기 검사에서 페이지 조회·API 원시 기록과 일별 집계가 일치했다. CI를 통과했고 병합 및 운영 표본 확인은 남아 있다.
+  - [#474](https://github.com/Transient-Onlooker/opencigan/pull/474)의 파일 DB 동시 쓰기 검사에서 페이지 조회·API 원시 기록과 일별 집계가 일치했다. CI를 통과한 변경을 QA7 일괄 반영에 포함했다. 백엔드 운영 표본 확인은 남아 있다.
 - [ ] 요청량·지연·오류 모니터링과 임계치 정책
 - [x] 캘린더 구독(.ics)에 ETag·조건부 요청을 지원해 변경되지 않은 일정의 중복 다운로드 감소 (SHA-256 ETag 및 If-None-Match 304 구현; 11/25 3차 QA에서 공식 도메인 200/304 및 캐시 헤더 실측 보고. 실캘린더 구독/갱신은 별도)
 - [x] 사용자 동의를 받은 교시 시각 URL 전달 및 `mode=timed` 일정 구현. 한국 시각 입력·표시를 유지하고 ICS는 UTC 순간으로 직렬화. 11/25 3차 QA에서 공식 도메인 timed URL 생성 확인 보고. 요일별 예외는 [#403](https://github.com/Transient-Onlooker/opencigan/pull/403)에서 사용자 동의 후 링크에 포함하도록 구현·격리 검증했다. 불완전한 시각은 기존 untimed fallback 유지. 실제 캘린더 앱 동기화는 별도 게이트.
