@@ -114,6 +114,14 @@ npm run dev
 
 시간표 연동에는 [pycomcigan](https://github.com/hegelty/pycomcigan) 기반 [프로젝트 포크](https://github.com/Transient-Onlooker/pycomcigan)의 고정된 버전을 사용합니다. 원본 시간표·급식 데이터의 이용 조건은 코드 라이선스와 별개입니다.
 
+## 공식 문의 및 연락
+
+저작권, 데이터 이용 및 서비스 운영에 관한 공식 문의와 권리자의 요청은 개발자 이메일([junuh145858@gmail.com](mailto:junuh145858@gmail.com))을 통해 접수합니다. 기관 또는 단체를 대표하는 요청은 해당 기관의 공식 이메일을 이용해 주시기 바랍니다.
+
+웹사이트의 익명 기능 제안 시스템은 기능 개선을 위한 창구이며, 공식 통지나 법적 문의를 위한 창구가 아닙니다. 제출자에게 개별 답변을 전달하는 기능도 제공하지 않습니다.
+
+공식 이메일로 접수된 요청은 발신자의 권한과 요청 내용을 확인한 후 검토하여 회신하겠습니다.
+
 ## 라이선스
 
 코드는 [AGPL-3.0-only](LICENSE)로 배포합니다. Copyright (c) 2026 Transient-Onlooker.
