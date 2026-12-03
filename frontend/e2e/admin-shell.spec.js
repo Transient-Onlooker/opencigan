@@ -202,6 +202,7 @@ test('dense route chart details fit the viewport and keep the applied period', a
       await expect(tooltip).toContainText(routeName);
       await expect(tooltip).toContainText('최근 30일');
       await expect(tooltip).toContainText('100%');
+      expect((await chart.locator('svg').boundingBox()).width).toBeLessThanOrEqual(660);
       const bounds = await tooltip.boundingBox();
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
