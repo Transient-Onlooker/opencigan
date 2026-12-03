@@ -31,6 +31,10 @@ button,.school-option,.footer-links a{transition:background-color .16s ease,colo
   .app-shell :is(#settings-panel details,.suggestions)::details-content{height:0;overflow:clip;content-visibility:hidden;transition:height var(--motion-duration) var(--motion-easing),content-visibility var(--motion-duration) allow-discrete,opacity var(--motion-duration) var(--motion-easing)}
   .app-shell :is(#settings-panel details,.suggestions)[open]::details-content{height:auto;content-visibility:visible;opacity:1}
   .app-shell :is(#settings-panel details,.suggestions):not([open])::details-content{opacity:0}
+  .app-shell.motion-off :is(#settings-panel details,.suggestions)::details-content{transition:none}
+  @media(prefers-reduced-motion:reduce){
+    .app-shell :is(#settings-panel details,.suggestions)::details-content{transition:none}
+  }
 }
 .app-shell :is(.calendar-menu,.view-switch) button:enabled:active{animation:control-press .08s ease-out both}
 @keyframes control-press{to{transform:translateY(1px)}}

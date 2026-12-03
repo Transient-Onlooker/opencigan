@@ -56,7 +56,7 @@
 {#if available}
   <details class="suggestions" bind:open>
     <summary>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</summary>
-    {#if open}
+    <div inert={!open}>
       <form class="search" onsubmit={(event) => { event.preventDefault(); void search(); }}>
         <label>{$mainLocale === 'en' ? 'Search public suggestions' : '공개 제안 검색'}<input type="search" maxlength="100" bind:value={query} /></label>
         <button type="submit" disabled={busy}><Icon name="search" /> {$mainLocale === 'en' ? 'Search' : '검색'}</button>
@@ -74,7 +74,7 @@
         <button type="submit" disabled={busy}>{$mainLocale === 'en' ? 'Send suggestion' : '제안 보내기'}</button>
       </form>
       <p role="status" aria-live="polite">{localizeStatus(status, $mainLocale)}</p>
-    {/if}
+    </div>
   </details>
 {/if}
 

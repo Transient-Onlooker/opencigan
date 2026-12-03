@@ -23,6 +23,7 @@ test('settings disclosures keep native toggling and honor reduced and disabled m
   await expect.poll(() => suggestionsSummary.evaluate((element) => getComputedStyle(element, '::after').transitionDuration)).toBe('0s');
   await suggestionsSummary.click();
   await expect(suggestions).not.toHaveAttribute('open', '');
+  await expect(suggestions.getByRole('searchbox')).toHaveCount(0);
 
   await expect.poll(() => summary.evaluate((element) => getComputedStyle(element, '::after').transitionDuration)).toBe('0s');
 
@@ -35,5 +36,22 @@ test('settings disclosures keep native toggling and honor reduced and disabled m
   await summary.click();
   await expect(generalSettings).toHaveAttribute('open', '');
   await animationsToggle.check();
+  const mealSettings = page.getByText('급식 설정', { exact: true });
+  await mealSettings.press('Enter');
+  const allergySettings = page.getByText('알레르기 관리', { exact: true });
+  await expect(allergySettings).toBeVisible();
+  await allergySettings.press('Enter');
+  await expect(page.getByLabel('메뉴 표시 방식')).toBeVisible();
+
+  await suggestionsSummary.press('Enter');
+  for (const width of [320, 390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(suggestions.getByRole('searchbox')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.getByRole('button', { name: '다크 모드로 전환' }).click();
+  await suggestions.getByRole('searchbox').fill('시간표');
+  await suggestions.getByRole('button', { name: '검색', exact: true }).click();
+  await expect(suggestions.getByText('공개된 제안이 없어요.')).toBeVisible();
 });
 
