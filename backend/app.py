@@ -201,18 +201,34 @@ def _analytics_store():
         return _analytics_instance
 
 
-def _access_log_store():
-    global _access_log_instance
+def _access_log_config():
     path = os.environ.get('OPENCIGAN_ACCESS_LOG_DB', '').strip()
     if not path:
-        return None
+        return None, None
     days = int(os.environ.get('OPENCIGAN_ACCESS_LOG_RETENTION_DAYS', '7'))
     if not 1 <= days <= 90:
         raise ValueError('접속 로그 보관 기간은 1~90일이어야 합니다')
+    return path, days
+
+
+def _access_log_store():
+    global _access_log_instance
+    path, days = _access_log_config()
+    if not path:
+        return None
     with _access_log_lock:
         if _access_log_instance is None or _access_log_instance.path != path or _access_log_instance.retention_days != days:
             _access_log_instance = AccessLogStore(path, retention_days=days)
         return _access_log_instance
+
+
+def _school_usage_access_log_store():
+    path, days = _access_log_config()
+    if not path:
+        return None
+    if path == ':memory:':
+        return _access_log_store()
+    return AccessLogStore(path, retention_days=days, read_only=True)
 
 
 def _school_name_mapping_path():
@@ -236,6 +252,13 @@ def _school_name_mapping_path():
 
 def _school_name_store():
     return _school_name_store_for_path(_school_name_mapping_path())
+
+
+def _school_usage_name_store():
+    path = _school_name_mapping_path()
+    if path is None or not os.path.exists(path):
+        return None
+    return SchoolNameStore(path, read_only=True)
 
 
 def _school_name_store_for_path(path):
@@ -427,7 +450,7 @@ def _dispatch_request(method, path, query_string, cache_instance=None, client=No
         return status, response_headers, body
     if path == '/api/v1/admin/school-usage':
         status, response_headers, body = school_usage_admin(method, query_string, request_headers, headers,
-                                                            _access_log_store, current_cache, _school_name_store)
+                                                            _school_usage_access_log_store, current_cache, _school_usage_name_store)
         response_headers.setdefault('Content-Length', str(len(body)))
         return status, response_headers, body
     if path == '/api/v1/admin/access-anomalies':

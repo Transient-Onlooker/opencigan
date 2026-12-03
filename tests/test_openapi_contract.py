@@ -45,7 +45,7 @@ class OpenApiContractTests(unittest.TestCase):
         result = {'start_day': '2026-11-21', 'end_day': '2026-11-27', 'period_days': 7, 'limit': 50,
                   'has_more': False, 'items': [{'datatype': 'timetable', 'school_id': '123:School', 'school_name': None, 'requests': 3}]}
         store = SimpleNamespace(retention_days=7, school_usage=Mock(return_value=result))
-        with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'synthetic-token'}), patch('backend.app._access_log_store', return_value=store):
+        with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'synthetic-token'}), patch('backend.app._school_usage_access_log_store', return_value=store):
             status, headers, body = dispatch_request('GET', path, 'days=7&limit=50', request_headers={'Authorization': 'Bearer synthetic-token'})
         self.assertEqual(status, 200)
         self.assertEqual(headers['Cache-Control'], 'no-store')
@@ -147,7 +147,7 @@ class OpenApiContractTests(unittest.TestCase):
         failing = SimpleNamespace(retention_days=7, school_usage=Mock(side_effect=sqlite3.OperationalError('synthetic')))
         with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'synthetic-token'}):
             for store, code in ((None, 'access_logs_disabled'), (failing, 'access_logs_unavailable')):
-                with self.subTest(code=code), patch('backend.app._access_log_store', return_value=store):
+                with self.subTest(code=code), patch('backend.app._school_usage_access_log_store', return_value=store):
                     status, headers, body = dispatch_request('GET', path, '', request_headers=auth)
                 self.assertEqual(status, 503)
                 self.assertEqual(json.loads(body)['code'], code)

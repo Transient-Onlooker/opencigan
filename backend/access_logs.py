@@ -146,7 +146,7 @@ def parse_kst_timestamp(received_at: Optional[Union[datetime, str]] = None) -> T
 class AccessLogStore:
     """SQLite store for operational access logs with automatic retention."""
 
-    def __init__(self, path: Union[str, Path] = ":memory:", retention_days: int = 7):
+    def __init__(self, path: Union[str, Path] = ":memory:", retention_days: int = 7, *, read_only: bool = False):
         if retention_days < 1:
             raise ValueError("retention_days must be at least 1")
         self.path = str(path)
@@ -155,6 +155,10 @@ class AccessLogStore:
         self._memory_anchor = None
         self._purge_lock = threading.Lock()
         self._last_purge_day = None
+        self._read_only = read_only
+
+        if read_only:
+            return
 
         if self.path == ":memory:":
             self._memory_uri = f"file:opensigan-access-{uuid.uuid4().hex}?mode=memory&cache=shared"
@@ -202,11 +206,12 @@ class AccessLogStore:
             db.commit()
 
     def _connect(self) -> sqlite3.Connection:
-        db = (
-            sqlite3.connect(self._memory_uri, uri=True, timeout=0.1)
-            if self._memory_uri
-            else sqlite3.connect(self.path, timeout=0.1)
-        )
+        if self._read_only:
+            db = sqlite3.connect(Path(self.path).absolute().as_uri() + "?mode=ro", uri=True, timeout=0.1)
+        elif self._memory_uri:
+            db = sqlite3.connect(self._memory_uri, uri=True, timeout=0.1)
+        else:
+            db = sqlite3.connect(self.path, timeout=0.1)
         db.row_factory = sqlite3.Row
         return db
 
@@ -463,7 +468,6 @@ class AccessLogStore:
         today = self._current_day()
         start_day = (date.fromisoformat(today) - timedelta(days=days - 1)).isoformat()
         with closing(self._connect()) as db:
-            self._purge_if_due(db, today)
             db.create_function("valid_school_usage_id", 2, _valid_school_usage_id, deterministic=True)
             rows = db.execute(
                 """WITH grouped AS (
