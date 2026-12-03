@@ -61,4 +61,3 @@ test('settings disclosures keep native toggling and honor reduced and disabled m
   await searchCompleted;
   await expect(suggestions.getByText('공개된 제안이 없어요.')).toBeVisible();
 });
-
