@@ -164,7 +164,7 @@ test('management link auto-authenticates via fragment, strips fragment immediate
   });
   await page.getByRole('button', { name: '관리 링크 복사' }).click();
   await expect(page.getByRole('status')).toContainText('복사');
-  await expect(page.getByText('관리 링크와 토큰은 공유하거나 북마크하지 말고 안전하게 보관하세요.', { exact: false })).toBeVisible();
+  await expect(page.getByText('관리 링크와 토큰은 본인만 보관하세요.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window._copied)).toContain(`#id=${id}&token=${token}`);
 });
 

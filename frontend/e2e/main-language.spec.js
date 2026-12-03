@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ serviceWorkers: 'block' });
+
 test('language selection persists without changing school data', async ({ page }) => {
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   await page.addInitScript((savedSchool) => {
@@ -25,11 +27,11 @@ test('language selection persists without changing school data', async ({ page }
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save or share image' }).click();
   expect((await download).suggestedFilename()).toMatch(/봄빛고등학교_Grade1_Class1.*\.png$/);
-  const dateHelp = page.getByRole('button', { name: 'Timetable date range help' });
+  const dateHelp = page.getByRole('button', { name: 'Empty period help' });
   await expect(dateHelp).toBeVisible();
-  await dateHelp.click();
+  await dateHelp.press('Enter');
   await expect(dateHelp).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
+  await dateHelp.press('Escape');
   await expect(dateHelp).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('navigation', { name: 'Calendar menu' }).getByRole('button', { name: 'Meals' }).click();
   await expect(page.getByRole('heading', { name: 'School meals' })).toBeVisible();

@@ -1239,7 +1239,7 @@ test('failed meal refresh marks retained meals stale until a retry succeeds', as
   await page.clock.setFixedTime(new Date('2026-11-09T02:31:00Z'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(panel.getByRole('alert')).toContainText('이전 급식 정보를 표시');
-  await expect(panel.getByRole('status').filter({ hasText: '저장된 급식 정보' })).toHaveCount(0);
+  await expect(panel.getByRole('status').filter({ hasText: '이전에 저장한 식단' })).toHaveCount(0);
   await expect(panel).toContainText('이전 식단');
   await page.getByRole('button', { name: '시간표', exact: true }).click();
   await page.locator('#timetable-panel').getByRole('button', { name: '오늘', exact: true }).click();
@@ -1249,7 +1249,7 @@ test('failed meal refresh marks retained meals stale until a retry succeeds', as
   await page.getByRole('button', { name: '급식', exact: true }).click();
   await panel.getByRole('button', { name: '다시 시도' }).click();
   await expect(panel).toContainText('갱신 식단');
-  await expect(panel.getByRole('status').filter({ hasText: '저장된 급식 정보' })).toHaveCount(0);
+  await expect(panel.getByRole('status').filter({ hasText: '이전에 저장한 식단' })).toHaveCount(0);
   await expect(panel.getByRole('alert')).toHaveCount(0);
 });
 
@@ -1260,7 +1260,7 @@ test('stale meal data and hidden meal types are identified on mobile and desktop
   await page.goto('/' + sharedHash(1));
   await page.getByRole('button', { name: '급식', exact: true }).click();
   const panel = page.locator('#meals-panel');
-  await expect(panel.getByRole('status').filter({ hasText: '저장된 급식 정보' })).toBeVisible();
+  await expect(panel.getByRole('status').filter({ hasText: '이전에 저장한 식단' })).toBeVisible();
   await expect(panel.getByText('표시하도록 설정한 식사에 등록된 식단이 없어요.')).toBeVisible();
   for (const width of [320, 390, 800, 1366]) {
     await page.setViewportSize({ width, height: 844 });
