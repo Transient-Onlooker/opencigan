@@ -1,6 +1,7 @@
 import { createAnalyticsCharts } from './admin-charts';
 
 interface Summary {
+  periodDays?: number;
   visitors: number; sessions: number; pageViews: number; apiRequests: number;
   apiErrorRate: number; apiAverageMs: number; droppedApiEvents: number;
   cacheStatuses?: Record<string, number>; cacheObserved?: number; failureKinds?: Record<string, number>;
@@ -149,10 +150,11 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
     event.preventDefault();
     request?.abort();
     const controller = new AbortController(); request = controller;
+    const requestedDays = Number(days.value);
     button.disabled = true; results.hidden = true; state.textContent = '통계를 불러오는 중…';
     try {
       if (!base && location.hostname.endsWith('.github.io')) throw new Error('API가 연결된 배포 주소에서 이용해 주세요.');
-      const response = await fetch(`${base}/api/v1/admin/analytics?days=${days.value}`, {
+      const response = await fetch(`${base}/api/v1/admin/analytics?days=${requestedDays}`, {
         headers: { Authorization: `Bearer ${readToken()}`, Accept: 'application/json' },
         credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
@@ -160,7 +162,7 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       if (!response.ok) throw new Error(response.status === 401 ? '관리자 토큰을 확인해 주세요.' : response.status === 429 ? '요청이 많아요. 잠시 후 다시 시도해 주세요.' : response.status === 503 ? '서버의 통계 설정이나 저장소 상태를 확인해 주세요.' : `조회에 실패했습니다. (${response.status})`);
       const data: Summary = await response.json();
       if (disposed || controller.signal.aborted) return;
-      charts.replaceChildren(...createAnalyticsCharts(data, doc));
+      charts.replaceChildren(...createAnalyticsCharts({ ...data, periodDays: data.periodDays ?? requestedDays }, doc));
       metrics.replaceChildren();
       const cache = data.cacheStatuses;
       const cacheTotal = cache && ['hit', 'miss', 'stale'].every((key) => typeof cache[key] === 'number')

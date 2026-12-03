@@ -141,6 +141,11 @@ test('uses readable integer count ticks and focusable details for dense route ch
 
   assert.ok(ticks.length > 2);
   assert.ok(ticks.every((tick) => /^\d[\d,]*$/.test(tick)), `count ticks are integers: ${ticks.join(', ')}`);
+  const grid = descendants(usageSvg, 'line').filter((node) => node.attributes.class === 'admin-chart__grid');
+  const plotWidth = Number(grid.at(-1).attributes.x1) - Number(grid[0].attributes.x1);
+  const requestBar = descendants(usageSvg, 'rect')[0];
+  const axisMaximum = Number(ticks.at(-1).replaceAll(',', ''));
+  assert.ok(Math.abs(Number(requestBar.attributes.width) / plotWidth - 4889 / axisMaximum) < 0.0001);
   assert.equal(descendants(usageSvg, 'text').some((node) => node.attributes.class === 'admin-chart__value'), false);
   const usageLabels = descendants(usageSvg, 'text').filter((node) => node.attributes.class === 'admin-chart__label').map((node) => node.textContent);
   assert.ok(usageLabels.some((label) => label.endsWith('…')));

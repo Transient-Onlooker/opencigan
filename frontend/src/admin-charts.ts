@@ -1,4 +1,5 @@
 export interface AnalyticsChartSummary {
+  periodDays?: number;
   daily?: Array<{
     day: string;
     visitors?: number | null;
@@ -107,7 +108,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
   const width = 600;
   const height = timeAxis ? 280 : 260;
   const top = 22;
-  const right = 18;
+  const right = 34;
   const bottom = 42;
   const left = timeAxis ? 48 : Math.min(210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
   const chart = svgElement(doc, 'svg', {
@@ -116,6 +117,9 @@ function makeChart(doc: Document, title: string, description: string, allData: D
   });
   chart.setAttribute('role', 'group');
   const maxValue = Math.max(1, ...data.flatMap((row) => row.values.filter((value): value is number => value !== null && Number.isFinite(value))));
+  const tickStep = integerTickStep(maxValue);
+  const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
+  const tickCount = tickMaximum / tickStep;
   const tooltip = doc.createElement('div');
   tooltip.className = 'admin-chart__tooltip';
   tooltip.setAttribute('role', 'tooltip');
@@ -160,9 +164,6 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const barWidth = Math.max(1, Math.min(12, groupWidth * 0.72 / Math.max(1, series.length)));
     const labelInterval = Math.max(1, Math.ceil(data.length / 6));
 
-    const tickStep = integerTickStep(maxValue);
-    const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
-    const tickCount = tickMaximum / tickStep;
     for (let tickIndex = 0; tickIndex <= tickCount; tickIndex += 1) {
       const y = top + plotHeight * tickIndex / tickCount;
       chart.append(svgElement(doc, 'line', { x1: String(left), y1: String(y), x2: String(width - right), y2: String(y), class: 'admin-chart__grid' }));
@@ -190,7 +191,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
           return;
         }
 
-        const barHeight = value / maxValue * plotHeight;
+        const barHeight = value / tickMaximum * plotHeight;
         if (value === 0) {
           const mark = svgElement(doc, 'circle', { cx: String(x + barWidth / 2), cy: String(top + plotHeight), r: '5', fill: item.color });
           addDetail(mark, detail);
@@ -210,9 +211,6 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     chart.setAttribute('viewBox', `0 0 ${width} ${chartHeight}`);
     const groupHeight = rowHeight / Math.max(1, series.length);
 
-  const tickStep = integerTickStep(maxValue);
-  const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
-  const tickCount = tickMaximum / tickStep;
   for (let index = 0; index <= tickCount; index += 1) {
     const x = left + plotWidth * index / tickCount;
     chart.append(svgElement(doc, 'line', { x1: String(x), y1: String(top), x2: String(x), y2: String(chartHeight - 20), class: 'admin-chart__grid' }));
@@ -239,7 +237,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
         return;
       }
 
-      const barWidth = Math.max(0, value / maxValue * plotWidth);
+      const barWidth = Math.max(0, value / tickMaximum * plotWidth);
       if (value === 0) {
         const zero = svgElement(doc, 'circle', { cx: String(left), cy: String(barY + groupHeight / 2), r: '6', fill: item.color });
         addDetail(zero, detail);
@@ -297,10 +295,12 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
     { key: 'cache_misses', label: '미스', color: '#2563eb' },
     { key: 'stale_responses', label: '이전 캐시', color: '#c2410c' },
   ];
+  const routeDetail = (route: string) => summary.periodDays ? `${route} · 최근 ${summary.periodDays}일` : route;
   const toData = (rows: Array<Record<string, unknown>>, labelKey: string, series: Series[], format: (label: string) => string): Datum[] =>
     rows.map((row) => ({
       label: format(String(row[labelKey] ?? '')),
-      detail: labelKey === 'day' ? `${String(row[labelKey] ?? '')} 00:00–24:00 KST` : kstInterval(String(row[labelKey] ?? '')),
+      detail: labelKey === 'day' ? `${String(row[labelKey] ?? '')} 00:00–24:00 KST`
+        : labelKey === 'route' ? routeDetail(String(row[labelKey] ?? '')) : kstInterval(String(row[labelKey] ?? '')),
       values: series.map(({ key }) => typeof row[key] === 'number' && Number.isFinite(row[key]) ? row[key] as number : null),
     }));
   const charts: HTMLElement[] = [];
@@ -332,7 +332,7 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
       const denominator = route.cache_observed;
       const ratio = (value: number | null | undefined) => typeof denominator === 'number' && denominator > 0 && typeof value === 'number' ? Math.round(value / denominator * 1000) / 10 : null;
       const ratioDetail = (name: string, value: number | null | undefined) => `${name} ${value ?? '자료 없음'}건 / 관측 ${denominator ?? '미제공'}건 · ${ratio(value) === null ? denominator === 0 ? '미관측' : '미제공' : `${ratio(value)}%`}`;
-      return { label: route.route, detail: route.route, seriesDetails: [ratioDetail('적중', route.cache_hits), ratioDetail('미스', route.cache_misses), ratioDetail('이전 캐시', route.stale_responses)], values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)], missingLabel: denominator === 0 ? '미관측' : denominator == null ? '미제공' : '자료 없음' };
+      return { label: route.route, detail: routeDetail(route.route), seriesDetails: [ratioDetail('적중', route.cache_hits), ratioDetail('미스', route.cache_misses), ratioDetail('이전 캐시', route.stale_responses)], values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)], missingLabel: denominator === 0 ? '미관측' : denominator == null ? '미제공' : '자료 없음' };
     });
     charts.push(makeChart(doc, 'API 경로별 캐시 비율 (%)', '분모는 캐시 상태가 기록된 응답 수이며, 분모가 0이면 미관측으로 표시합니다.', rows, rates));
   }
