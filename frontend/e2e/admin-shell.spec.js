@@ -177,13 +177,15 @@ test('dense route chart details fit the viewport and keep the applied period', a
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 320, height: 720 } });
   try {
     const page = await context.newPage();
+    await page.clock.install();
+    let requests = 4889;
     const routeName = '/api/v1/timetable/' + 'long-path-'.repeat(10);
     await page.route('**/api/v1/admin/analytics?**', (route) => {
       const days = Number(new URL(route.request().url()).searchParams.get('days'));
       return route.fulfill({ json: {
-        visitors: 1, sessions: 1, pageViews: 1, apiRequests: 4889, periodDays: days, daily: [],
+        visitors: 1, sessions: 1, pageViews: 1, apiRequests: requests, periodDays: days, daily: [],
         routes: [
-          { route: routeName, requests: 4889, errors: 0, avg_ms: 32.5, cache_observed: 4889, cache_hits: 4889, cache_misses: 0 },
+          { route: routeName, requests, errors: 0, avg_ms: 32.5, cache_observed: requests, cache_hits: requests, cache_misses: 0 },
           { route: '/api/v1/meals', requests: 0, errors: 0, cache_observed: 0 },
         ],
       } });
@@ -213,6 +215,14 @@ test('dense route chart details fit the viewport and keep the applied period', a
     await expect(tooltip).toHaveCount(0);
     await hit.hover();
     await expect(tooltip).toContainText('최근 7일');
+    await page.locator('#auto-refresh').selectOption('60');
+    requests = 5001;
+    await page.clock.fastForward(60_000);
+    await expect(hit).toHaveAccessibleName(/5001건/);
+    await expect(tooltip).toHaveCount(0);
+    await hit.tap();
+    await expect(tooltip).toContainText('최근 7일');
+    await expect(tooltip).toContainText('적중 5001건 / 관측 5001건');
   } finally {
     await context.close();
   }

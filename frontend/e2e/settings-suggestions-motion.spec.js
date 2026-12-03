@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ serviceWorkers: 'block' });
+
 test('settings disclosures keep native toggling and honor reduced and disabled motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/**', (route) => {
@@ -51,7 +53,12 @@ test('settings disclosures keep native toggling and honor reduced and disabled m
   }
   await page.getByRole('button', { name: '다크 모드로 전환' }).click();
   await suggestions.getByRole('searchbox').fill('시간표');
+  const searchCompleted = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/suggestions' && url.searchParams.get('q') === '시간표' && response.ok();
+  });
   await suggestions.getByRole('button', { name: '검색', exact: true }).click();
+  await searchCompleted;
   await expect(suggestions.getByText('공개된 제안이 없어요.')).toBeVisible();
 });
 
