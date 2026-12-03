@@ -37,7 +37,9 @@ class SharedAdminAuthTests(unittest.TestCase):
                 "backend.app._api_recorder", api_recorder
             ), patch("backend.app._history_store", return_value=history_store), patch(
                 "backend.app._access_log_store", return_value=access_log_store
-            ), patch("backend.app._suggestion_store", return_value=suggestion_store):
+            ), patch("backend.app._school_usage_access_log_store", return_value=access_log_store), patch(
+                "backend.app._suggestion_store", return_value=suggestion_store
+            ):
                 for path, query in routes:
                     with self.subTest(path=path, credential="shared"):
                         status, _, _ = dispatch_request(

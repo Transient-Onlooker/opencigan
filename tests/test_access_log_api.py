@@ -1,11 +1,16 @@
 import json
+import sqlite3
+import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from backend.app import dispatch_request
 from backend.access_logs import AccessLogRecorder, AccessLogStore, SEOUL
 from backend.cache import Cache
+from backend.school_name_store import SchoolNameStore
 
 
 class AccessLogApiTests(unittest.TestCase):
@@ -186,7 +191,7 @@ class AccessLogApiTests(unittest.TestCase):
                 'grade': '2', 'class_nm': '3',
             }, received_at=received_at)
 
-        with patch('backend.app._access_log_store', return_value=store), patch.dict(
+        with patch('backend.app._school_usage_access_log_store', return_value=store), patch.dict(
             'os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}
         ):
             status, headers, body = dispatch_request(
@@ -229,7 +234,7 @@ class AccessLogApiTests(unittest.TestCase):
         ], 'stale': False})
 
         with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}), patch(
-            'backend.app._access_log_store', return_value=store
+            'backend.app._school_usage_access_log_store', return_value=store
         ):
             status, _, body = dispatch_request(
                 'GET', '/api/v1/admin/school-usage', '', cache_instance=cache,
@@ -254,7 +259,7 @@ class AccessLogApiTests(unittest.TestCase):
         ], 'stale': False})
         with patch('backend.cache.time.monotonic', return_value=10**12), patch.dict(
             'os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}
-        ), patch('backend.app._access_log_store', return_value=store):
+        ), patch('backend.app._school_usage_access_log_store', return_value=store):
             status, _, body = dispatch_request(
                 'GET', '/api/v1/admin/school-usage', '', cache_instance=cache,
                 request_headers={'Authorization': 'Bearer test-secret'},
@@ -266,7 +271,7 @@ class AccessLogApiTests(unittest.TestCase):
         store = AccessLogStore(':memory:', retention_days=7)
         self.addCleanup(store.close)
         with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}), patch(
-            'backend.app._access_log_store', return_value=store
+            'backend.app._school_usage_access_log_store', return_value=store
         ):
             auth = {'Authorization': 'Bearer test-secret'}
             self.assertEqual(dispatch_request('GET', '/api/v1/admin/school-usage', '')[0], 401)
@@ -274,9 +279,45 @@ class AccessLogApiTests(unittest.TestCase):
                 with self.subTest(query=query):
                     self.assertEqual(dispatch_request('GET', '/api/v1/admin/school-usage', query, request_headers=auth)[0], 400)
         with patch.dict('os.environ', {'OPENCIGAN_ADMIN_TOKEN': 'test-secret'}), patch(
-            'backend.app._access_log_store', return_value=None
+            'backend.app._school_usage_access_log_store', return_value=None
         ):
             self.assertEqual(dispatch_request('GET', '/api/v1/admin/school-usage', '', request_headers=auth)[0], 503)
+
+    def test_school_usage_does_not_create_or_purge_persistent_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory) / 'access # log.sqlite3'
+            names = Path(directory) / 'school names.sqlite3'
+            env = {
+                'OPENCIGAN_ACCESS_LOG_DB': str(logs),
+                'OPENCIGAN_SCHOOL_MAPPING_DB': str(names),
+                'OPENCIGAN_ADMIN_TOKEN': 'test-secret',
+            }
+            with patch.dict('os.environ', env):
+                auth = {'Authorization': 'Bearer test-secret'}
+                path = '/api/v1/admin/school-usage'
+                self.assertEqual(dispatch_request('GET', path, '', request_headers=auth)[0], 503)
+                self.assertFalse(logs.exists())
+                store = AccessLogStore(logs)
+                store.record({'datatype': 'timetable', 'school_id': '1234:Example High'})
+                self.assertEqual(dispatch_request('GET', path, '', request_headers=auth)[0], 200)
+                self.assertFalse(names.exists())
+                SchoolNameStore(names).observe('timetable', [
+                    {'id': '1234:Example High', 'name': 'Example High'},
+                    {'id': '4321:Expired High', 'name': 'Expired High'},
+                ])
+                with closing(sqlite3.connect(logs)) as db, db:
+                    db.execute("INSERT INTO access_logs(timestamp, day, client_ip, method, route, school_id, datatype, status, duration_ms, origin_class) VALUES ('2000-01-01', '2000-01-01', '', 'GET', '/api/v1/timetable', '4321:Expired High', 'timetable', 200, 1, 'unknown')")
+                with closing(sqlite3.connect(names)) as db, db:
+                    db.execute("UPDATE school_names SET observed_at='2000-01-01' WHERE school_id='4321:Expired High'")
+                status, _, body = dispatch_request('GET', path, 'days=7', request_headers=auth)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['items'], [
+                    {'datatype': 'timetable', 'school_id': '1234:Example High', 'school_name': 'Example High', 'requests': 1},
+                ])
+                with closing(sqlite3.connect(logs)) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM access_logs").fetchone()[0], 2)
+                with closing(sqlite3.connect(names)) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM school_names").fetchone()[0], 2)
 
     def test_school_usage_limit_counts_only_exactly_valid_ids(self):
         store = AccessLogStore(':memory:', retention_days=7)

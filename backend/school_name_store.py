@@ -22,11 +22,14 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 class SchoolNameStore:
     """Store successful, validated upstream search observations in SQLite."""
 
-    def __init__(self, path):
+    def __init__(self, path, *, read_only=False):
         self.path = str(path)
         self._memory_uri = None
         self._memory_anchor = None
         self._lock = threading.RLock()
+        self._read_only = read_only
+        if read_only:
+            return
         if self.path == ":memory:":
             self._memory_uri = f"file:school-names-{uuid.uuid4().hex}?mode=memory&cache=shared"
             self._memory_anchor = sqlite3.connect(self._memory_uri, uri=True)
@@ -56,7 +59,9 @@ class SchoolNameStore:
             db.execute("CREATE INDEX IF NOT EXISTS school_names_observed_at ON school_names(observed_at)")
 
     def _connect(self):
-        if self._memory_uri:
+        if self._read_only:
+            db = sqlite3.connect(Path(self.path).absolute().as_uri() + "?mode=ro", uri=True, timeout=10, isolation_level=None)
+        elif self._memory_uri:
             db = sqlite3.connect(self._memory_uri, uri=True, timeout=10, isolation_level=None)
         else:
             db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -199,9 +204,10 @@ class SchoolNameStore:
         result = {}
         conflicts = set()
         with self._lock, closing(self._connect()) as db:
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN" if self._read_only else "BEGIN IMMEDIATE")
             try:
-                self._purge_expired(db, now)
+                if not self._read_only:
+                    self._purge_expired(db, now)
                 for datatype, school_ids in requested.items():
                     for school_id in school_ids:
                         row = db.execute(
