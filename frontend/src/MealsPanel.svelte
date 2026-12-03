@@ -62,7 +62,7 @@
            {:else}
             {#if mealState}<div class="notice" role="alert"><strong>{$mainLocale === 'en' ? 'Could not load meals.' : '급식을 불러오지 못했어요.'}</strong> {hasMeals ? ($mainLocale === 'en' ? 'Showing previously loaded meals. ' : '이전 급식 정보를 표시하고 있어요. ') : ($mainLocale === 'en' ? 'No meal information is available. ' : '표시할 급식 정보가 없어요. ')}{localizeStatus(mealState, $mainLocale)} <button class="text-button" onclick={() => loadMeals(true)}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Retry' : '다시 시도'}</button></div>{/if}
             {#if mealLoading && hasMeals}<p class="state-inline" role="status">{$mainLocale === 'en' ? 'Showing previous meals while checking for updates.' : '새 식단을 확인하는 동안 이전 식단을 표시하고 있어요.'}</p>{/if}
-            {#if mealsStale && hasMeals && !mealState}<p class="notice" role="status">{$mainLocale === 'en' ? 'Saved meal information may not be up to date.' : '저장된 급식 정보예요. 최신 정보가 아닐 수 있습니다.'}</p>{/if}
+            {#if mealsStale && hasMeals && !mealState}<p class="notice" role="status">{$mainLocale === 'en' ? 'Showing previously saved meals.' : '이전에 저장한 식단을 표시하고 있어요.'}</p>{/if}
             {#if mealLoading && !hasMeals}<div class="state-message" role="status">{$mainLocale === 'en' ? 'Loading meals…' : '식단을 불러오고 있어요.'}</div>
             {:else if hasMeals}
                <MealMenu

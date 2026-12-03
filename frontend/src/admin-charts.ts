@@ -38,13 +38,28 @@ export interface AnalyticsChartSummary {
   }>;
 }
 
-type Datum = { label: string; values: Array<number | null>; missingLabel?: string };
+type Datum = { label: string; values: Array<number | null>; missingLabel?: string; detail?: string; seriesDetails?: string[] };
 type Series = { key: string; label: string; color: string };
 
 const SVG = 'http://www.w3.org/2000/svg';
 const numberFormat = new Intl.NumberFormat('ko-KR');
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul' });
 const hourFormat = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul' });
+const fullKstFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul' });
+
+function kstInterval(hour: string): string {
+  const start = new Date(hour);
+  if (Number.isNaN(start.valueOf())) return hour;
+  return `${fullKstFormat.format(start)}–${fullKstFormat.format(new Date(start.valueOf() + 3600000))} KST`;
+}
+
+function integerTickStep(maxValue: number): number {
+  const roughStep = maxValue / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, roughStep)));
+  const normalized = roughStep / magnitude;
+  const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return nice * magnitude;
+}
 
 function kstDate(day: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
@@ -99,7 +114,44 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     class: `admin-chart__svg${timeAxis ? ' admin-chart__svg--time' : ''}`, viewBox: `0 0 ${width} ${height}`, role: 'img',
     'aria-label': `${title}. ${description}`,
   });
+  chart.setAttribute('role', 'group');
   const maxValue = Math.max(1, ...data.flatMap((row) => row.values.filter((value): value is number => value !== null && Number.isFinite(value))));
+  const tooltip = doc.createElement('div');
+  tooltip.className = 'admin-chart__tooltip';
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.hidden = true;
+  const hideTooltip = () => { tooltip.hidden = true; tooltip.textContent = ''; };
+  const showTooltip = (target: SVGElement, text: string, x?: number, y?: number) => {
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const bounds = target.getBoundingClientRect();
+    const viewportWidth = doc.defaultView?.innerWidth ?? 1024;
+    const viewportHeight = doc.defaultView?.innerHeight ?? 768;
+    const tooltipBounds = tooltip.getBoundingClientRect();
+    const left = x ?? bounds.left;
+    const preferredTop = y ?? bounds.bottom + 8;
+    const top = preferredTop + tooltipBounds.height <= viewportHeight - 8 ? preferredTop : bounds.top - tooltipBounds.height - 8;
+    tooltip.style.left = `${Math.max(8, Math.min(left, viewportWidth - tooltipBounds.width - 8))}px`;
+    tooltip.style.top = `${Math.max(8, Math.min(top, viewportHeight - tooltipBounds.height - 8))}px`;
+  };
+  const addDetail = (mark: SVGElement, text: string) => {
+    mark.setAttribute('tabindex', '0');
+    mark.setAttribute('role', 'button');
+    mark.setAttribute('aria-label', text);
+    mark.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showTooltip(mark, text, event.clientX + 12, event.clientY + 12); });
+    mark.addEventListener('pointermove', (event) => { if (event.pointerType === 'mouse') showTooltip(mark, text, event.clientX + 12, event.clientY + 12); });
+    mark.addEventListener('pointerleave', hideTooltip);
+    mark.addEventListener('focus', () => showTooltip(mark, text));
+    mark.addEventListener('blur', hideTooltip);
+    mark.addEventListener('click', () => showTooltip(mark, text));
+    mark.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') hideTooltip();
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        showTooltip(mark, text);
+      }
+    });
+  };
 
   if (timeAxis) {
     const plotWidth = width - left - right;
@@ -108,11 +160,14 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const barWidth = Math.max(1, Math.min(12, groupWidth * 0.72 / Math.max(1, series.length)));
     const labelInterval = Math.max(1, Math.ceil(data.length / 6));
 
-    for (let tickIndex = 0; tickIndex <= 4; tickIndex += 1) {
-      const y = top + plotHeight * tickIndex / 4;
+    const tickStep = integerTickStep(maxValue);
+    const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
+    const tickCount = tickMaximum / tickStep;
+    for (let tickIndex = 0; tickIndex <= tickCount; tickIndex += 1) {
+      const y = top + plotHeight * tickIndex / tickCount;
       chart.append(svgElement(doc, 'line', { x1: String(left), y1: String(y), x2: String(width - right), y2: String(y), class: 'admin-chart__grid' }));
       const tick = svgElement(doc, 'text', { x: String(left - 8), y: String(y + 4), 'text-anchor': 'end', class: 'admin-chart__tick' });
-      tick.textContent = numberFormat.format(maxValue * (4 - tickIndex) / 4);
+      tick.textContent = numberFormat.format(tickMaximum - tickStep * tickIndex);
       chart.append(tick);
     }
 
@@ -128,69 +183,77 @@ function makeChart(doc: Document, title: string, description: string, allData: D
       series.forEach((item, seriesIndex) => {
         const value = row.values[seriesIndex];
         const x = groupStart + seriesIndex * barWidth;
+        const detail = `${row.detail ?? row.label} · ${row.seriesDetails?.[seriesIndex] ?? `${item.label} · ${value === null || !Number.isFinite(value) ? row.missingLabel ?? '자료 없음' : numberFormat.format(value)}`}`;
         if (value === null || !Number.isFinite(value)) {
-          const text = `${row.label} ${item.label}: ${row.missingLabel ?? '자료 없음'}`;
-          const missing = svgElement(doc, 'line', { x1: String(x), x2: String(x + barWidth), y1: String(top + plotHeight - 4), y2: String(top + plotHeight), stroke: item.color, 'aria-label': text });
-          const hint = svgElement(doc, 'title'); hint.textContent = text; missing.append(hint); chart.append(missing);
+          const missing = svgElement(doc, 'line', { x1: String(x), x2: String(x + Math.max(barWidth, 8)), y1: String(top + plotHeight - 4), y2: String(top + plotHeight), stroke: item.color, 'stroke-width': '8' });
+          addDetail(missing, detail); chart.append(missing);
           return;
         }
 
         const barHeight = value / maxValue * plotHeight;
         if (value === 0) {
-          const mark = svgElement(doc, 'circle', { cx: String(x + barWidth / 2), cy: String(top + plotHeight), r: '3', fill: item.color, 'aria-label': `${row.label} ${item.label}: 0` });
+          const mark = svgElement(doc, 'circle', { cx: String(x + barWidth / 2), cy: String(top + plotHeight), r: '5', fill: item.color });
+          addDetail(mark, detail);
           const hint = svgElement(doc, 'title'); hint.textContent = `${row.label} ${item.label}: 0`; mark.append(hint); chart.append(mark);
         } else {
           const text = `${row.label} ${item.label}: ${numberFormat.format(value)}`;
-          const bar = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - barHeight), width: String(barWidth), height: String(barHeight), fill: item.color, 'aria-label': text });
+          const bar = svgElement(doc, 'rect', { x: String(x), y: String(top + plotHeight - barHeight), width: String(Math.max(6, barWidth)), height: String(barHeight), fill: item.color });
+          addDetail(bar, detail);
           const hint = svgElement(doc, 'title'); hint.textContent = text; bar.append(hint); chart.append(bar);
         }
       });
     });
   } else {
     const plotWidth = width - left - right;
-    const rowHeight = Math.min(28, Math.max(18, 20 / Math.max(1, series.length)));
+    const rowHeight = Math.max(36, series.length * 14);
     const chartHeight = top + Math.max(1, data.length) * rowHeight + bottom;
     chart.setAttribute('viewBox', `0 0 ${width} ${chartHeight}`);
     const groupHeight = rowHeight / Math.max(1, series.length);
 
-  for (let index = 0; index <= 4; index += 1) {
-    const x = left + plotWidth * index / 4;
+  const tickStep = integerTickStep(maxValue);
+  const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
+  const tickCount = tickMaximum / tickStep;
+  for (let index = 0; index <= tickCount; index += 1) {
+    const x = left + plotWidth * index / tickCount;
     chart.append(svgElement(doc, 'line', { x1: String(x), y1: String(top), x2: String(x), y2: String(chartHeight - 20), class: 'admin-chart__grid' }));
     const tick = svgElement(doc, 'text', { x: String(x), y: String(chartHeight - 4), 'text-anchor': 'middle', class: 'admin-chart__tick' });
-    tick.textContent = numberFormat.format(maxValue * index / 4);
+    tick.textContent = numberFormat.format(tickStep * index);
     chart.append(tick);
   }
 
   data.forEach((row, rowIndex) => {
     const y = top + rowIndex * rowHeight;
     const label = svgElement(doc, 'text', { x: String(left - 10), y: String(y + rowHeight / 2 + 4), 'text-anchor': 'end', class: 'admin-chart__label' });
-    label.textContent = row.label;
+    const maxLabelCharacters = Math.max(8, Math.floor((left - 20) / 7));
+    label.textContent = row.label.length > maxLabelCharacters ? `${row.label.slice(0, maxLabelCharacters - 1)}…` : row.label;
     chart.append(label);
 
     series.forEach((item, seriesIndex) => {
       const value = row.values[seriesIndex];
       const barY = y + seriesIndex * groupHeight + 1;
+      const detail = `${row.detail ?? row.label} · ${row.seriesDetails?.[seriesIndex] ?? `${item.label} · ${value === null || !Number.isFinite(value) ? row.missingLabel ?? '자료 없음' : `${numberFormat.format(value)}${title.includes('(%)') ? '%' : title.includes('(ms)') ? ' ms' : ''}`}`}`;
       if (value === null || !Number.isFinite(value)) {
-        const missing = svgElement(doc, 'text', { x: String(left + 4), y: String(barY + groupHeight - 3), class: 'admin-chart__missing' });
-        missing.textContent = `${item.label}: ${row.missingLabel ?? '자료 없음'}`;
+        const missing = svgElement(doc, 'line', { x1: String(left), x2: String(left + Math.max(12, plotWidth * 0.025)), y1: String(barY + groupHeight / 2), y2: String(barY + groupHeight / 2), stroke: item.color, 'stroke-width': '8', class: 'admin-chart__missing-hit' });
+        addDetail(missing, detail);
         chart.append(missing);
         return;
       }
 
       const barWidth = Math.max(0, value / maxValue * plotWidth);
       if (value === 0) {
-        chart.append(svgElement(doc, 'circle', { cx: String(left), cy: String(barY + (groupHeight - 6) / 2), r: '3', fill: item.color, 'aria-label': `${row.label} ${item.label}: 0` }));
+        const zero = svgElement(doc, 'circle', { cx: String(left), cy: String(barY + groupHeight / 2), r: '6', fill: item.color });
+        addDetail(zero, detail);
+        chart.append(zero);
       } else {
-        chart.append(svgElement(doc, 'rect', { x: String(left), y: String(barY), width: String(barWidth), height: String(Math.max(2, groupHeight - 6)), rx: '2', fill: item.color, 'aria-label': `${row.label} ${item.label}: ${numberFormat.format(value)}` }));
+        const bar = svgElement(doc, 'rect', { x: String(left), y: String(barY), width: String(barWidth), height: String(Math.max(6, groupHeight - 4)), rx: '2', fill: item.color });
+        addDetail(bar, detail);
+        chart.append(bar);
       }
-      const valueLabel = svgElement(doc, 'text', { x: String(Math.min(width - right, left + barWidth + 5)), y: String(barY + groupHeight - 1), class: 'admin-chart__value' });
-      valueLabel.textContent = numberFormat.format(value);
-      chart.append(valueLabel);
     });
   });
   }
 
-  section.append(heading, legend, chart);
+  section.append(heading, legend, chart, tooltip);
   if (timeAxis && allData.length > pageSize) {
     const controls = doc.createElement('nav');
     controls.setAttribute('aria-label', `${title} 기간 선택`);
@@ -237,6 +300,7 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
   const toData = (rows: Array<Record<string, unknown>>, labelKey: string, series: Series[], format: (label: string) => string): Datum[] =>
     rows.map((row) => ({
       label: format(String(row[labelKey] ?? '')),
+      detail: labelKey === 'day' ? `${String(row[labelKey] ?? '')} 00:00–24:00 KST` : kstInterval(String(row[labelKey] ?? '')),
       values: series.map(({ key }) => typeof row[key] === 'number' && Number.isFinite(row[key]) ? row[key] as number : null),
     }));
   const charts: HTMLElement[] = [];
@@ -246,6 +310,7 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
   if (summary.cacheHourly) {
     const cacheData = summary.cacheHourly.map((row) => ({
       label: kstHour(row.hour),
+      detail: kstInterval(row.hour),
       values: typeof row.cache_observed === 'number' && row.cache_observed > 0
         ? [row.cache_hits ?? null, row.cache_misses ?? null, row.stale_responses ?? null]
         : cacheSeries.map(() => null),
@@ -256,7 +321,7 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
     charts.push(makeChart(doc, '시간별 캐시 응답 (최근 24시간)', '이전 서버의 최근 24시간 자료입니다. 관측 분모는 제공되지 않습니다.', toData(summary.apiHourly, 'hour', cacheSeries, kstHour), cacheSeries, true));
   }
   if (summary.apiHourly) {
-    const errors = summary.apiHourly.map((row) => ({ label: kstHour(row.hour), values: [typeof row.requests === 'number' && row.requests > 0 && typeof row.errors === 'number' ? Math.round(row.errors / row.requests * 1000) / 10 : null] }));
+    const errors = summary.apiHourly.map((row) => ({ label: kstHour(row.hour), detail: kstInterval(row.hour), seriesDetails: [`오류 ${row.errors ?? '자료 없음'} / 요청 ${row.requests ?? '자료 없음'}건 · ${typeof row.errors === 'number' && typeof row.requests === 'number' && row.requests > 0 ? `${Math.round(row.errors / row.requests * 1000) / 10}%` : '자료 없음'}`], values: [typeof row.requests === 'number' && row.requests > 0 && typeof row.errors === 'number' ? Math.round(row.errors / row.requests * 1000) / 10 : null] }));
     charts.push(makeChart(doc, '시간별 API 오류율 (%)', '각 시간의 오류 응답 수를 전체 API 요청 수로 나눈 값입니다.', errors, [{ key: 'rate', label: '오류율 %', color: '#dc2626' }], true));
   }
   if (summary.routes) charts.push(makeChart(doc, 'API 경로별 이용', '경로별 요청과 오류 수입니다. 자료 누락은 0과 구별합니다.', toData(summary.routes, 'route', routeSeries, (label) => label), routeSeries));
@@ -266,7 +331,8 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
     const rows = summary.routes.map((route) => {
       const denominator = route.cache_observed;
       const ratio = (value: number | null | undefined) => typeof denominator === 'number' && denominator > 0 && typeof value === 'number' ? Math.round(value / denominator * 1000) / 10 : null;
-      return { label: route.route, values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)], missingLabel: denominator === 0 ? '미관측' : denominator == null ? '미제공' : '자료 없음' };
+      const ratioDetail = (name: string, value: number | null | undefined) => `${name} ${value ?? '자료 없음'}건 / 관측 ${denominator ?? '미제공'}건 · ${ratio(value) === null ? denominator === 0 ? '미관측' : '미제공' : `${ratio(value)}%`}`;
+      return { label: route.route, detail: route.route, seriesDetails: [ratioDetail('적중', route.cache_hits), ratioDetail('미스', route.cache_misses), ratioDetail('이전 캐시', route.stale_responses)], values: [ratio(route.cache_hits), ratio(route.cache_misses), ratio(route.stale_responses)], missingLabel: denominator === 0 ? '미관측' : denominator == null ? '미제공' : '자료 없음' };
     });
     charts.push(makeChart(doc, 'API 경로별 캐시 비율 (%)', '분모는 캐시 상태가 기록된 응답 수이며, 분모가 0이면 미관측으로 표시합니다.', rows, rates));
   }

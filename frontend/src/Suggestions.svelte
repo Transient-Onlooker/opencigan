@@ -79,11 +79,19 @@
 {/if}
 
 <style>
-  .suggestions{margin:4px 0 0;max-width:600px;min-width:0;overflow-wrap:anywhere}
-  summary{cursor:pointer;font-size:14px;font-weight:650;min-height:44px;align-content:center}
-  form,label{display:grid;gap:8px} form{margin:12px 0} label{font-weight:600}
-  input,textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit}
-  button{min-height:44px;padding:8px 12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
-  button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-  button:disabled{opacity:.6;cursor:wait} ul{list-style:none;padding:0} li{border-top:1px solid var(--line);padding:12px 0} li p{white-space:pre-wrap} small{color:var(--muted)}
+  .suggestions{margin:8px 0 0;max-width:600px;min-width:0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
+  summary{cursor:pointer;font-size:14px;font-weight:650;min-height:48px;align-content:center}
+  form,label{display:grid;gap:6px} form{margin:12px 0 20px} label{font-size:13px;font-weight:650;color:var(--muted)}
+  input,textarea{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+  textarea{resize:vertical}
+  input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  button{min-height:44px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:650;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing),color var(--motion-duration) var(--motion-easing),border-color var(--motion-duration) var(--motion-easing)}
+  button:hover:not(:disabled){background:var(--soft);border-color:var(--ink)}
+  button:active:not(:disabled){background:var(--ink);color:var(--surface)}
+  button:disabled{opacity:.6;cursor:wait} ul{list-style:none;padding:0;margin:12px 0} li{border-top:1px solid var(--line);padding:12px 0} li p{white-space:pre-wrap;margin:4px 0} small{color:var(--muted);font-size:12px}
+  .submit{border-top:1px solid var(--line);padding-top:16px}
+  .submit h3{font-size:16px}
+  .submit p{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0}
+  .search button{justify-self:start}
+  @media(max-width:500px){.search button{width:100%}}
 </style>

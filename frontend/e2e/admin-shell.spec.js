@@ -197,6 +197,14 @@ test('admin login, charts, navigation and lock keep credentials out of URLs and 
   const analytics = page.locator('#admin-content');
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(analytics.locator('#charts svg')).toHaveCount(7);
+  const hourly = analytics.locator('.admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 API 요청', exact: true }) });
+  const mark = hourly.getByRole('button').first();
+  await mark.focus();
+  await expect(hourly.getByRole('tooltip')).toContainText('KST');
+  await mark.press('Escape');
+  await expect(hourly.getByRole('tooltip')).toHaveCount(0);
+  await mark.press('Enter');
+  await expect(hourly.getByRole('tooltip')).toBeVisible();
   await expect(analytics.locator('#metrics').getByText('미제공')).toHaveCount(7);
   expect(requests).toEqual(['Bearer example-admin-token', 'Bearer example-admin-token']);
   await page.getByRole('button', { name: '접속 로그' }).click();
