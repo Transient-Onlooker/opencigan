@@ -37,6 +37,15 @@ def write_atomic(path, content):
         temporary.unlink(missing_ok=True)
 
 
+def remove_journal(path):
+    path.unlink(missing_ok=True)
+    directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def probe(port, path, params, token=None):
     url = "http://127.0.0.1:" + str(port) + path + "?" + urlencode(params)
     headers = {"Authorization": "Bearer " + token} if token else {}
@@ -116,7 +125,7 @@ def recover_interrupted(root, school, week):
         home = Path.home()
         targets = [home / ".config/systemd/user/opencigan-internal.service.d/10-pycomcigan.conf",
                    home / ".config/systemd/user/opensigan.service.d/10-pycomcigan.conf"]
-        if any(target.is_symlink() for target in targets):
+        if any(target.is_symlink() or target.parent.is_symlink() for target in targets):
             raise ValueError("Unsafe systemd drop-in")
         current = root / "current"
         if current.exists() and not current.is_symlink():
@@ -151,7 +160,7 @@ def recover_interrupted(root, school, week):
             "activeSha": old_sha, "success": True, "verification": {"internal": True, "public": True}, "pinSync": "not_started"}
         state["lastAttempt"] = {"phase": "activation_interrupted", "rollback": True}
         write_atomic(root / "deployment-status.json", json.dumps(state) + "\n")
-        journal.unlink()
+        remove_journal(journal)
         return True
 
 
@@ -213,7 +222,7 @@ def _activate(tag, sha, root, school, week, *, previous_state=None):
                home / ".config/systemd/user/opensigan.service.d/10-pycomcigan.conf"]
     snapshots = {}
     for target in targets:
-        if target.is_symlink():
+        if target.is_symlink() or target.parent.is_symlink():
             raise ValueError("Unsafe systemd drop-in")
         snapshots[target] = target.read_text(encoding="utf-8") if target.exists() else None
     token_path = home / ".config/opencigan/internal.env"
@@ -256,7 +265,7 @@ def _activate(tag, sha, root, school, week, *, previous_state=None):
         state["verification"]["public"] = True
         state.update(activeSha=sha, success=True)
         write_atomic(state_file, json.dumps(state, ensure_ascii=False) + "\n")
-        journal.unlink()
+        remove_journal(journal)
     except BaseException:
         state.update(activeSha=old_sha, success=False)
         if switched:
@@ -298,9 +307,9 @@ def _activate(tag, sha, root, school, week, *, previous_state=None):
             if errors:
                 state["rollbackErrors"] = errors
             else:
-                journal.unlink(missing_ok=True)
+                remove_journal(journal)
         else:
-            journal.unlink(missing_ok=True)
+            remove_journal(journal)
         state["phase"] = "activation_failed"
         raise
     finally:

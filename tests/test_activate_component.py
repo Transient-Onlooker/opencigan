@@ -77,6 +77,22 @@ class ActivateComponentTests(unittest.TestCase):
         self.assertTrue(journal.exists())
         self.assertNotIn(("restart", "opensigan.service"), [call.args for call in systemctl.call_args_list])
 
+    @patch("deploy.activate_component.systemctl")
+    def test_recovery_rejects_symlinked_dropin_directory(self, systemctl):
+        old = self.root / ("c" * 40)
+        old.mkdir()
+        journal = self.root / "activation-journal.json"
+        journal.write_text(json.dumps({"previous": str(old), "oldSha": old.name,
+                                       "dropins": [None, None], "previousState": None}))
+        user_dir = self.home / ".config/systemd/user"
+        user_dir.mkdir(parents=True)
+        (user_dir / "opencigan-internal.service.d").symlink_to(self.root, target_is_directory=True)
+        with patch("deploy.activate_component.Path.home", return_value=self.home):
+            with self.assertRaisesRegex(ValueError, "Unsafe systemd"):
+                recover_interrupted(self.root, "1:A", "2026-11-23")
+        self.assertTrue(journal.exists())
+        systemctl.assert_not_called()
+
     @patch("deploy.activate_component.activate")
     def test_manual_activation_respects_orchestration_lock(self, activate):
         import fcntl
