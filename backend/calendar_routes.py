@@ -58,10 +58,12 @@ def timetable_calendar(query, current_cache, request_headers, headers, query_par
     now = datetime.now(timezone(timedelta(hours=9))).date()
     monday = now - timedelta(days=now.weekday())
     timetables = []
+    cache_statuses = []
     with comcigan_budget():
         for offset in range(int(weeks)):
             week = (monday + timedelta(days=offset * 7)).isoformat()
-            timetable, _ = cached_timetable(school, week, current_cache)
+            timetable, cache_status = cached_timetable(school, week, current_cache)
+            cache_statuses.append(cache_status)
             if teacher_filter is not None:
                 timetable = {**timetable, "records": [r for r in timetable["records"]
                              if teacher_filter in (r.get("teacher") or "").casefold()]}
@@ -72,6 +74,7 @@ def timetable_calendar(query, current_cache, request_headers, headers, query_par
         body = render_ics(school, grade_filter, class_filter, timetables, mode=mode, lesson_times=lesson_times)
     etag = '"' + hashlib.sha256(body).hexdigest() + '"'
     headers["ETag"] = etag
+    headers["X-OpenCigan-Cache-Status"] = "stale" if "stale" in cache_statuses else "fresh"
     headers["Cache-Control"] = "private, max-age=0, must-revalidate"
     headers["Content-Type"] = "text/calendar; charset=utf-8"
     headers["Content-Disposition"] = 'inline; filename="opencigan.ics"'

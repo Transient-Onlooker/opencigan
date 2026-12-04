@@ -9,6 +9,8 @@ def make_response_headers(path, origin, request_origin):
     if origin and (request_origin is None or request_origin in [item.strip() for item in origin.split(",")]):
         headers["Access-Control-Allow-Origin"] = request_origin or origin.split(",")[0].strip()
         headers["Access-Control-Expose-Headers"] = "Retry-After, ETag" if path in ("/api/v1/timetable.ics", "/api/v1/timetable/history.rss") else "Retry-After"
+        if path == "/api/v1/timetable.ics":
+            headers["Access-Control-Expose-Headers"] += ", X-OpenCigan-Cache-Status"
     return headers
 
 
