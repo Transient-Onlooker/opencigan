@@ -16,13 +16,15 @@ const compact = (value: string) => value.normalize('NFKC').replace(/\s+/g, '');
 
 export function mealSchoolCandidates(school: School, candidates: NeisSchool[]): NeisSchool[] {
   const office = regions.find(([, ...aliases]) => aliases.includes(compact(school.region)))?.[0];
+  if (!office) return candidates.filter((candidate) => compact(candidate.name) === compact(school.name));
   return candidates.filter((candidate) =>
     compact(candidate.name) === compact(school.name)
-    && (!office || candidate.id.split(':')[0] === office),
+    && candidate.id.split(':')[0] === office,
   );
 }
 
 export function resolveMealSchool(school: School, candidates: NeisSchool[]): NeisSchool | null {
+  if (!regions.some(([, ...aliases]) => aliases.includes(compact(school.region)))) return null;
   const matches = mealSchoolCandidates(school, candidates);
   return matches.length === 1 ? matches[0] : null;
 }

@@ -570,20 +570,22 @@
     }
     loadTimetable(false, true, true);
     if (school?.id !== value.id) return;
+    let previousMealSchool: NeisSchool | null = null;
     try {
       const candidate = readMealSchool(localStorage, value.id);
-      if (candidate && resolveMealSchool(value, [candidate])) { chooseNeis(candidate); return; }
+      if (candidate?.confirmed === true) { chooseNeis(candidate); return; }
+      previousMealSchool = candidate;
     } catch { /* 사용할 수 없는 저장 정보는 다시 조회합니다. */ }
-    void connectMeals(value);
+    void connectMeals(value, previousMealSchool);
   }
-  async function connectMeals(value: School | null = school) {
+  async function connectMeals(value: School | null = school, previous?: NeisSchool | null) {
     if (!value) return;
     await mealSession.connect(value, () => school?.id, (name, signal) => searchNeisSchools(name, signal),
       (selected, candidates) => resolveMealSchool(selected, candidates),
-      (selected, candidates) => mealSchoolCandidates(selected, candidates), chooseNeis, errorText);
+      (selected, candidates) => mealSchoolCandidates(selected, candidates), (match) => chooseNeis(match, false), errorText, previous);
   }
-  function chooseNeis(value: NeisSchool) {
-    mealSession.choose(value, (selected) => { if (school) writeMealSchool(localStorage, school.id, selected); }, loadMeals);
+  function chooseNeis(value: NeisSchool, confirmed = true) {
+    mealSession.choose(value, (selected) => { if (school) writeMealSchool(localStorage, school.id, selected, confirmed); }, loadMeals);
   }
   function replaceInvalidSharedAddress(fallback: { school: School | null; grade: number; classroom: number }) {
     if (typeof window.history?.replaceState !== 'function') return;

@@ -244,14 +244,15 @@ class PublicApiTests(unittest.TestCase):
         response = {'schoolId': '1:Example', 'weekStart': '2026-11-09', 'records': [],
                     'fetchedAt': '2026-11-09T00:00:00+00:00', 'stale': False}
         store = Mock()
-        with patch('backend.app.validate_timetable_week'), patch('backend.app._history_store', return_value=store), \
+        with patch('backend.app.validate_timetable_week'), patch('backend.app._history_recorder', store), \
+                patch.dict('os.environ', {'OPENCIGAN_HISTORY_DB': 'synthetic.sqlite'}), \
                 patch('backend.app.fetch_timetable', side_effect=[response, RuntimeError('unavailable')]):
             cache = Cache(ttl=0, retry_delay=60)
             query = 'school=1%3AExample&week=2026-11-09'
             first = json.loads(dispatch_request('GET', '/api/v1/timetable', query, cache)[2])
             second = json.loads(dispatch_request('GET', '/api/v1/timetable', query, cache)[2])
             self.assertEqual((first['cacheStatus'], second['cacheStatus']), ('miss', 'stale'))
-            store.observe.assert_called_once()
+            store.submit.assert_called_once()
 
     def test_source_update_tracking_requires_explicit_stats_flag(self):
         from unittest.mock import Mock
@@ -259,11 +260,12 @@ class PublicApiTests(unittest.TestCase):
         response = {'schoolId': '1:Example', 'weekStart': '2026-11-09', 'records': [],
                     'fetchedAt': '2026-11-09T00:00:00+00:00', 'sourceUpdatedAt': '2026-11-08T12:00:00+00:00', 'stale': False}
         for enabled in ('', '1'):
-            with self.subTest(enabled=enabled), patch.dict('os.environ', {'OPENCIGAN_HISTORY_STATS_ENABLED': enabled}), \
-                    patch('backend.app._history_store', return_value=Mock()) as get_store, \
+            with self.subTest(enabled=enabled), patch.dict('os.environ', {'OPENCIGAN_HISTORY_STATS_ENABLED': enabled,
+                                                                        'OPENCIGAN_HISTORY_DB': 'synthetic.sqlite'}), \
+                    patch('backend.app._history_recorder', Mock()) as recorder, \
                     patch('backend.app.fetch_timetable', return_value=response):
                 _cached_timetable('1:Example', '2026-11-09', Cache())
-                kwargs = get_store.return_value.observe.call_args.kwargs
+                kwargs = recorder.submit.call_args.kwargs
                 self.assertEqual(kwargs['source_updated_at'], response['sourceUpdatedAt'])
                 self.assertEqual(kwargs['track_source_updates'], enabled == '1')
 

@@ -26,7 +26,7 @@ test('distinguishes rate limiting, overload and upstream failure', async () => {
 test('retains history disabled code and handles non-JSON errors', async () => {
   const history = await apiError(Response.json({ code: 'history_disabled' }, { status: 503 }));
   assert.equal(history.code, 'history_disabled');
-  assert.match(history.message, /변경 이력을 제공하지/);
+  assert.equal(history.message, '변경 이력은 현재 제공되지 않아요.');
   const unknown = await apiError(new Response('<html>', { status: 500 }));
   assert.match(unknown.message, /500/);
 });

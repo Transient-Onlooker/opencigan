@@ -22,6 +22,7 @@ from backend.access_logs import AccessLogRecorder, AccessLogStore, classify_orig
 from backend.school_name_store import SchoolNameStore
 from backend.signed_client_ip import verify_signed_client_ip
 from backend.ical import render_timetable_ics
+from backend.history_recorder import HistoryRecorder
 from backend.history_feed import render_history_feed
 from backend.shutter import Shutter
 from backend.neis import NEISClient, School
@@ -396,18 +397,24 @@ def _timetable_filters(query, require_class=False):
     return timetable_filters(query, require_class, _query_param)
 
 
+_history_recorder = HistoryRecorder()
+atexit.register(_history_recorder.close)
+
+
 def _cached_timetable(school, week, current_cache, *, refresh_origin=None):
     def fetch_and_record():
         started_at = datetime.now(timezone.utc).isoformat()
         data = fetch_timetable(school, week)
-        try:
-            store = _history_store()
-            if store is not None and not data.get("stale", False):
-                store.observe(school, week, data["records"], observed_at=data["fetchedAt"], started_at=started_at,
-                              source_updated_at=data.get("sourceUpdatedAt"),
-                              track_source_updates=os.environ.get("OPENCIGAN_HISTORY_STATS_ENABLED") == "1")
-        except Exception:
-            logger.exception("history recording failed")
+        path = os.environ.get("OPENCIGAN_HISTORY_DB", "").strip()
+        if path and not data.get("stale", False):
+            # The cache serializes this result before exposing a separate copy to callers.
+            try:
+                _history_recorder.submit(path, school, week, data["records"],
+                                         observed_at=data["fetchedAt"], started_at=started_at,
+                                         source_updated_at=data.get("sourceUpdatedAt"),
+                                         track_source_updates=os.environ.get("OPENCIGAN_HISTORY_STATS_ENABLED") == "1")
+            except (KeyError, RuntimeError):
+                logger.warning("history observation dropped reason=submit_failed")
         return data
 
     return current_cache.get(("timetable", school, week), fetch_and_record, with_status=True, refresh_origin=refresh_origin)

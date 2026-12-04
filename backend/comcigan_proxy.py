@@ -166,13 +166,13 @@ class _NoRedirect(HTTPRedirectHandler):
 def configure_comcigan_proxy():
     global _configured
     proxy = os.environ.get("OPENCIGAN_COMCIGAN_PROXY", "").strip()
-    if not proxy:
-        return
-    parsed = urlsplit(proxy)
-    if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1", "localhost")
-            or not parsed.port or parsed.username or parsed.password
-            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
-        raise ValueError("OPENCIGAN_COMCIGAN_PROXY must be a local HTTP proxy URL")
+    parsed = None
+    if proxy:
+        parsed = urlsplit(proxy)
+        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1", "localhost")
+                or not parsed.port or parsed.username or parsed.password
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            raise ValueError("OPENCIGAN_COMCIGAN_PROXY must be a local HTTP proxy URL")
     with _lock:
         if _configured:
             return
@@ -190,7 +190,8 @@ def configure_comcigan_proxy():
                 if remaining <= 0:
                     raise TimeoutError("Comcigan request budget exhausted")
                 timeout = min(timeout, remaining)
-            request.set_proxy(parsed.netloc, "http")
+            if parsed is not None:
+                request.set_proxy(parsed.netloc, "http")
             stage = "service_page" if target.path == "/st" else "data"
             started = time.monotonic()
             result = "other_error"

@@ -3,14 +3,15 @@ import type { MealAllergyFilter } from './meal-filter';
 
 export type MealPreferences = { view: 'day' | 'week'; types: string[]; showAllergenNumbers: boolean };
 export type ThemePreference = 'light' | 'dark' | 'system';
+export type SavedMealSchool = NeisSchool & { confirmed?: boolean };
 
-export function readMealSchool(storage: Pick<Storage, 'getItem'>, schoolId: string): NeisSchool | null {
+export function readMealSchool(storage: Pick<Storage, 'getItem'>, schoolId: string): SavedMealSchool | null {
   const saved = storage.getItem('opensigan-neis:' + schoolId);
-  return saved ? JSON.parse(saved) as NeisSchool : null;
+  return saved ? JSON.parse(saved) as SavedMealSchool : null;
 }
 
-export function writeMealSchool(storage: Pick<Storage, 'setItem'>, schoolId: string, school: NeisSchool) {
-  storage.setItem('opensigan-neis:' + schoolId, JSON.stringify(school));
+export function writeMealSchool(storage: Pick<Storage, 'setItem'>, schoolId: string, school: NeisSchool, confirmed = true) {
+  storage.setItem('opensigan-neis:' + schoolId, JSON.stringify({ ...school, confirmed }));
 }
 
 export function readTheme(storage: Pick<Storage, 'getItem'>, fallback: ThemePreference): ThemePreference {

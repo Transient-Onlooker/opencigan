@@ -33,7 +33,7 @@ export function createMealSession(onChange: (state: MealState) => void) {
       search: (name: string, signal: AbortSignal) => Promise<{ schools: NeisSchool[]; stale: boolean }>,
       resolve: (school: School, candidates: NeisSchool[]) => NeisSchool | null | undefined,
       candidates: (school: School, candidates: NeisSchool[]) => NeisSchool[],
-      choose: (school: NeisSchool) => void, errorText: (error: unknown) => string,
+      choose: (school: NeisSchool) => void, errorText: (error: unknown) => string, previous?: NeisSchool | null,
     ) {
       session.cancelNeis();
       const controller = new AbortController(); neisRequest = controller;
@@ -41,11 +41,11 @@ export function createMealSession(onChange: (state: MealState) => void) {
       try {
         const result = await search(school.name, controller.signal);
         if (controller.signal.aborted || currentSchoolId() !== school.id) return;
-        const match = resolve(school, result.schools);
-        if (match) choose(match);
+        const match = result.stale ? null : resolve(school, result.schools);
+        if (match && (!previous || previous.id === match.id)) choose(match);
         else {
           const found = candidates(school, result.schools);
-          session.update({ candidates: found, searchState: found.length ? '같은 이름의 학교가 여러 곳이에요. 주소만 확인해 주세요.' : '같은 학교의 급식 정보를 찾지 못했어요.' });
+          session.update({ candidates: found, searchState: found.length ? '주소를 확인하고 급식 학교를 선택해 주세요.' : '같은 학교의 급식 정보를 찾지 못했어요.' });
         }
       } catch (error) {
         if (!controller.signal.aborted && currentSchoolId() === school.id) session.update({ searchState: errorText(error) });
