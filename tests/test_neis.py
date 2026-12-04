@@ -1,3 +1,4 @@
+import asyncio
 import json
 import socket
 import threading
@@ -28,6 +29,53 @@ def response(endpoint, rows, count=None):
 
 
 class NEISTests(unittest.TestCase):
+    def test_async_pagination_uses_one_shared_deadline(self):
+        calls = []
+        first_rows = [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": f"{i:07d}",
+                       "SCHUL_NM": "School"} for i in range(1000)]
+        pages = [response("schoolInfo", first_rows, count=1001),
+                 response("schoolInfo", [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "0001001",
+                                           "SCHUL_NM": "School"}], count=1001)]
+
+        async def fetch_page(url, timeout, deadline):
+            calls.append((parse_qs(urlsplit(url).query), timeout, deadline))
+            return pages.pop(0)
+
+        client = NEISClient("key")
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: 50.0)):
+            result = asyncio.run(client.search_schools_async("School", fetch_page))
+        self.assertEqual(len(result), 1001)
+        self.assertEqual([call[0]["pIndex"] for call in calls], [["1"], ["2"]])
+        self.assertEqual(calls[0][2], calls[1][2])
+        self.assertEqual(calls[0][2], 62.0)
+
+    def test_async_pagination_stops_before_starting_page_after_deadline(self):
+        from backend import neis
+        clock = [100.0]
+        calls = []
+        async def fetch_page(url, timeout, deadline):
+            calls.append(deadline)
+            clock[0] += 13
+            return response("schoolInfo", [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "0000001",
+                                             "SCHUL_NM": "School"}], count=2)
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: clock[0])):
+            with self.assertRaises(NEISNetworkError):
+                asyncio.run(NEISClient("key").search_schools_async("School", fetch_page))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0], 112.0)
+
+    def test_async_page_rejects_response_if_parsing_exceeds_deadline(self):
+        clock = [100.0]
+        async def fetch_page(url, timeout, deadline):
+            return b"{}"
+        def slow_parse(*_args, **_kwargs):
+            clock[0] += 13
+            return [], 0
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch.object(NEISClient, "_request", side_effect=slow_parse):
+            with self.assertRaises(NEISNetworkError):
+                asyncio.run(NEISClient("key").search_schools_async("School", fetch_page))
+
     def test_slow_response_body_is_interrupted_at_deadline(self):
         from backend import neis
         receiver, sender = socket.socketpair()

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import inspect
 import logging
 import re
 import secrets
@@ -7,12 +8,21 @@ import time
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
-from workers import Response, WorkerEntrypoint
+from workers import Response, WorkerEntrypoint, fetch
 import requests
 
 from backend.neis import MAX_RESPONSE_BYTES, NEISClient, NEISNetworkError, NEISResponseError, School
 from backend.timetable import fetch_timetable, search_schools, validate_timetable_week
 from d1_cache import D1Cache
+
+try:
+    from js import AbortController, clearTimeout, setTimeout
+except ImportError:  # Local unit tests inject deterministic JS API substitutes.
+    AbortController = clearTimeout = setTimeout = None
+try:
+    from pyodide.ffi import create_proxy
+except ImportError:  # Local CPython tests inject a proxy lifecycle double.
+    create_proxy = None
 
 # urllib3 debug output includes the request path and NEIS key.
 logging.getLogger("urllib3.connectionpool").setLevel(logging.WARNING)
@@ -55,6 +65,55 @@ def neis_transport(url, timeout):
             return bytes(data)
     except requests.exceptions.RequestException:
         raise NEISNetworkError("NEIS request failed") from None
+
+
+async def neis_fetch_page(url, timeout, deadline):
+    """Fetch one NEIS page, aborting both header and streamed-body waits."""
+    if AbortController is None or setTimeout is None or clearTimeout is None or create_proxy is None:
+        raise RuntimeError("Workers AbortController APIs are unavailable")
+    controller = AbortController.new()
+    remaining_ms = max(1, int(min(timeout, deadline - time.monotonic()) * 1000))
+    def abort_request():
+        controller.abort()
+    callback_proxy = create_proxy(abort_request)
+    timer = None
+    try:
+        timer = setTimeout(callback_proxy, remaining_ms)
+        response = await fetch(url, method="GET", redirect="manual", signal=controller.signal)
+        if not 200 <= response.status < 300:
+            raise NEISNetworkError("NEIS request failed")
+        reader = response.body.getReader()
+        data = bytearray()
+        while True:
+            if time.monotonic() >= deadline:
+                controller.abort()
+                raise NEISNetworkError("NEIS request deadline exceeded")
+            part = await reader.read()
+            if part.done:
+                break
+            chunk = bytes(part.value.to_py())
+            if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
+                controller.abort()
+                raise NEISResponseError("NEIS response exceeds the 16 MiB limit.")
+            data.extend(chunk)
+        if time.monotonic() >= deadline:
+            raise NEISNetworkError("NEIS request deadline exceeded")
+        return bytes(data)
+    except asyncio.CancelledError:
+        controller.abort()
+        raise
+    except (NEISNetworkError, NEISResponseError):
+        controller.abort()
+        raise
+    except Exception:
+        controller.abort()
+        raise NEISNetworkError("NEIS request failed") from None
+    finally:
+        try:
+            if timer is not None:
+                clearTimeout(timer)
+        finally:
+            callback_proxy.destroy()
 
 
 class Default(WorkerEntrypoint):
@@ -100,8 +159,8 @@ class Default(WorkerEntrypoint):
                 api_key = self.env.NEIS_API_KEY
                 if not api_key or not api_key.strip():
                     raise RuntimeError("NEIS key is not configured")
-                def load_schools():
-                    schools = NEISClient(api_key, transport=neis_transport).search_schools(name)
+                async def load_schools():
+                    schools = await NEISClient(api_key).search_schools_async(name, neis_fetch_page)
                     return {"schools": [{"id": f"{school.office_code}:{school.school_code}",
                     "name": school.name, "region": school.kind, "address": school.address}
                     for school in schools], "stale": False}
@@ -123,8 +182,8 @@ class Default(WorkerEntrypoint):
                 if not api_key or not api_key.strip():
                     raise RuntimeError("NEIS key is not configured")
                 office, code = school_id.split(":")
-                def load_meals():
-                    meals = NEISClient(api_key, transport=neis_transport).get_meals(School(office, code, ""), start, end)
+                async def load_meals():
+                    meals = await NEISClient(api_key).get_meals_async(School(office, code, ""), start, end, neis_fetch_page)
                     return {"meals": [{"date": meal.date, "type": meal.meal_type,
                     "dishes": re.split(r"<br\s*/?>", meal.menu, flags=re.I)}
                     for meal in meals], "stale": False}
@@ -205,11 +264,19 @@ class Default(WorkerEntrypoint):
             raise RuntimeError("cache refresh unavailable")
         try:
             value = load()
+            if inspect.isawaitable(value):
+                value = await value
             if check:
                 check()
             if not await cache.store_success(key, token, value, now=int(time.time()), ttl_seconds=1800):
                 raise RuntimeError("cache lease lost")
             return value
+        except asyncio.CancelledError:
+            try:
+                await cache.store_failure(key, token, now=int(time.time()))
+            except Exception:
+                pass
+            raise
         except Exception as exc:
             try:
                 await cache.store_failure(key, token, now=int(time.time()))
