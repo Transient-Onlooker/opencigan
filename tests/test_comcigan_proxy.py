@@ -467,9 +467,11 @@ class ComciganProxyTests(unittest.TestCase):
                     for private in ("secret", "token", "private message", "comci.net"):
                         self.assertNotIn(private, logs.output[0])
 
-    def test_disabled_does_not_change_urllib(self):
+    def test_direct_mode_installs_guard_without_changing_global_urllib(self):
         import pycomcigan.helpers as helpers
-        original = helpers.urlopen
-        with patch.dict("os.environ", {"OPENCIGAN_COMCIGAN_PROXY": ""}):
+        from urllib.request import urlopen
+        with patch.dict("os.environ", {"OPENCIGAN_COMCIGAN_PROXY": ""}), \
+                patch.object(helpers, "urlopen", helpers.urlopen), \
+                patch.object(comcigan_proxy, "_configured", False):
             comcigan_proxy.configure_comcigan_proxy()
-        self.assertIs(helpers.urlopen, original)
+            self.assertIsNot(helpers.urlopen, urlopen)

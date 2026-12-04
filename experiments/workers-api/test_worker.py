@@ -448,13 +448,19 @@ class ContractTest(unittest.TestCase):
 
     def test_neis_requests_transport_timeout_redirect_and_errors(self):
         with patch.object(worker.requests, "get") as get:
-            get.return_value.status_code = 200
-            get.return_value.content = b"response"
+            response = get.return_value.__enter__.return_value
+            response.status_code = 200
+            response.iter_content.return_value = [b"response"]
             self.assertEqual(worker.neis_transport("https://example.test", 8), b"response")
-            get.assert_called_once_with("https://example.test", timeout=8, allow_redirects=False)
+            get.assert_called_once_with("https://example.test", timeout=8, allow_redirects=False, stream=True)
             for status in (302, 400, 500):
-                get.return_value.status_code = status
+                response.status_code = status
                 with self.assertRaises(worker.NEISNetworkError):
+                    worker.neis_transport("https://example.test", 8)
+            response.status_code = 200
+            with patch.object(worker, "MAX_RESPONSE_BYTES", 4):
+                response.iter_content.return_value = [b"12", b"345"]
+                with self.assertRaises(worker.NEISResponseError):
                     worker.neis_transport("https://example.test", 8)
             get.side_effect = worker.requests.exceptions.Timeout("secret URL")
             with self.assertRaises(worker.NEISNetworkError) as raised:

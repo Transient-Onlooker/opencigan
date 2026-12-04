@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from workers import Response, WorkerEntrypoint
 import requests
 
-from backend.neis import NEISClient, NEISNetworkError, School
+from backend.neis import MAX_RESPONSE_BYTES, NEISClient, NEISNetworkError, NEISResponseError, School
 from backend.timetable import fetch_timetable, search_schools, validate_timetable_week
 from d1_cache import D1Cache
 
@@ -44,10 +44,15 @@ def _defer_cache_maintenance_retry() -> None:
 
 def neis_transport(url, timeout):
     try:
-        response = requests.get(url, timeout=timeout, allow_redirects=False)
-        if not 200 <= response.status_code < 300:
-            raise NEISNetworkError("NEIS request failed")
-        return response.content
+        with requests.get(url, timeout=timeout, allow_redirects=False, stream=True) as response:
+            if not 200 <= response.status_code < 300:
+                raise NEISNetworkError("NEIS request failed")
+            data = bytearray()
+            for chunk in response.iter_content(chunk_size=65536):
+                if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
+                    raise NEISResponseError("NEIS response exceeds the 16 MiB limit.")
+                data.extend(chunk)
+            return bytes(data)
     except requests.exceptions.RequestException:
         raise NEISNetworkError("NEIS request failed") from None
 
