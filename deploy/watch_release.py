@@ -8,6 +8,7 @@ from packaging.version import InvalidVersion, Version
 
 from deploy.fork_manifest import HEX40, TAG, api, load_release
 from deploy.release_deploy import deploy, retry_pending_pin
+from deploy.activate_component import recover_interrupted
 
 
 def latest_release():
@@ -74,6 +75,7 @@ def poll(root, release, school, week):
         raise ValueError("Unsafe watcher state")
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        recover_interrupted(root, school, week)
         state = {}
         if status.is_file():
             state = json.loads(status.read_text(encoding="utf-8"))

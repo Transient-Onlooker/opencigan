@@ -28,6 +28,11 @@ def write_atomic(path, content):
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -80,6 +85,76 @@ def installed_sha(root, home):
     return sha
 
 
+def recover_interrupted(root, school, week):
+    """Recover an interrupted component switch while holding both deployment locks."""
+    import fcntl
+    root = Path(root).resolve(strict=True)
+    journal = root / "activation-journal.json"
+    if journal.is_symlink():
+        raise ValueError("Unsafe activation journal")
+    if not journal.exists():
+        return False
+    orchestration = root / ".orchestration.lock"
+    lock = root / ".deploy.lock"
+    if orchestration.is_symlink() or lock.is_symlink():
+        raise ValueError("Unsafe deployment lock")
+    with orchestration.open("a") as outer, lock.open("a") as inner:
+        fcntl.flock(outer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(inner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not journal.exists():
+            return False
+        saved = json.loads(journal.read_text(encoding="utf-8"))
+        previous = saved.get("previous")
+        old_sha = saved.get("oldSha")
+        snapshots = saved.get("dropins")
+        if (not isinstance(old_sha, str) or not HEX40.fullmatch(old_sha)
+                or not isinstance(snapshots, list) or len(snapshots) != 2
+                or any(value is not None and not isinstance(value, str) for value in snapshots)):
+            raise ValueError("Invalid activation journal")
+        if previous is not None and (Path(previous).parent != root or Path(previous).name != old_sha):
+            raise ValueError("Invalid previous component")
+        home = Path.home()
+        targets = [home / ".config/systemd/user/opencigan-internal.service.d/10-pycomcigan.conf",
+                   home / ".config/systemd/user/opensigan.service.d/10-pycomcigan.conf"]
+        if any(target.is_symlink() for target in targets):
+            raise ValueError("Unsafe systemd drop-in")
+        current = root / "current"
+        if current.exists() and not current.is_symlink():
+            raise ValueError("Unsafe component current")
+        if previous:
+            link = root / (".recovery-" + str(os.getpid()))
+            link.symlink_to(previous, target_is_directory=True)
+            os.replace(link, current)
+        else:
+            current.unlink(missing_ok=True)
+        for target, content in zip(targets, snapshots):
+            if content is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                write_atomic(target, content)
+        systemctl("daemon-reload")
+        systemctl("restart", "opencigan-internal.service")
+        wait_ready(8001, "/internal/v1/timetable", 401)
+        lines = (home / ".config/opencigan/internal.env").read_text(encoding="utf-8").splitlines()
+        tokens = [line.split("=", 1)[1] for line in lines if line.startswith("OPENCIGAN_INTERNAL_TOKEN=")]
+        if len(tokens) != 1 or not tokens[0]:
+            raise ValueError("Internal token configuration invalid")
+        probe(8001, "/internal/v1/timetable", {"school": school, "week": week}, tokens[0])
+        systemctl("restart", "opensigan.service")
+        wait_ready(8000, "/api/v1/status", 200)
+        probe(8000, "/api/v1/timetable", {"school": school, "week": week})
+        if installed_sha(root, home) != old_sha:
+            raise ValueError("Recovered component mismatch")
+        previous_state = saved.get("previousState")
+        state = previous_state if isinstance(previous_state, dict) and previous_state.get("activeSha") == old_sha and previous_state.get("success") else {
+            "activeSha": old_sha, "success": True, "verification": {"internal": True, "public": True}, "pinSync": "not_started"}
+        state["lastAttempt"] = {"phase": "activation_interrupted", "rollback": True}
+        write_atomic(root / "deployment-status.json", json.dumps(state) + "\n")
+        journal.unlink()
+        return True
+
+
 def activate(tag, sha, root, school, week):
     import fcntl
 
@@ -100,12 +175,15 @@ def activate(tag, sha, root, school, week):
             active = installed_sha(root, Path.home())
         except Exception:
             active = None
+        previous_state = json.loads(status_file.read_text(encoding="utf-8")) if status_file.is_file() else {}
+        if (root / "activation-journal.json").exists():
+            raise RuntimeError("Interrupted activation requires recovery")
         state = {"requestedSha": sha, "activeSha": active, "success": False, "verification": {},
                  "rollback": False, "pinSync": "not_started", "phase": "validating",
                  "timestamp": datetime.now(timezone.utc).isoformat()}
         write_atomic(status_file, json.dumps(state) + "\n")
         try:
-            return _activate(tag, sha, root, school, week)
+            return _activate(tag, sha, root, school, week, previous_state=previous_state)
         except Exception as error:
             saved = json.loads(status_file.read_text(encoding="utf-8"))
             if saved.get("phase") == "validating":
@@ -114,7 +192,7 @@ def activate(tag, sha, root, school, week):
             raise
 
 
-def _activate(tag, sha, root, school, week):
+def _activate(tag, sha, root, school, week, *, previous_state=None):
     home = Path.home()
     candidate = root / sha
     current = root / "current"
@@ -153,6 +231,11 @@ def _activate(tag, sha, root, school, week):
     state = {"requestedSha": sha, "activeSha": old_sha, "success": False,
              "verification": {"release": True, "package": True, "internal": False, "public": False},
              "rollback": False, "pinSync": "pending", "phase": "activating", "timestamp": datetime.now(timezone.utc).isoformat()}
+    journal = root / "activation-journal.json"
+    if journal.exists() or journal.is_symlink():
+        raise ValueError("Interrupted activation requires recovery")
+    write_atomic(journal, json.dumps({"previous": previous, "oldSha": old_sha,
+                                     "dropins": list(snapshots.values()), "previousState": previous_state}) + "\n")
     switched = False
     try:
         link = root / (".current-" + str(os.getpid()))
@@ -173,6 +256,7 @@ def _activate(tag, sha, root, school, week):
         state["verification"]["public"] = True
         state.update(activeSha=sha, success=True)
         write_atomic(state_file, json.dumps(state, ensure_ascii=False) + "\n")
+        journal.unlink()
     except BaseException:
         state.update(activeSha=old_sha, success=False)
         if switched:
@@ -213,6 +297,10 @@ def _activate(tag, sha, root, school, week):
             state["rollback"] = not errors
             if errors:
                 state["rollbackErrors"] = errors
+            else:
+                journal.unlink(missing_ok=True)
+        else:
+            journal.unlink(missing_ok=True)
         state["phase"] = "activation_failed"
         raise
     finally:
