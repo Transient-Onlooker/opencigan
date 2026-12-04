@@ -44,6 +44,9 @@ def deploy(tag, sha, root, release, school, week, *, automatic=False):
         raise ValueError("Unsafe deployment state path")
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        journal = root / "activation-journal.json"
+        if journal.is_symlink() or journal.exists():
+            raise RuntimeError("Interrupted activation requires recovery")
         previous = {}
         if status.is_file():
             previous = json.loads(status.read_text(encoding="utf-8"))
