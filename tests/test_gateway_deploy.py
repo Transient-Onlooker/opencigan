@@ -37,11 +37,13 @@ class GatewayDeployTests(unittest.TestCase):
         with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}):
             self.assertIsNone(gateway.representative_health())
         responses = [SimpleNamespace(returncode=0, stdout='{"schools":[]}\n200'),
-                     SimpleNamespace(returncode=0, stdout='{"records":[]}\n200')]
+                     SimpleNamespace(returncode=0, stdout='{"records":[]}\n200'),
+                     SimpleNamespace(returncode=0, stdout='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n\n200')]
         with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example'}), \
                 patch.object(gateway.subprocess, 'run', side_effect=responses) as run:
             self.assertTrue(gateway.representative_health())
             self.assertIn('week=', run.call_args_list[1].args[0][-1])
+            self.assertIn('/api/v1/timetable.ics?', run.call_args_list[2].args[0][-1])
 
     def test_unhealthy_baseline_does_not_cause_candidate_rollback(self):
         with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \

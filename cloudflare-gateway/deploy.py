@@ -113,7 +113,8 @@ def representative_health():
     today = datetime.now(timezone(timedelta(hours=9))).date()
     week = (today - timedelta(days=today.weekday())).isoformat()
     paths = ('/api/v1/schools?' + urlencode({'q': name}),
-             '/api/v1/timetable?' + urlencode({'school': school, 'week': week}))
+             '/api/v1/timetable?' + urlencode({'school': school, 'week': week}),
+             '/api/v1/timetable.ics?' + urlencode({'school': school, 'grade': 1, 'class': 1}))
     for index, path in enumerate(paths):
         result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
                                  'https://opencigan.mcv.kr' + path],
@@ -123,9 +124,13 @@ def representative_health():
         body, _, code = result.stdout.rpartition('\n')
         if code != '200':
             raise ValueError('representative lookup returned unexpected status')
-        payload = json.loads(body)
-        if not isinstance(payload, dict) or not isinstance(payload.get('schools' if index == 0 else 'records'), list):
-            raise ValueError('representative lookup returned invalid payload')
+        if index == 2:
+            if not body.startswith('BEGIN:VCALENDAR') or 'END:VCALENDAR' not in body:
+                raise ValueError('representative calendar returned invalid payload')
+        else:
+            payload = json.loads(body)
+            if not isinstance(payload, dict) or not isinstance(payload.get('schools' if index == 0 else 'records'), list):
+                raise ValueError('representative lookup returned invalid payload')
     return True
 
 
