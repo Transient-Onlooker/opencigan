@@ -3,6 +3,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 from backend.meal_routes import _neis_lookup
+from backend.cache import Cache, CacheBackoffError
 
 
 class NeisCapacityTests(unittest.TestCase):
@@ -25,3 +26,29 @@ class NeisCapacityTests(unittest.TestCase):
             for future in futures:
                 future.result(timeout=2)
         self.assertEqual(_neis_lookup(lambda: "ok"), "ok")
+
+    def test_saturated_neis_uses_stale_cache_and_does_not_block_timetable(self):
+        cache = Cache(ttl=0, retry_delay=60)
+        meal_key = ("meals", "example")
+        cache.get(meal_key, lambda: {"meals": [], "stale": False})
+        release = threading.Event()
+        entered = threading.Barrier(3)
+
+        def blocked():
+            entered.wait(timeout=2)
+            self.assertTrue(release.wait(timeout=2))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(_neis_lookup, blocked) for _ in range(2)]
+            try:
+                entered.wait(timeout=2)
+                with self.assertLogs("opensigan.cache", level="WARNING"):
+                    stale = cache.get(meal_key, lambda: _neis_lookup(lambda: {}))
+                    with self.assertRaises(CacheBackoffError):
+                        cache.get(("meals", "other"), lambda: _neis_lookup(lambda: {}))
+                self.assertTrue(stale["stale"])
+                self.assertEqual(cache.get(("timetable", "example"), lambda: {"records": []}), {"records": []})
+            finally:
+                release.set()
+            for future in futures:
+                future.result(timeout=2)
