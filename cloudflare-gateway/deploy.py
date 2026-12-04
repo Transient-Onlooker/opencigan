@@ -104,11 +104,7 @@ def healthy():
 
 def representative_health():
     """Check a configured, operator-selected search and timetable sample."""
-    school = os.environ.get('OPENCIGAN_DEPLOY_PROBE_SCHOOL', '').strip()
-    if not school:
-        return None
-    if not re.fullmatch(r'[1-9][0-9]*:[^:\r\n]{1,50}', school):
-        raise ValueError('invalid deployment probe school')
+    school = configured_probe_school()
     name = school.split(':', 1)[1]
     today = datetime.now(timezone(timedelta(hours=9))).date()
     week = (today - timedelta(days=today.weekday())).isoformat()
@@ -116,9 +112,12 @@ def representative_health():
              '/api/v1/timetable?' + urlencode({'school': school, 'week': week}),
              '/api/v1/timetable.ics?' + urlencode({'school': school, 'grade': 1, 'class': 1}))
     for index, path in enumerate(paths):
-        result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
-                                 'https://opencigan.mcv.kr' + path],
-                                capture_output=True, text=True, timeout=20)
+        try:
+            result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
+                                     'https://opencigan.mcv.kr' + path],
+                                    capture_output=True, text=True, timeout=20)
+        except (subprocess.SubprocessError, OSError):
+            raise ValueError('representative lookup request failed') from None
         if result.returncode:
             raise ValueError('representative lookup failed')
         body, _, code = result.stdout.rpartition('\n')
@@ -139,6 +138,15 @@ def representative_health():
                     or not isinstance(payload.get('records'), list)):
                 raise ValueError('representative lookup returned invalid payload')
     return True
+
+
+def configured_probe_school():
+    school = os.environ.get('OPENCIGAN_DEPLOY_PROBE_SCHOOL', '').strip()
+    if not school:
+        raise ValueError('deployment probe school is required')
+    if not re.fullmatch(r'[1-9][0-9]*:[^:\r\n]{1,50}', school):
+        raise ValueError('invalid deployment probe school')
+    return school
 
 
 def representative_with_retry():
@@ -176,6 +184,7 @@ def active_with_retry():
 def deploy(sha, tree, run_id):
     if not SHA.fullmatch(sha) or not SHA.fullmatch(tree) or not re.fullmatch(r'[0-9]+-[0-9]+', run_id):
         raise ValueError('invalid deployment identity')
+    configured_probe_school()
     previous = active_version()
     old = version(previous)
     if old.get('annotations', {}).get('workers/tag') == tree:
