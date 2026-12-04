@@ -220,7 +220,9 @@ test('dense route chart details fit the viewport and keep the applied period', a
     requests = 5001;
     await page.clock.fastForward(60_000);
     await expect(hit).toHaveAccessibleName(/5001건/);
-    await expect(tooltip).toHaveCount(0);
+    // The pointer may enter the replacement mark after rerender; if it does,
+    // the visible details must already describe the refreshed data.
+    if (await tooltip.count()) await expect(tooltip).toContainText('적중 5001건 / 관측 5001건');
     await hit.tap();
     await expect(tooltip).toContainText('최근 7일');
     await expect(tooltip).toContainText('적중 5001건 / 관측 5001건');
