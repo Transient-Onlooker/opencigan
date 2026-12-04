@@ -1,12 +1,35 @@
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from backend.meal_routes import _neis_lookup
 from backend.cache import Cache, CacheBackoffError
 
 
 class NeisCapacityTests(unittest.TestCase):
+    def test_deadline_releases_caller_but_keeps_slot_until_worker_finishes(self):
+        release = threading.Event()
+        exited = [threading.Event(), threading.Event()]
+
+        try:
+            with patch("backend.meal_routes._NEIS_REQUEST_DEADLINE", 0.02):
+                for event in exited:
+                    def blocked(event=event):
+                        try:
+                            release.wait(timeout=2)
+                        finally:
+                            event.set()
+
+                    with self.assertRaisesRegex(TimeoutError, "deadline exceeded"):
+                        _neis_lookup(blocked)
+                with self.assertRaisesRegex(RuntimeError, "capacity exhausted"):
+                    _neis_lookup(lambda: self.fail("must not start"))
+        finally:
+            release.set()
+        for event in exited:
+            self.assertTrue(event.wait(timeout=2))
+
     def test_busy_neis_workers_reject_without_waiting_and_recover(self):
         release = threading.Event()
         entered = threading.Barrier(3)

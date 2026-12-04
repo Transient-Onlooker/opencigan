@@ -1,19 +1,40 @@
 import os
 import re
 import threading
+from contextvars import copy_context
 from datetime import date
 
 
 _neis_slots = threading.BoundedSemaphore(2)
+_NEIS_REQUEST_DEADLINE = 12.0
 
 
 def _neis_lookup(callback):
     if not _neis_slots.acquire(blocking=False):
         raise RuntimeError("NEIS lookup capacity exhausted")
+    done = threading.Event()
+    result = {}
+    context = copy_context()
+
+    def run():
+        try:
+            result["value"] = context.run(callback)
+        except BaseException as exc:
+            result["error"] = exc
+        finally:
+            _neis_slots.release()
+            done.set()
+
     try:
-        return callback()
-    finally:
+        threading.Thread(target=run, name="neis-lookup", daemon=True).start()
+    except BaseException:
         _neis_slots.release()
+        raise
+    if not done.wait(_NEIS_REQUEST_DEADLINE):
+        raise TimeoutError("NEIS lookup deadline exceeded")
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
 
 
 def search_meal_schools(query, cache, query_param, client):
