@@ -13,6 +13,7 @@ from backend.comcigan_proxy import remaining_comcigan_budget
 
 logger = logging.getLogger("opensigan.cache")
 RESOURCE_TYPES = frozenset(("timetable", "school_search", "neis_school_search", "meals"))
+MAX_STALE_AGE = {"timetable": 86400, "school_search": 604800, "neis_school_search": 604800, "meals": 86400}
 
 
 class CacheBackoffError(RuntimeError):
@@ -91,6 +92,10 @@ class Cache:
             return (value, status) if with_status else value
 
         resource = key[0] if isinstance(key, tuple) and key and key[0] in RESOURCE_TYPES else None
+        max_age = max(self.ttl, MAX_STALE_AGE.get(resource, 86400))
+
+        def usable(value, fetched_at, now):
+            return value is not None and now - fetched_at <= max_age
 
         now = time.monotonic()
         stale_while_refreshing = None
@@ -102,23 +107,24 @@ class Cache:
                     self.entries.move_to_end(key)
                     return output(json.loads(value), "hit")
                 if retry_after > now:
-                    if value is not None:
+                    if usable(value, fetched_at, now):
                         return output(self._stale(value), "stale")
                     raise CacheBackoffError(retry_after - now)
-                if resource == "timetable" and value is not None:
-                    stale_while_refreshing = value
+                if resource == "timetable" and usable(value, fetched_at, now):
+                    stale_while_refreshing = (value, fetched_at)
 
         with self._singleflight(key, wait=stale_while_refreshing is None) as acquired:
             if not acquired:
-                if stale_while_refreshing is not None:
-                    return output(self._stale(stale_while_refreshing), "stale")
+                if stale_while_refreshing is not None and usable(*stale_while_refreshing, time.monotonic()):
+                    return output(self._stale(stale_while_refreshing[0]), "stale")
                 with self.guard:
                     entry = self.entries.get(key)
                     if entry is not None and entry[0] is not None:
                         value, fetched_at, _ = entry
                         if time.monotonic() - fetched_at < self.ttl:
                             return output(json.loads(value), "hit")
-                        return output(self._stale(value), "stale")
+                        if usable(value, fetched_at, time.monotonic()):
+                            return output(self._stale(value), "stale")
                 raise TimeoutError("Comcigan request budget exhausted while waiting for cache")
             now = time.monotonic()
             previous_value = None
@@ -133,7 +139,7 @@ class Cache:
                     if value is not None and now - fetched_at < self.ttl:
                         return output(json.loads(value), "hit")
                     if retry_after > now:
-                        if value is not None:
+                        if usable(value, fetched_at, now):
                             return output(self._stale(value), "stale")
                         raise CacheBackoffError(retry_after - now)
 
@@ -148,6 +154,8 @@ class Cache:
                 raise
             except Exception as exc:
                 now = time.monotonic()
+                if not usable(previous_value, previous_fetched_at, now):
+                    previous_value = None
                 cause = exc
                 for _ in range(8):
                     if cause.__cause__ is None:
@@ -192,7 +200,7 @@ class Cache:
                     self._store(key, cached, time.monotonic(), 0)
                 else:
                     old = self.entries.get(key)
-                    if old and old[0] is not None:
+                    if old and usable(old[0], old[1], time.monotonic()):
                         self._store(key, old[0], old[1], time.monotonic() + self.retry_delay)
                         return output(self._stale(old[0]), "stale")
             if resource in ("school_search", "neis_school_search"):
