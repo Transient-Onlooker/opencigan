@@ -1,5 +1,10 @@
 import json
+import socket
+import threading
+import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +28,53 @@ def response(endpoint, rows, count=None):
 
 
 class NEISTests(unittest.TestCase):
+    def test_slow_response_body_is_interrupted_at_deadline(self):
+        from backend import neis
+        receiver, sender = socket.socketpair()
+        self.addCleanup(receiver.close)
+        self.addCleanup(sender.close)
+        class SlowResponse:
+            fp = SimpleNamespace(raw=SimpleNamespace(_sock=receiver))
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size):
+                data = bytearray()
+                while True:
+                    chunk = receiver.recv(1)
+                    if not chunk:
+                        return bytes(data)
+                    data.extend(chunk)
+        stop = threading.Event()
+        def drip():
+            while not stop.wait(0.02):
+                try:
+                    sender.sendall(b"x")
+                except OSError:
+                    return
+        thread = threading.Thread(target=drip, daemon=True)
+        thread.start()
+        token = neis._deadline.set(time.monotonic() + 0.15)
+        try:
+            with patch("backend.neis.build_opener") as opener:
+                opener.return_value.open.return_value = SlowResponse()
+                with self.assertRaises(TimeoutError):
+                    neis._transport("https://example.invalid", 1)
+        finally:
+            neis._deadline.reset(token)
+            stop.set()
+            thread.join(timeout=1)
+
+    def test_paginated_requests_share_one_deadline(self):
+        times = iter([0.0, 1.0, 5.0, 6.0, 12.0])
+        timeouts = []
+        def transport(url, timeout):
+            timeouts.append(timeout)
+            return response("schoolInfo", [{"unused": True}], count=3)
+        with patch("backend.neis.time.monotonic", side_effect=lambda: next(times)):
+            with self.assertRaises(NEISNetworkError):
+                NEISClient("key", transport=transport).search_schools("Example")
+        self.assertEqual(timeouts, [8.0, 6.0])
+
     def test_school_candidates_preserve_duplicate_names_and_codes(self):
         rows = [
             {"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "1000001", "SCHUL_NM": "가람고등학교", "ORG_RDNMA": "서울"},
