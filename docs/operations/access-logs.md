@@ -9,6 +9,8 @@
 - `OPENCIGAN_ACCESS_LOG_DB`: SQLite 파일 경로. 미설정·빈 값이면 기록하지 않습니다.
 - `OPENCIGAN_SCHOOL_MAPPING_DB`: 검증된 학교 ID·이름을 보관할 별도 SQLite 파일 경로. 미설정 시 접속 로그 파일 경로 뒤에 `.school-names.sqlite3`을 붙여 사용합니다. 접속 로그도 미설정이면 저장하지 않습니다. 로그와 매핑 파일을 함께 백업하세요.
 - `OPENCIGAN_ACCESS_LOG_RETENTION_DAYS`: 당일을 포함한 보관 일수. 기본 7일, API 설정 범위 1~90일입니다. 쓰기·조회 시 만료 자료를 정리합니다. 접근이 전혀 없으면 다음 접근 때 정리됩니다.
+
+유휴 기간에도 삭제하려면 `deploy/opencigan-access-log-retention.service`와 `.timer`를 사용자 systemd에 설치합니다. 별도의 `~/.config/opencigan/access-log-retention.env`에 접근 로그 DB 경로와 동일한 보관 일수를 설정하고 파일 권한을 0600으로 지정합니다. 타이머는 매일 실행하며 중지된 동안 누락된 실행을 다음 시작 시 보완합니다. 서비스의 마지막 실행 상태는 `systemctl --user status opencigan-access-log-retention.service`에서 확인합니다. DB가 없거나 설정이 잘못되면 실패하며 새 DB는 만들지 않습니다. 백업과 SQLite WAL의 보존·삭제는 별도로 관리합니다.
 - `OPENCIGAN_ADMIN_TOKEN`: 조회 전용 Bearer 토큰. 분석·이력 통계·제안 관리와 공유하며 긴 무작위 값을 사용하세요. 미설정 시 조회할 수 없습니다.
 - `ALLOWED_ORIGIN`: 프런트 요청 분류에 사용하는 출처 목록. Origin/Referer는 조작 가능한 관측 신호이며 인증 수단이 아닙니다. 헤더가 없으면 `unknown`입니다.
 
