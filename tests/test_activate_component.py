@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from deploy import activate_component as activation
 from deploy.activate_component import _activate, main, recover_interrupted, retry_pin
 
 
@@ -61,6 +62,27 @@ class ActivateComponentTests(unittest.TestCase):
         self.assertEqual([call.args for call in systemctl.call_args_list], [
             ("daemon-reload",), ("restart", "opencigan-internal.service"), ("restart", "opensigan.service")])
         self.assertTrue(json.loads((self.root / "deployment-status.json").read_text())["lastAttempt"]["rollback"])
+
+    @patch("deploy.activate_component.systemctl")
+    def test_recovery_keeps_a_committed_verified_activation(self, systemctl):
+        old = self.root / ("c" * 40)
+        old.mkdir()
+        current = self.root / "current"
+        current.symlink_to(self.package.parent)
+        journal = self.root / "activation-journal.json"
+        journal.write_text(json.dumps({"previous": str(old), "oldSha": old.name,
+                                       "dropins": [None, None], "previousState": None}))
+        status = {"requestedSha": self.sha, "activeSha": self.sha, "success": True,
+                  "verification": {"internal": True, "public": True}, "pinSync": "pending"}
+        (self.root / "deployment-status.json").write_text(json.dumps(status))
+
+        with patch("deploy.activate_component.Path.home", return_value=self.home):
+            self.assertTrue(recover_interrupted(self.root, "1:A", "2026-11-23"))
+
+        self.assertEqual(current.resolve(), self.package.parent)
+        self.assertFalse(journal.exists())
+        self.assertEqual(json.loads((self.root / "deployment-status.json").read_text()), status)
+        systemctl.assert_not_called()
 
     @patch("deploy.activate_component.wait_ready")
     @patch("deploy.activate_component.probe", side_effect=RuntimeError("probe failed"))
@@ -135,6 +157,28 @@ class ActivateComponentTests(unittest.TestCase):
         self.assertTrue(state["rollback"])
         self.assertEqual([call.args for call in systemctl.call_args_list][-2:], [
             ("restart", "opencigan-internal.service"), ("restart", "opensigan.service")])
+
+    @patch("deploy.activate_component.wait_ready")
+    @patch("deploy.activate_component.probe", side_effect=[RuntimeError("internal probe failed"), None, None])
+    @patch("deploy.activate_component.systemctl")
+    @patch("deploy.activate_component.load_release")
+    def test_rollback_persists_failure_status_before_removing_journal(self, load, systemctl, probe, ready):
+        load.return_value = self.manifest
+        remove = activation.remove_journal
+
+        def verify_status_before_removal(path):
+            state = json.loads((self.root / "deployment-status.json").read_text())
+            self.assertEqual(state["phase"], "activation_failed")
+            self.assertEqual(state["activeSha"], "b" * 40)
+            self.assertTrue(state["rollback"])
+            remove(path)
+
+        with patch("deploy.activate_component.Path.home", return_value=self.home), \
+                patch.object(activation, "remove_journal", side_effect=verify_status_before_removal):
+            with self.assertRaisesRegex(RuntimeError, "internal probe failed"):
+                _activate("1.4.6", self.sha, self.root, "1:A", "2026-11-23")
+
+        self.assertFalse((self.root / "activation-journal.json").exists())
 
     @patch("deploy.activate_component.sync", side_effect=RuntimeError("synchronization failed"))
     @patch("deploy.activate_component.wait_ready")

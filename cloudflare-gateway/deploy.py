@@ -127,9 +127,16 @@ def representative_health():
         if index == 2:
             if not body.startswith('BEGIN:VCALENDAR') or 'END:VCALENDAR' not in body:
                 raise ValueError('representative calendar returned invalid payload')
+        elif index == 0:
+            payload = json.loads(body)
+            schools = payload.get('schools') if isinstance(payload, dict) else None
+            if not isinstance(schools, list) or not any(
+                    isinstance(item, dict) and item.get('id') == school for item in schools):
+                raise ValueError('representative school was not found')
         else:
             payload = json.loads(body)
-            if not isinstance(payload, dict) or not isinstance(payload.get('schools' if index == 0 else 'records'), list):
+            if (not isinstance(payload, dict) or payload.get('schoolId') != school
+                    or not isinstance(payload.get('records'), list)):
                 raise ValueError('representative lookup returned invalid payload')
     return True
 

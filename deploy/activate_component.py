@@ -130,6 +130,20 @@ def recover_interrupted(root, school, week):
         current = root / "current"
         if current.exists() and not current.is_symlink():
             raise ValueError("Unsafe component current")
+        status_file = root / "deployment-status.json"
+        if status_file.is_symlink():
+            raise ValueError("Unsafe deployment status")
+        if status_file.is_file():
+            committed = json.loads(status_file.read_text(encoding="utf-8"))
+            active_sha = committed.get("activeSha")
+            verification = committed.get("verification", {})
+            if (committed.get("success") and committed.get("requestedSha") == active_sha
+                    and isinstance(active_sha, str) and HEX40.fullmatch(active_sha)
+                    and isinstance(verification, dict)
+                    and verification.get("internal") and verification.get("public")
+                    and installed_sha(root, Path.home()) == active_sha):
+                remove_journal(journal)
+                return True
         if previous:
             link = root / (".recovery-" + str(os.getpid()))
             link.symlink_to(previous, target_is_directory=True)
@@ -306,11 +320,15 @@ def _activate(tag, sha, root, school, week, *, previous_state=None):
             state["rollback"] = not errors
             if errors:
                 state["rollbackErrors"] = errors
-            else:
-                remove_journal(journal)
-        else:
-            remove_journal(journal)
         state["phase"] = "activation_failed"
+        try:
+            state["activeSha"] = installed_sha(root, home)
+        except Exception:
+            state["activeSha"] = None
+        state["timestamp"] = datetime.now(timezone.utc).isoformat()
+        write_atomic(state_file, json.dumps(state, ensure_ascii=False) + "\n")
+        if not switched or state.get("rollback"):
+            remove_journal(journal)
         raise
     finally:
         try:
