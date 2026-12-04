@@ -25,6 +25,8 @@
 
 ## 현재 개발 우선순위 (2026-12-02)
 
+2026-12-04 독립 코드 감사에서 확인한 결함은 [감사 후속 작업](audit-followup-2026-12-04.md)에서 추적합니다. 시간표 이력 쓰기, 급식 학교 확인, Webhook 비활성 처리부터 진행합니다.
+
 QA7-001은 운영 빌드 `07db336`의 독립 신규 프로필 두 개에서 재현되지 않았다. 최초 원인은 미확정이며 후속 개발은 계속한다. 공유 링크 확인 중 로딩 표시는 [#475](https://github.com/Transient-Onlooker/opencigan/pull/475)에 포함했다.
 
 2026-12-03 후속: [#474](https://github.com/Transient-Onlooker/opencigan/pull/474)~[#476](https://github.com/Transient-Onlooker/opencigan/pull/476) 병합 이후 공식 주소와 `opencigan.pages.dev`에서 웹 빌드 `b458bcb`를 확인했다. 운영 학교별 집계와 분석 저장 개선의 확인에는 별도 백엔드 배포가 필요하다. 두 공개 주소에서 ICS 조회와 조건부 갱신을 확인했으며, 캘린더 앱 구독은 [P0 상세 항목](core-quality.md)에서 따로 추적한다.

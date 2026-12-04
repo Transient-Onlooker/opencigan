@@ -16,11 +16,29 @@ from backend.history import HistoryStore
 
 class WebhookStoreTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict("os.environ", {"OPENCIGAN_WEBHOOKS_ENABLED": "1"}))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "webhooks.sqlite"
         self.store = WebhookStore(self.path)
         self.subscription = self.store.create("2:예시학교", 2, 3, "https://discord.com/api/webhooks/123/secret")
+
+    def test_disabled_observation_keeps_history_and_does_not_backfill_deliveries(self):
+        school, week = "2:예시학교", "2026-11-16"
+        history = HistoryStore(self.path)
+        now = datetime.now(timezone.utc)
+        lesson = {"grade": 2, "class": 3, "date": week, "period": 1, "subject": "Math"}
+        history.observe(school, week, [lesson], now)
+        history.observe(school, week, [{**lesson, "subject": "Art"}], now + timedelta(seconds=1))
+        subscription_id, token = self.subscription["id"], self.subscription["token"]
+        pending = self.store.deliveries(subscription_id, token)
+        self.assertEqual(len(pending), 1)
+        with patch.dict("os.environ", {"OPENCIGAN_WEBHOOKS_ENABLED": "0"}):
+            history.observe(school, week, [{**lesson, "subject": "Science"}], now + timedelta(seconds=2))
+        self.assertEqual(len(history.list(school, week)["changes"]), 2)
+        self.assertEqual(self.store.deliveries(subscription_id, token), pending)
+        history.observe(school, week, [{**lesson, "subject": "Science"}], now + timedelta(seconds=3))
+        self.assertEqual(self.store.deliveries(subscription_id, token), pending)
 
     def test_slack_subscription_templates_and_observed_delivery(self):
         subscription = self.store.create("2:예시학교", 2, 3, "https://hooks.slack.com/services/T123/B123/secret")

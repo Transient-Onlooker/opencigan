@@ -10,6 +10,25 @@ from backend.comcigan_proxy import with_comcigan_budget
 
 
 class CacheIntegrityTests(unittest.TestCase):
+    def test_stale_age_limit_rejects_expired_data_and_recovers(self):
+        from backend.cache import CacheBackoffError
+        for resource, maximum in (("timetable", 86400), ("meals", 86400),
+                                  ("school_search", 604800), ("neis_school_search", 604800)):
+            with self.subTest(resource=resource), patch('backend.cache.time.monotonic') as clock:
+                clock.return_value = 1000
+                cache = Cache(ttl=1, retry_delay=60)
+                key = (resource, 'example')
+                cache.get(key, lambda: {'stale': False, 'value': 'old'})
+                clock.return_value = 1000 + maximum
+                with self.assertLogs('opensigan.cache', level='WARNING'):
+                    self.assertTrue(cache.get(key, lambda: (_ for _ in ()).throw(OSError()))['stale'])
+                clock.return_value += 1
+                with self.assertRaises(CacheBackoffError):
+                    cache.get(key, lambda: self.fail('backoff should not retry'))
+                clock.return_value += 60
+                result = cache.get(key, lambda: {'stale': False, 'value': 'new'})
+                self.assertEqual(result['value'], 'new')
+
     def test_last_failure_kind_distinguishes_network_and_http_without_private_details(self):
         truncated = RuntimeError('secret')
         truncated.__cause__ = IncompleteRead(b'private response body', 1)

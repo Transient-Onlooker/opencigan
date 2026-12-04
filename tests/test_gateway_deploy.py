@@ -32,6 +32,58 @@ def candidate():
 
 
 class GatewayDeployTests(unittest.TestCase):
+    def test_representative_checks_only_run_when_configured_and_validate_payloads(self):
+        from types import SimpleNamespace
+        with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}):
+            self.assertIsNone(gateway.representative_health())
+        responses = [SimpleNamespace(returncode=0, stdout='{"schools":[{"id":"1:Example","name":"Example","region":"Region"}]}\n200'),
+                     SimpleNamespace(returncode=0, stdout='{"schoolId":"1:Example","records":[]}\n200'),
+                     SimpleNamespace(returncode=0, stdout='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n\n200')]
+        with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example'}), \
+                patch.object(gateway.subprocess, 'run', side_effect=responses) as run:
+            self.assertTrue(gateway.representative_health())
+            self.assertIn('week=', run.call_args_list[1].args[0][-1])
+            self.assertIn('/api/v1/timetable.ics?', run.call_args_list[2].args[0][-1])
+
+    def test_representative_checks_reject_mismatched_school_ids(self):
+        from types import SimpleNamespace
+        valid = [SimpleNamespace(returncode=0, stdout='{"schools":[{"id":"1:Example","name":"Example","region":"Region"}]}\n200'),
+                 SimpleNamespace(returncode=0, stdout='{"schoolId":"1:Example","records":[]}\n200'),
+                 SimpleNamespace(returncode=0, stdout='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n\n200')]
+        mismatches = [SimpleNamespace(returncode=0, stdout='{"schools":[{"id":"1:Other","name":"Example","region":"Region"}]}\n200'),
+                      SimpleNamespace(returncode=0, stdout='{"schoolId":"1:Other","records":[]}\n200')]
+        for index, mismatch in enumerate(mismatches):
+            responses = valid[:index] + [mismatch]
+            with self.subTest(response=index), \
+                    patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example'}), \
+                    patch.object(gateway.subprocess, 'run', side_effect=responses):
+                with self.assertRaisesRegex(ValueError, 'representative'):
+                    gateway.representative_health()
+
+    def test_unhealthy_baseline_does_not_cause_candidate_rollback(self):
+        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
+             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
+             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+             patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'healthy'), \
+             patch.object(gateway, 'representative_with_retry', side_effect=ValueError('upstream down')) as sample:
+            gateway.deploy(SHA, TREE, '123-1')
+            sample.assert_called_once()
+            self.assertFalse(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+
+    def test_healthy_baseline_with_failed_candidate_rolls_back(self):
+        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW, OLD]), \
+             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
+             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+             patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'healthy'), patch.object(gateway, 'check_http'), \
+             patch.object(gateway, 'representative_with_retry', side_effect=[True, ValueError('candidate failed')]):
+            with self.assertRaises(ValueError):
+                gateway.deploy(SHA, TREE, '123-1')
+            self.assertTrue(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+
     def test_workflow_requires_successful_main_check_and_serializes_deploys(self):
         workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
         job = workflow['jobs']['deploy-gateway']

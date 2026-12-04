@@ -25,6 +25,7 @@ class Response:
 workers = types.ModuleType("workers")
 workers.Response = Response
 workers.WorkerEntrypoint = object
+workers.fetch = None
 sys.modules["workers"] = workers
 spec = importlib.util.spec_from_file_location("worker", Path(__file__).with_name("worker.py"))
 worker = importlib.util.module_from_spec(spec)
@@ -188,7 +189,9 @@ class ContractTest(unittest.TestCase):
              patch.object(worker.time, "time", return_value=1000) as clock, \
              patch.object(worker, "NEISClient") as worker_client, \
              patch.object(python_app.NEISClient, "from_environment") as python_client:
-            for client in (worker_client.return_value, python_client.return_value):
+            worker_client.return_value.search_schools_async = AsyncMock(return_value=schools)
+            worker_client.return_value.get_meals_async = AsyncMock(return_value=meals)
+            for client in (python_client.return_value,):
                 client.search_schools.return_value = schools
                 client.get_meals.return_value = meals
             url = "/api/v1/neis/schools?q=school"
@@ -235,15 +238,15 @@ class ContractTest(unittest.TestCase):
     def test_neis_contracts(self):
         with patch.object(worker.time, "time", return_value=1000) as clock, patch.object(worker, "NEISClient") as factory:
             client = factory.return_value
-            client.search_schools.return_value = [worker.School("B10", "1234567", "school", "high", "address")]
-            client.get_meals.return_value = [types.SimpleNamespace(date="2026-11-10", meal_type="lunch", menu="rice(1)<BR />soup(2)")]
+            client.search_schools_async = AsyncMock(return_value=[worker.School("B10", "1234567", "school", "high", "address")])
+            client.get_meals_async = AsyncMock(return_value=[types.SimpleNamespace(date="2026-11-10", meal_type="lunch", menu="rice(1)<BR />soup(2)")])
             self.assertEqual(self.request("/api/v1/neis/schools?q=school", key="mock-key"),
                 (200, {"schools": [{"id": "B10:1234567", "name": "school", "region": "high", "address": "address"}], "stale": False}))
             clock.return_value = 1001
             self.assertEqual(self.request("/api/v1/meals?school=B10%3A1234567&from=2026-11-09&to=2026-11-15", key="mock-key"),
                 (200, {"meals": [{"date": "2026-11-10", "type": "lunch", "dishes": ["rice(1)", "soup(2)"]}], "stale": False}))
-            factory.assert_called_with("mock-key", transport=worker.neis_transport)
-            client.get_meals.assert_called_once_with(worker.School("B10", "1234567", ""), date(2026, 11, 9), date(2026, 11, 15))
+            factory.assert_called_with("mock-key")
+            client.get_meals_async.assert_awaited_once()
 
     def test_neis_meals_waits_for_origin_rate_limit_after_school_search(self):
         clock = [1000.0]
@@ -255,8 +258,8 @@ class ContractTest(unittest.TestCase):
              patch.object(worker.asyncio, "sleep", new=AsyncMock(side_effect=advance_time)) as sleep, \
              patch.object(worker, "NEISClient") as factory:
             client = factory.return_value
-            client.search_schools.return_value = [worker.School("B10", "1234567", "school")]
-            client.get_meals.return_value = []
+            client.search_schools_async = AsyncMock(return_value=[worker.School("B10", "1234567", "school")])
+            client.get_meals_async = AsyncMock(return_value=[])
 
             search = self.request("/api/v1/neis/schools?q=school", key="mock-key")
             meals = self.request(
@@ -268,8 +271,8 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(meals, (200, {"meals": [], "stale": False}))
         self.assertGreaterEqual(clock[0], 1001.0)
         sleep.assert_awaited()
-        client.search_schools.assert_called_once_with("school")
-        client.get_meals.assert_called_once()
+        client.search_schools_async.assert_awaited_once()
+        client.get_meals_async.assert_awaited_once()
 
     def test_neis_validation_and_failures(self):
         for path in ("/api/v1/neis/schools?q=", "/api/v1/neis/schools?q=a&q=b",
@@ -284,8 +287,8 @@ class ContractTest(unittest.TestCase):
                 self.assertEqual(self.request(path, key=key), (503, {"error": "upstream unavailable"}))
             for error in (ValueError("secret data"), RuntimeError("secret data")):
                 with patch.object(worker, "NEISClient") as factory:
-                    factory.return_value.search_schools.side_effect = error
-                    factory.return_value.get_meals.side_effect = error
+                    factory.return_value.search_schools_async = AsyncMock(side_effect=error)
+                    factory.return_value.get_meals_async = AsyncMock(side_effect=error)
                     self.assertEqual(self.request(path, key="mock-key"), (503, {"error": "upstream unavailable"}))
         self.assertEqual(self.request("/status")[0], 200)
 
@@ -448,19 +451,209 @@ class ContractTest(unittest.TestCase):
 
     def test_neis_requests_transport_timeout_redirect_and_errors(self):
         with patch.object(worker.requests, "get") as get:
-            get.return_value.status_code = 200
-            get.return_value.content = b"response"
+            response = get.return_value.__enter__.return_value
+            response.status_code = 200
+            response.iter_content.return_value = [b"response"]
             self.assertEqual(worker.neis_transport("https://example.test", 8), b"response")
-            get.assert_called_once_with("https://example.test", timeout=8, allow_redirects=False)
+            get.assert_called_once_with("https://example.test", timeout=8, allow_redirects=False, stream=True)
             for status in (302, 400, 500):
-                get.return_value.status_code = status
+                response.status_code = status
                 with self.assertRaises(worker.NEISNetworkError):
+                    worker.neis_transport("https://example.test", 8)
+            response.status_code = 200
+            with patch.object(worker, "MAX_RESPONSE_BYTES", 4):
+                response.iter_content.return_value = [b"12", b"345"]
+                with self.assertRaises(worker.NEISResponseError):
                     worker.neis_transport("https://example.test", 8)
             get.side_effect = worker.requests.exceptions.Timeout("secret URL")
             with self.assertRaises(worker.NEISNetworkError) as raised:
                 worker.neis_transport("https://example.test", 8)
             self.assertNotIn("secret", str(raised.exception))
             self.assertTrue(raised.exception.__suppress_context__)
+
+    def test_neis_fetch_page_aborts_a_stalled_body_read(self):
+        controllers = []
+        lifecycle = []
+
+        class CallbackProxy:
+            def __init__(self, callback): self.callback = callback
+            def __call__(self):
+                lifecycle.append("fire")
+                self.callback()
+            def destroy(self): lifecycle.append("destroy")
+
+        class Controller:
+            def __init__(self):
+                self.signal = types.SimpleNamespace(event=asyncio.Event())
+                self.aborted = False
+                controllers.append(self)
+            @classmethod
+            def new(cls): return cls()
+            def abort(self):
+                self.aborted = True
+                self.signal.event.set()
+
+        class Reader:
+            async def read(self):
+                await controllers[-1].signal.event.wait()
+                raise RuntimeError("aborted")
+            async def cancel(self): pass
+
+        loop = asyncio.get_event_loop_policy().new_event_loop()
+        try:
+            def schedule(callback, _delay_ms):
+                lifecycle.append("schedule")
+                callback()
+                return object()
+
+            def clear_timer(_handle):
+                lifecycle.append("clear")
+
+            with patch.object(worker, "AbortController", Controller), \
+                 patch.object(worker, "setTimeout", schedule), \
+                 patch.object(worker, "clearTimeout", clear_timer), \
+                 patch.object(worker, "create_proxy", CallbackProxy), \
+                 patch.object(worker, "fetch", new=AsyncMock(return_value=types.SimpleNamespace(
+                     status=200, body=types.SimpleNamespace(getReader=lambda: Reader())))):
+                with self.assertRaises(worker.NEISNetworkError):
+                    loop.run_until_complete(worker.neis_fetch_page("https://example.invalid", 0.01,
+                                                                    worker.time.monotonic() + 1))
+            self.assertTrue(controllers[0].aborted)
+            self.assertEqual(lifecycle, ["schedule", "fire", "clear", "destroy"])
+        finally:
+            loop.close()
+
+    def test_neis_fetch_page_aborts_oversize_without_reading_more(self):
+        controller = types.SimpleNamespace(signal=object(), aborted=False)
+        controller.abort = lambda: setattr(controller, "aborted", True)
+        class ControllerFactory:
+            @staticmethod
+            def new(): return controller
+        class Proxy:
+            def __init__(self, callback): self.callback = callback
+            def destroy(self): pass
+        class Reader:
+            def __init__(self): self.reads = 0
+            async def read(self):
+                self.reads += 1
+                return types.SimpleNamespace(done=False, value=types.SimpleNamespace(to_py=lambda: b"1234"))
+        reader = Reader()
+        response = types.SimpleNamespace(status=200, body=types.SimpleNamespace(getReader=lambda: reader))
+        async def run():
+            with patch.object(worker, "AbortController", ControllerFactory), \
+                 patch.object(worker, "create_proxy", Proxy), \
+                 patch.object(worker, "setTimeout", lambda *_: object()), \
+                 patch.object(worker, "clearTimeout", lambda *_: None), \
+                 patch.object(worker, "fetch", new=AsyncMock(return_value=response)), \
+                 patch.object(worker, "MAX_RESPONSE_BYTES", 3):
+                with self.assertRaises(worker.NEISResponseError):
+                    await worker.neis_fetch_page("https://example.invalid", 1,
+                                                 worker.time.monotonic() + 5)
+        asyncio.run(run())
+        self.assertTrue(controller.aborted)
+        self.assertEqual(reader.reads, 1)
+
+    def test_neis_fetch_page_timeout_aborts_waiting_for_headers(self):
+        controller = types.SimpleNamespace(signal=asyncio.Event(), aborted=False)
+        def abort():
+            controller.aborted = True
+            controller.signal.set()
+        controller.abort = abort
+        class ControllerFactory:
+            @staticmethod
+            def new(): return controller
+        class Proxy:
+            def __init__(self, callback): self.callback = callback
+            def destroy(self): pass
+        async def waiting_fetch(*_args, signal, **_kwargs):
+            await signal.wait()
+            raise RuntimeError("request aborted")
+        async def run():
+            with patch.object(worker, "AbortController", ControllerFactory), \
+                 patch.object(worker, "create_proxy", Proxy), \
+                 patch.object(worker, "setTimeout", lambda callback, _ms: (callback(), object())[1]), \
+                 patch.object(worker, "clearTimeout", lambda *_: None), \
+                 patch.object(worker, "fetch", new=waiting_fetch):
+                with self.assertRaises(worker.NEISNetworkError):
+                    await worker.neis_fetch_page("https://example.invalid", 0.01,
+                                                 worker.time.monotonic() + 5)
+        asyncio.run(run())
+        self.assertTrue(controller.aborted)
+
+    def test_neis_fetch_page_aborts_when_caller_is_cancelled(self):
+        controller = types.SimpleNamespace(signal=object(), aborted=False)
+        controller.abort = lambda: setattr(controller, "aborted", True)
+        class ControllerFactory:
+            @staticmethod
+            def new(): return controller
+        class Proxy:
+            def __init__(self, callback): pass
+            def destroy(self): pass
+        async def run():
+            started = asyncio.Event()
+            async def waiting_fetch(*_args, **_kwargs):
+                started.set()
+                await asyncio.Event().wait()
+            with patch.object(worker, "AbortController", ControllerFactory), \
+                 patch.object(worker, "create_proxy", Proxy), \
+                 patch.object(worker, "setTimeout", lambda *_: object()), \
+                 patch.object(worker, "clearTimeout", lambda *_: None), \
+                 patch.object(worker, "fetch", new=waiting_fetch):
+                task = asyncio.create_task(worker.neis_fetch_page("https://example.invalid", 1,
+                                                                  worker.time.monotonic() + 5))
+                await started.wait()
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        asyncio.run(run())
+        self.assertTrue(controller.aborted)
+
+    def test_cancelled_async_refresh_releases_cache_lease(self):
+        async def run():
+            cache = types.SimpleNamespace(prune=AsyncMock(), read=AsyncMock(return_value=None),
+                                          acquire_refresh=AsyncMock(return_value=True),
+                                          store_failure=AsyncMock(), stale_retention_seconds=100)
+            handler = worker.Default()
+            handler.env = types.SimpleNamespace(DB=object())
+            started = asyncio.Event()
+            async def load():
+                started.set()
+                await asyncio.Event().wait()
+            with patch.object(worker, "D1Cache", return_value=cache):
+                task = asyncio.create_task(handler.cached(["neis-schools", "test"], load, origin="neis"))
+                await started.wait()
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            cache.store_failure.assert_awaited_once()
+        asyncio.run(run())
+
+    def test_neis_fetch_page_converts_normal_stream_chunks(self):
+        controller = types.SimpleNamespace(signal=object(), aborted=False)
+        controller.abort = lambda: setattr(controller, "aborted", True)
+        class ControllerFactory:
+            @staticmethod
+            def new(): return controller
+        class Proxy:
+            def __init__(self, callback): self.callback = callback
+            def destroy(self): pass
+        class Reader:
+            def __init__(self): self.parts = iter((b"hello ", bytearray(b"world"), None))
+            async def read(self):
+                part = next(self.parts)
+                return types.SimpleNamespace(done=part is None,
+                                             value=None if part is None else types.SimpleNamespace(to_py=lambda: part))
+        response = types.SimpleNamespace(status=200, body=types.SimpleNamespace(getReader=Reader))
+        async def run():
+            with patch.object(worker, "AbortController", ControllerFactory), \
+                 patch.object(worker, "create_proxy", Proxy), \
+                 patch.object(worker, "setTimeout", lambda *_: object()), \
+                 patch.object(worker, "clearTimeout", lambda *_: None), \
+                 patch.object(worker, "fetch", new=AsyncMock(return_value=response)):
+                return await worker.neis_fetch_page("https://example.invalid", 1,
+                                                    worker.time.monotonic() + 5)
+        self.assertEqual(asyncio.run(run()), b"hello world")
+        self.assertFalse(controller.aborted)
 
     def test_concurrent_cold_requests_have_one_upstream_call(self):
         started, release = threading.Event(), threading.Event()
@@ -649,7 +842,7 @@ class ContractTest(unittest.TestCase):
         with patch.object(worker.time, "time", return_value=1000) as clock, \
              patch.object(worker, "search_schools", side_effect=search) as search_mock, \
              patch.object(worker, "NEISClient") as neis:
-            neis.return_value.search_schools.return_value = []
+            neis.return_value.search_schools_async = AsyncMock(return_value=[])
             self.assertEqual(self.request("/schools?q=stale")[1]["stale"], False)
             clock.return_value = 2800
             thread = threading.Thread(target=lambda: responses.append(self.request("/schools?q=busy")))

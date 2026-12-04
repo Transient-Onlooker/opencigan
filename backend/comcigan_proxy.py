@@ -16,6 +16,7 @@ _configured = False
 logger = logging.getLogger("opensigan.comcigan_proxy")
 _deadline = ContextVar("comcigan_deadline", default=None)
 UPSTREAM_BUDGET_SECONDS = 35
+_DNS_RESOLVER_SLOTS = threading.BoundedSemaphore(2)
 
 
 def remaining_comcigan_budget():
@@ -87,6 +88,52 @@ def _run_with_deadline(response, deadline, operation):
     return result
 
 
+def _resolve_addresses(host, port, deadline):
+    """Resolve within the caller budget using a fixed number of resolver threads.
+
+    getaddrinfo cannot be cancelled. A timed-out lookup therefore keeps its
+    slot until it actually returns; saturation fails closed instead of
+    creating more threads or queueing unbounded work.
+    """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or not _DNS_RESOLVER_SLOTS.acquire(timeout=max(0.0, remaining)):
+        raise TimeoutError("Comcigan request budget exhausted during DNS lookup")
+
+    result = []
+    done = threading.Event()
+    slots = _DNS_RESOLVER_SLOTS
+
+    def resolve():
+        try:
+            if time.monotonic() >= deadline:
+                result.append(TimeoutError("Comcigan request budget exhausted during DNS lookup"))
+            else:
+                try:
+                    result.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
+                except BaseException as error:
+                    result.append(error)
+        finally:
+            slots.release()
+            done.set()
+
+    try:
+        worker = threading.Thread(target=resolve, name="comcigan-dns", daemon=True)
+        worker.start()
+    except BaseException:
+        slots.release()
+        raise
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or not done.wait(remaining):
+        raise TimeoutError("Comcigan request budget exhausted during DNS lookup")
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Comcigan request budget exhausted during DNS lookup")
+    value = result[0]
+    if isinstance(value, BaseException):
+        raise value
+    return value
+
+
 class _DeadlineHTTPResponse(http.client.HTTPResponse):
     def begin(self):
         deadline = _deadline.get()
@@ -97,6 +144,43 @@ class _DeadlineHTTPResponse(http.client.HTTPResponse):
 
 class _DeadlineHTTPConnection(http.client.HTTPConnection):
     response_class = _DeadlineHTTPResponse
+
+    def connect(self):
+        deadline = _deadline.get()
+        if deadline is None:
+            return super().connect()
+        if isinstance(self.timeout, (int, float)):
+            deadline = min(deadline, time.monotonic() + max(0.0, self.timeout))
+
+        addresses = _resolve_addresses(self.host, self.port, deadline)
+        last_error = None
+        for family, socktype, proto, _canonname, sockaddr in addresses:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Comcigan request budget exhausted before connection")
+            sock = socket.socket(family, socktype, proto)
+            try:
+                sock.settimeout(remaining)
+                if self.source_address:
+                    sock.bind(self.source_address)
+                sock.connect(sockaddr)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Comcigan request budget exhausted during connection")
+                self.sock = sock
+                sock = None
+                break
+            except OSError as error:
+                last_error = error
+            finally:
+                if sock is not None:
+                    sock.close()
+        else:
+            if last_error is not None:
+                raise last_error
+            raise OSError("getaddrinfo returned no addresses")
+
+        if self._tunnel_host:
+            self._tunnel()
 
 
 class _DeadlineHTTPHandler(HTTPHandler):
@@ -166,13 +250,13 @@ class _NoRedirect(HTTPRedirectHandler):
 def configure_comcigan_proxy():
     global _configured
     proxy = os.environ.get("OPENCIGAN_COMCIGAN_PROXY", "").strip()
-    if not proxy:
-        return
-    parsed = urlsplit(proxy)
-    if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1", "localhost")
-            or not parsed.port or parsed.username or parsed.password
-            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
-        raise ValueError("OPENCIGAN_COMCIGAN_PROXY must be a local HTTP proxy URL")
+    parsed = None
+    if proxy:
+        parsed = urlsplit(proxy)
+        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1", "localhost")
+                or not parsed.port or parsed.username or parsed.password
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            raise ValueError("OPENCIGAN_COMCIGAN_PROXY must be a local HTTP proxy URL")
     with _lock:
         if _configured:
             return
@@ -190,7 +274,8 @@ def configure_comcigan_proxy():
                 if remaining <= 0:
                     raise TimeoutError("Comcigan request budget exhausted")
                 timeout = min(timeout, remaining)
-            request.set_proxy(parsed.netloc, "http")
+            if parsed is not None:
+                request.set_proxy(parsed.netloc, "http")
             stage = "service_page" if target.path == "/st" else "data"
             started = time.monotonic()
             result = "other_error"

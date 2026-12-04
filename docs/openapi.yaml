@@ -1525,6 +1525,9 @@ paths:
         '200':
           description: UTF-8 RFC 5545 iCalendar feed
           headers:
+            X-OpenCigan-Cache-Status:
+              description: Stale if any included week uses stale data, otherwise fresh.
+              schema: { type: string, enum: [fresh, stale] }
             ETag:
               schema: { type: string }
             Cache-Control:
@@ -1535,6 +1538,8 @@ paths:
         '304':
           description: Calendar unchanged; no response body.
           headers:
+            X-OpenCigan-Cache-Status:
+              schema: { type: string, enum: [fresh, stale] }
             ETag:
               schema: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1549,10 +1554,10 @@ paths:
       responses:
         '200':
           description: Calendar is available; no response body.
-          headers: { ETag: { schema: { type: string } }, Cache-Control: { schema: { type: string } } }
+          headers: { ETag: { schema: { type: string } }, Cache-Control: { schema: { type: string } }, X-OpenCigan-Cache-Status: { schema: { type: string, enum: [fresh, stale] } } }
         '304':
           description: Calendar unchanged; no response body.
-          headers: { ETag: { schema: { type: string } } }
+          headers: { ETag: { schema: { type: string } }, X-OpenCigan-Cache-Status: { schema: { type: string, enum: [fresh, stale] } } }
         '400': { description: Invalid request; no response body. }
         '404': { description: Resource not found; no response body. }
         '429': { description: Rate limit exceeded; no response body, headers: { Retry-After: { schema: { type: string } } } }

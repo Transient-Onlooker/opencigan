@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily OpenCigan access-log retention
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=10m
+Unit=opencigan-access-log-retention.service
+
+[Install]
+WantedBy=timers.target

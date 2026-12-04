@@ -45,6 +45,53 @@ class ComciganProxyTests(unittest.TestCase):
         finally:
             comcigan_proxy._deadline.reset(token)
 
+    def test_slow_dns_returns_at_deadline_without_opening_a_socket(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        resolver_started = threading.Event()
+        slots = threading.BoundedSemaphore(1)
+        connection = comcigan_proxy._DeadlineHTTPConnection("comci.net", 4082, timeout=30)
+        with patch.object(comcigan_proxy, "_DNS_RESOLVER_SLOTS", slots), \
+             patch.object(comcigan_proxy, "UPSTREAM_BUDGET_SECONDS", 0.15), \
+             patch.object(comcigan_proxy.socket, "getaddrinfo",
+                          side_effect=lambda *args: (resolver_started.set(), release.wait(), [] )[2]), \
+             patch.object(comcigan_proxy.socket, "socket") as make_socket:
+            started = time.monotonic()
+            with comcigan_proxy.comcigan_budget(), self.assertRaises(TimeoutError):
+                connection.connect()
+            self.assertTrue(resolver_started.wait(1))
+            self.assertLess(time.monotonic() - started, 0.6)
+            make_socket.assert_not_called()
+
+            release.set()
+            self.assertTrue(slots.acquire(timeout=1))
+            slots.release()
+            make_socket.assert_not_called()
+
+    def test_saturated_dns_capacity_fails_without_starting_another_lookup(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        resolver_started = threading.Event()
+        slots = threading.BoundedSemaphore(1)
+        resolver = Mock(side_effect=lambda *args: (resolver_started.set(), release.wait(), [])[2])
+        with patch.object(comcigan_proxy, "_DNS_RESOLVER_SLOTS", slots), \
+             patch.object(comcigan_proxy, "UPSTREAM_BUDGET_SECONDS", 0.15), \
+             patch.object(comcigan_proxy.socket, "getaddrinfo", resolver):
+            with comcigan_proxy.comcigan_budget(), self.assertRaises(TimeoutError):
+                comcigan_proxy._resolve_addresses("comci.net", 4082,
+                                                  time.monotonic() + 0.15)
+            self.assertTrue(resolver_started.wait(1))
+
+            started_second = time.monotonic()
+            with comcigan_proxy.comcigan_budget(), self.assertRaises(TimeoutError):
+                comcigan_proxy._resolve_addresses("comci.net", 4082,
+                                                  time.monotonic() + 0.15)
+            self.assertLess(time.monotonic() - started_second, 0.6)
+            resolver.assert_called_once()
+            release.set()
+            self.assertTrue(slots.acquire(timeout=1))
+            slots.release()
+
     def test_shared_budget_limits_subsequent_requests_and_stops_at_deadline(self):
         import pycomcigan.helpers as helpers
         original = helpers.urlopen
@@ -467,9 +514,11 @@ class ComciganProxyTests(unittest.TestCase):
                     for private in ("secret", "token", "private message", "comci.net"):
                         self.assertNotIn(private, logs.output[0])
 
-    def test_disabled_does_not_change_urllib(self):
+    def test_direct_mode_installs_guard_without_changing_global_urllib(self):
         import pycomcigan.helpers as helpers
-        original = helpers.urlopen
-        with patch.dict("os.environ", {"OPENCIGAN_COMCIGAN_PROXY": ""}):
+        from urllib.request import urlopen
+        with patch.dict("os.environ", {"OPENCIGAN_COMCIGAN_PROXY": ""}), \
+                patch.object(helpers, "urlopen", helpers.urlopen), \
+                patch.object(comcigan_proxy, "_configured", False):
             comcigan_proxy.configure_comcigan_proxy()
-        self.assertIs(helpers.urlopen, original)
+            self.assertIsNot(helpers.urlopen, urlopen)

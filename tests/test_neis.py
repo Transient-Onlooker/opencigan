@@ -1,5 +1,11 @@
+import asyncio
 import json
+import socket
+import threading
+import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +29,100 @@ def response(endpoint, rows, count=None):
 
 
 class NEISTests(unittest.TestCase):
+    def test_async_pagination_uses_one_shared_deadline(self):
+        calls = []
+        first_rows = [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": f"{i:07d}",
+                       "SCHUL_NM": "School"} for i in range(1000)]
+        pages = [response("schoolInfo", first_rows, count=1001),
+                 response("schoolInfo", [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "0001001",
+                                           "SCHUL_NM": "School"}], count=1001)]
+
+        async def fetch_page(url, timeout, deadline):
+            calls.append((parse_qs(urlsplit(url).query), timeout, deadline))
+            return pages.pop(0)
+
+        client = NEISClient("key")
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: 50.0)):
+            result = asyncio.run(client.search_schools_async("School", fetch_page))
+        self.assertEqual(len(result), 1001)
+        self.assertEqual([call[0]["pIndex"] for call in calls], [["1"], ["2"]])
+        self.assertEqual(calls[0][2], calls[1][2])
+        self.assertEqual(calls[0][2], 62.0)
+
+    def test_async_pagination_stops_before_starting_page_after_deadline(self):
+        from backend import neis
+        clock = [100.0]
+        calls = []
+        async def fetch_page(url, timeout, deadline):
+            calls.append(deadline)
+            clock[0] += 13
+            return response("schoolInfo", [{"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "0000001",
+                                             "SCHUL_NM": "School"}], count=2)
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: clock[0])):
+            with self.assertRaises(NEISNetworkError):
+                asyncio.run(NEISClient("key").search_schools_async("School", fetch_page))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0], 112.0)
+
+    def test_async_page_rejects_response_if_parsing_exceeds_deadline(self):
+        clock = [100.0]
+        async def fetch_page(url, timeout, deadline):
+            return b"{}"
+        def slow_parse(*_args, **_kwargs):
+            clock[0] += 13
+            return [], 0
+        with patch("backend.neis.time", SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch.object(NEISClient, "_request", side_effect=slow_parse):
+            with self.assertRaises(NEISNetworkError):
+                asyncio.run(NEISClient("key").search_schools_async("School", fetch_page))
+
+    def test_slow_response_body_is_interrupted_at_deadline(self):
+        from backend import neis
+        receiver, sender = socket.socketpair()
+        self.addCleanup(receiver.close)
+        self.addCleanup(sender.close)
+        class SlowResponse:
+            fp = SimpleNamespace(raw=SimpleNamespace(_sock=receiver))
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size):
+                data = bytearray()
+                while True:
+                    chunk = receiver.recv(1)
+                    if not chunk:
+                        return bytes(data)
+                    data.extend(chunk)
+        stop = threading.Event()
+        def drip():
+            while not stop.wait(0.02):
+                try:
+                    sender.sendall(b"x")
+                except OSError:
+                    return
+        thread = threading.Thread(target=drip, daemon=True)
+        thread.start()
+        token = neis._deadline.set(time.monotonic() + 0.15)
+        try:
+            with patch("backend.neis.build_opener") as opener:
+                opener.return_value.open.return_value = SlowResponse()
+                with self.assertRaises(TimeoutError):
+                    neis._transport("https://example.invalid", 1)
+        finally:
+            neis._deadline.reset(token)
+            stop.set()
+            thread.join(timeout=1)
+
+    def test_paginated_requests_share_one_deadline(self):
+        times = iter([0.0, 1.0, 5.0, 6.0, 12.0])
+        timeouts = []
+        def transport(url, timeout):
+            timeouts.append(timeout)
+            return response("schoolInfo", [{"unused": True}], count=3)
+        with patch("backend.neis.time.monotonic", side_effect=lambda: next(times)):
+            with self.assertRaises(NEISNetworkError):
+                NEISClient("key", transport=transport).search_schools("Example")
+        self.assertEqual(timeouts, [8.0, 6.0])
+
     def test_school_candidates_preserve_duplicate_names_and_codes(self):
         rows = [
             {"ATPT_OFCDC_SC_CODE": "A10", "SD_SCHUL_CODE": "1000001", "SCHUL_NM": "가람고등학교", "ORG_RDNMA": "서울"},

@@ -66,6 +66,15 @@ test('meal school links remain scoped to the selected timetable school', () => {
   const school = { id: 'B10:1234567', name: '학교', region: '서울', address: '주소' };
   prefs.writeMealSchool(storage, '1:학교', school);
   assert.equal(prefs.readMealSchool(storage, '1:학교').id, school.id);
+  assert.equal(prefs.readMealSchool(storage, '1:학교').confirmed, true);
   assert.equal(prefs.readMealSchool(storage, '2:다른학교'), null);
   assert.equal(JSON.parse(values.get('opensigan-neis:1:학교')).address, '주소');
+});
+
+test('legacy unconfirmed meal school links remain distinguishable from explicit choices', () => {
+  const values = new Map([['opensigan-neis:1:학교', JSON.stringify({ id: 'B10:1234567', name: '학교', region: '서울', address: '주소' })]]);
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(prefs.readMealSchool(storage, '1:학교').confirmed, undefined);
+  prefs.writeMealSchool(storage, '1:학교', prefs.readMealSchool(storage, '1:학교'));
+  assert.equal(prefs.readMealSchool(storage, '1:학교').confirmed, true);
 });

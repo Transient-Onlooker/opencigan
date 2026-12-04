@@ -1,0 +1,9 @@
+[Unit]
+Description=Remove expired OpenCigan access logs
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/opensigan-releases/current
+EnvironmentFile=%h/.config/opencigan/access-log-retention.env
+ExecStart=%h/opensigan-releases/current/.venv/bin/python -m backend.access_log_retention
+Nice=10

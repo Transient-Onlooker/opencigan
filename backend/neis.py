@@ -7,14 +7,19 @@ The caller must confirm and retain the NEIS office and school code pair.
 from __future__ import annotations
 
 import json
+import http.client
 import os
 import re
+import time
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import HTTPSHandler, build_opener
+
+from backend.comcigan_proxy import _run_with_deadline
 
 
 class NEISError(Exception):
@@ -55,11 +60,32 @@ class Meal:
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 100_000
 MAX_NUTRITION_FIELD_LENGTH = 4_000
+NEIS_TOTAL_BUDGET_SECONDS = 12.0
+_deadline = ContextVar("neis_deadline", default=None)
+
+
+class _DeadlineHTTPSResponse(http.client.HTTPResponse):
+    def begin(self):
+        deadline = _deadline.get()
+        if deadline is None:
+            return super().begin()
+        return _run_with_deadline(self, deadline, super().begin)
+
+
+class _DeadlineHTTPSConnection(http.client.HTTPSConnection):
+    response_class = _DeadlineHTTPSResponse
+
+
+class _DeadlineHTTPSHandler(HTTPSHandler):
+    def https_open(self, request):
+        return self.do_open(_DeadlineHTTPSConnection, request)
 
 
 def _transport(url: str, timeout: float) -> bytes:
-    with urlopen(url, timeout=timeout) as response:
-        raw = response.read(MAX_RESPONSE_BYTES + 1)
+    deadline = _deadline.get()
+    with build_opener(_DeadlineHTTPSHandler()).open(url, timeout=timeout) as response:
+        read = lambda: response.read(MAX_RESPONSE_BYTES + 1)
+        raw = read() if deadline is None else _run_with_deadline(response, deadline, read)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise NEISResponseError("NEIS response exceeds the 16 MiB limit.")
     return raw
@@ -90,11 +116,11 @@ class NEISClient:
         source = os.environ if environ is None else environ
         return cls(source.get("NEIS_API_KEY", ""), **kwargs)
 
-    def _request(self, endpoint: str, params: Mapping[str, str]) -> tuple[list[dict], int]:
+    def _request(self, endpoint: str, params: Mapping[str, str], timeout: float | None = None) -> tuple[list[dict], int]:
         query = urlencode({"KEY": self._api_key, "Type": "json", **params})
         url = f"https://open.neis.go.kr/hub/{endpoint}?{query}"
         try:
-            raw = self._transport(url, self._timeout)
+            raw = self._transport(url, self._timeout if timeout is None else timeout)
         except HTTPError as exc:
             raise NEISNetworkError(f"NEIS HTTP 요청 실패 (상태 {exc.code}).") from None
         except (URLError, TimeoutError, OSError):
@@ -139,11 +165,24 @@ class NEISClient:
         return rows, count
 
     def _all_rows(self, endpoint: str, params: dict[str, str]) -> list[dict]:
+        deadline = time.monotonic() + NEIS_TOTAL_BUDGET_SECONDS
+        token = _deadline.set(deadline)
+        try:
+            return self._all_rows_with_deadline(endpoint, params, deadline)
+        finally:
+            _deadline.reset(token)
+
+    def _all_rows_with_deadline(self, endpoint: str, params: dict[str, str], deadline: float) -> list[dict]:
         result: list[dict] = []
         page = 1
         total = None
         while True:
-            rows, count = self._request(endpoint, {**params, "pIndex": str(page), "pSize": "1000"})
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.")
+            rows, count = self._request(endpoint, {**params, "pIndex": str(page), "pSize": "1000"}, min(self._timeout, remaining))
+            if time.monotonic() >= deadline:
+                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.")
             if total is not None and count != total:
                 raise NEISResponseError("NEIS 조회 도중 전체 건수가 변경되었습니다.")
             total = count
@@ -153,6 +192,80 @@ class NEISClient:
             if not rows or len(result) > count or page >= (MAX_ROWS + 999) // 1000:
                 raise NEISResponseError("NEIS가 전체 결과를 반환하지 않았습니다.")
             page += 1
+
+    async def _all_rows_async(self, endpoint: str, params: dict[str, str], fetch_page) -> list[dict]:
+        """Async page transport; parse each response through the synchronous contract."""
+        deadline = time.monotonic() + NEIS_TOTAL_BUDGET_SECONDS
+        result: list[dict] = []
+        page = 1
+        total = None
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise NEISNetworkError("NEIS request deadline exceeded")
+            page_params = {**params, "pIndex": str(page), "pSize": "1000"}
+            query = urlencode({"KEY": self._api_key, "Type": "json", **page_params})
+            url = f"https://open.neis.go.kr/hub/{endpoint}?{query}"
+            raw = await fetch_page(url, min(self._timeout, remaining), deadline)
+            if time.monotonic() >= deadline:
+                raise NEISNetworkError("NEIS request deadline exceeded")
+            parser = NEISClient(self._api_key, timeout=self._timeout, transport=lambda _url, _timeout: raw)
+            rows, count = parser._request(endpoint, page_params)
+            if time.monotonic() >= deadline:
+                raise NEISNetworkError("NEIS request deadline exceeded")
+            if total is not None and count != total:
+                raise NEISResponseError("NEIS result count changed during pagination.")
+            total = count
+            result.extend(rows)
+            if len(result) == count:
+                return result
+            if not rows or len(result) > count or page >= (MAX_ROWS + 999) // 1000:
+                raise NEISResponseError("NEIS returned an incomplete result set.")
+            page += 1
+
+    async def search_schools_async(self, name: str, fetch_page, *, office_code: str | None = None) -> list[School]:
+        name = name.strip()
+        if not name:
+            raise ValueError("school name is required")
+        params = {"SCHUL_NM": name}
+        if office_code:
+            params["ATPT_OFCDC_SC_CODE"] = office_code
+        result = []
+        for row in await self._all_rows_async("schoolInfo", params, fetch_page):
+            office, code = row.get("ATPT_OFCDC_SC_CODE"), row.get("SD_SCHUL_CODE")
+            if (not isinstance(office, str) or not re.fullmatch(r"[A-Z][0-9]{2}", office)
+                    or not isinstance(code, str) or not re.fullmatch(r"[0-9]{7}", code)
+                    or not isinstance(row.get("SCHUL_NM"), str) or not row["SCHUL_NM"].strip()):
+                raise NEISResponseError("Invalid NEIS school data.")
+            result.append(School(office, code, row["SCHUL_NM"], row.get("SCHUL_KND_SC_NM"), row.get("ORG_RDNMA")))
+        return result
+
+    async def get_meals_async(self, school: School, start: date, end: date, fetch_page) -> list[Meal]:
+        if not school.office_code or not school.school_code:
+            raise ValueError("NEIS office and school codes are required")
+        if end < start:
+            raise ValueError("end date precedes start date")
+        rows = await self._all_rows_async("mealServiceDietInfo", {
+            "ATPT_OFCDC_SC_CODE": school.office_code,
+            "SD_SCHUL_CODE": school.school_code,
+            "MLSV_FROM_YMD": start.strftime("%Y%m%d"),
+            "MLSV_TO_YMD": end.strftime("%Y%m%d"),
+        }, fetch_page)
+        result = []
+        for row in rows:
+            try:
+                meal_date = date.fromisoformat(row["MLSV_YMD"])
+                menu = row["DDISH_NM"]
+                if not start <= meal_date <= end or not isinstance(menu, str) or not menu.strip():
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                raise NEISResponseError("Invalid NEIS meal data.") from None
+            def optional_field(name: str) -> str | None:
+                value = row.get(name)
+                return value[:MAX_NUTRITION_FIELD_LENGTH] if isinstance(value, str) and value.strip() else None
+            result.append(Meal(meal_date.isoformat(), row.get("MMEAL_SC_NM") or "", menu,
+                               optional_field("CAL_INFO"), optional_field("ORPLC_INFO"), optional_field("NTR_INFO")))
+        return result
 
     def search_schools(self, name: str, *, office_code: str | None = None) -> list[School]:
         """Return candidates; never infer identity from the name alone."""

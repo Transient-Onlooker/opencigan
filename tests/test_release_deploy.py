@@ -160,6 +160,21 @@ class ReleaseDeployTests(unittest.TestCase):
             prepare.assert_not_called()
             activate.assert_not_called()
 
+    @patch("deploy.release_deploy.retry_pin")
+    @patch("deploy.release_deploy.installed_sha", return_value="a" * 40)
+    def test_interrupted_activation_blocks_same_sha_shortcuts(self, installed, retry):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "activation-journal.json").write_text("{}")
+            for pin in ("synced", "failed"):
+                (root / "deployment-status.json").write_text(json.dumps({
+                    "activeSha": "a" * 40, "success": True, "pinSync": pin,
+                    "verification": {"internal": True, "public": True}}))
+                with self.subTest(pin=pin), self.assertRaisesRegex(RuntimeError, "requires recovery"):
+                    deploy("1.4.6", "a" * 40, root, "/release", "1:A", "2026-11-23")
+            installed.assert_not_called()
+            retry.assert_not_called()
+
     @patch("deploy.release_deploy.retry_pin", return_value={"pinSync": "synced"})
     @patch("deploy.release_deploy.activate")
     @patch("deploy.release_deploy.prepare")

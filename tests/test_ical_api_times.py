@@ -6,6 +6,20 @@ from backend.app import dispatch_request
 
 
 class IcalApiTimesTests(unittest.TestCase):
+    def test_stale_status_is_visible_on_200_and_304_without_changing_etag(self):
+        data = {'schoolId': '1:Example', 'records': [], 'fetchedAt': '2026-11-09T00:00:00Z'}
+        query = urlencode({'school': '1:Example', 'grade': 1, 'class': 2})
+        with patch('backend.app._cached_timetable', return_value=(data, 'hit')) as cached:
+            status, fresh, body = dispatch_request('GET', '/api/v1/timetable.ics', query)
+            self.assertEqual(status, 200)
+            self.assertEqual(fresh['X-OpenCigan-Cache-Status'], 'fresh')
+            cached.return_value = (data, 'stale')
+            status, stale, empty = dispatch_request('GET', '/api/v1/timetable.ics', query,
+                                                    request_headers={'If-None-Match': fresh['ETag']})
+            self.assertEqual((status, empty), (304, b''))
+            self.assertEqual(stale['ETag'], fresh['ETag'])
+            self.assertEqual(stale['X-OpenCigan-Cache-Status'], 'stale')
+
     def test_weekday_overrides_use_local_day_and_keep_default_for_other_days(self):
         data = {'schoolId': '1:Example', 'records': [
             {'grade': 1, 'class': 2, 'date': day, 'period': 1, 'subject': 'Math', 'teacher': None}

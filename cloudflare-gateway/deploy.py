@@ -6,6 +6,8 @@ import re
 import subprocess
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 WORKER = 'opensigan-private-api'
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
@@ -100,6 +102,55 @@ def healthy():
     check_http('/api/v1/admin/school-usage', 401)
 
 
+def representative_health():
+    """Check a configured, operator-selected search and timetable sample."""
+    school = os.environ.get('OPENCIGAN_DEPLOY_PROBE_SCHOOL', '').strip()
+    if not school:
+        return None
+    if not re.fullmatch(r'[1-9][0-9]*:[^:\r\n]{1,50}', school):
+        raise ValueError('invalid deployment probe school')
+    name = school.split(':', 1)[1]
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    week = (today - timedelta(days=today.weekday())).isoformat()
+    paths = ('/api/v1/schools?' + urlencode({'q': name}),
+             '/api/v1/timetable?' + urlencode({'school': school, 'week': week}),
+             '/api/v1/timetable.ics?' + urlencode({'school': school, 'grade': 1, 'class': 1}))
+    for index, path in enumerate(paths):
+        result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
+                                 'https://opencigan.mcv.kr' + path],
+                                capture_output=True, text=True, timeout=20)
+        if result.returncode:
+            raise ValueError('representative lookup failed')
+        body, _, code = result.stdout.rpartition('\n')
+        if code != '200':
+            raise ValueError('representative lookup returned unexpected status')
+        if index == 2:
+            if not body.startswith('BEGIN:VCALENDAR') or 'END:VCALENDAR' not in body:
+                raise ValueError('representative calendar returned invalid payload')
+        elif index == 0:
+            payload = json.loads(body)
+            schools = payload.get('schools') if isinstance(payload, dict) else None
+            if not isinstance(schools, list) or not any(
+                    isinstance(item, dict) and item.get('id') == school for item in schools):
+                raise ValueError('representative school was not found')
+        else:
+            payload = json.loads(body)
+            if (not isinstance(payload, dict) or payload.get('schoolId') != school
+                    or not isinstance(payload.get('records'), list)):
+                raise ValueError('representative lookup returned invalid payload')
+    return True
+
+
+def representative_with_retry():
+    for attempt in range(2):
+        try:
+            return representative_health()
+        except (ValueError, subprocess.SubprocessError, OSError):
+            if attempt:
+                raise
+            time.sleep(2)
+
+
 def wait_active(target):
     for attempt in range(12):
         try:
@@ -154,9 +205,15 @@ def deploy(sha, tree, run_id):
         print('main advanced; a later CI run will deploy')
         return
     try:
+        baseline = representative_with_retry()
+    except (ValueError, subprocess.SubprocessError, OSError):
+        baseline = False
+    try:
         run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha)
         wait_active(candidate)
         healthy()
+        if baseline:
+            representative_with_retry()
         if active_version() != candidate:
             raise ValueError('active deployment changed during verification')
     except Exception:

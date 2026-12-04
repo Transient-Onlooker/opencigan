@@ -13,7 +13,7 @@ const { localizeStatus } = exports;
 
 test('localizes fixed school search and meal connection statuses', () => {
   assert.equal(localizeStatus('검색 중…', 'en'), 'Searching…');
-  assert.equal(localizeStatus('같은 이름의 학교가 여러 곳이에요. 주소만 확인해 주세요.', 'en'), 'Several schools have the same name. Check the address to choose the right one.');
+  assert.equal(localizeStatus('주소를 확인하고 급식 학교를 선택해 주세요.', 'en'), 'Check the address and choose your school.');
 });
 
 test('localizes calendar date validation without changing the Korean original', () => {

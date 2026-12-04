@@ -94,3 +94,24 @@ test('choosing a meal school cancels search and loads meals even when storage is
   assert.equal(state.searchState, '급식도 school로 연결했어요.');
   assert.equal(loads, 1);
 });
+
+test('stale NEIS search results require explicit candidate selection even for one result', async () => {
+  let state;
+  let chosen = false;
+  const session = personalizationVm.createMealSession((next) => { state = next; });
+  const candidate = { id: 'B10:1234567', name: 'school', region: 'Seoul', address: 'address' };
+  await session.connect({ id: 'a', name: 'school', region: 'Seoul' }, () => 'a',
+    async () => ({ schools: [candidate], stale: true }), () => candidate, () => [candidate], () => { chosen = true; }, String);
+  assert.equal(chosen, false);
+  assert.deepEqual(state.candidates, [candidate]);
+});
+
+test('legacy meal school links are reused only after a fresh unique match confirms the same id', async () => {
+  let chosen;
+  const session = personalizationVm.createMealSession(() => {});
+  const candidate = { id: 'B10:1234567', name: 'school', region: 'Seoul', address: 'address' };
+  await session.connect({ id: 'a', name: 'school', region: 'Seoul' }, () => 'a',
+    async () => ({ schools: [candidate], stale: false }), () => candidate, () => [candidate], (value) => { chosen = value; }, String,
+    { ...candidate });
+  assert.equal(chosen, candidate);
+});

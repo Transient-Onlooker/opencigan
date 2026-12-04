@@ -1,6 +1,7 @@
 """SQLite-backed timetable change history."""
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -138,7 +139,10 @@ class HistoryStore:
                         db.execute("COMMIT")
                         return
                 if has_baseline:
-                    webhooks_enabled = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='webhook_subscriptions'").fetchone() is not None
+                    webhooks_enabled = (
+                        os.environ.get("OPENCIGAN_WEBHOOKS_ENABLED") == "1"
+                        and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='webhook_subscriptions'").fetchone() is not None
+                    )
                     if webhooks_enabled:
                         from backend.webhook_store import enqueue_observed_change
                         # Reused only inside this write transaction, where no other writer can insert deliveries.

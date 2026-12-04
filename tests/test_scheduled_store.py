@@ -204,11 +204,11 @@ class ScheduledStoreTests(unittest.TestCase):
         history = HistoryStore(self.path)
         now = datetime.now(timezone.utc)
         lesson = {"date": "2026-11-23", "grade": 2, "class": 3, "period": 1, "subject": "Math", "teacher": "Kim"}
-        with patch.dict(os.environ, {"OPENCIGAN_SCHEDULER_ENABLED": ""}):
+        with patch.dict(os.environ, {"OPENCIGAN_SCHEDULER_ENABLED": "", "OPENCIGAN_WEBHOOKS_ENABLED": "1"}):
             history.observe("2:Example School", "2026-11-23", [lesson], now)
             history.observe("2:Example School", "2026-11-23", [{**lesson, "subject": "Science"}], now + timedelta(seconds=1))
         self.assertEqual(len(self.webhooks.deliveries(identifier, token)), 1)
-        with patch.dict(os.environ, {"OPENCIGAN_SCHEDULER_ENABLED": "1"}):
+        with patch.dict(os.environ, {"OPENCIGAN_SCHEDULER_ENABLED": "1", "OPENCIGAN_WEBHOOKS_ENABLED": "1"}):
             history.observe("2:Example School", "2026-11-23", [{**lesson, "subject": "Art"}], now + timedelta(seconds=2))
             self.assertEqual(len(self.webhooks.deliveries(identifier, token)), 1)
             self.store.set_schedule(identifier, token, "immediate", "07:30")
