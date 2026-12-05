@@ -55,6 +55,13 @@ jobs:
         working-directory: frontend
         env:
           VITE_ACCESS_ANOMALIES_ENABLED: '1'
+      - name: Verify opt-in cloud settings flow
+        working-directory: frontend
+        env:
+          VITE_CLOUD_SETTINGS_ENABLED: '1'
+        run: |
+          npm run build
+          npx playwright test -c playwright.cloud.config.js cloud-settings.spec.js --workers=1
       - run: npm run build
         working-directory: frontend
         env:

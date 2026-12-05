@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 
+test.skip(process.env.VITE_CLOUD_SETTINGS_ENABLED !== '1', '클라우드 설정을 켠 테스트 빌드에서 검증합니다.');
+
 test('encrypted settings can be restored on a second browser and deleted', async ({ browser }) => {
   const school = { id: '1:테스트학교', name: '테스트학교', region: '서울' };
   let document = null;
