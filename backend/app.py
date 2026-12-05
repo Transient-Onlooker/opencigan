@@ -30,6 +30,7 @@ from backend.meal_routes import get_meals, search_meal_schools
 from backend.timetable_routes import get_timetable, search_timetable_schools
 from backend.webhook_routes import webhook_api
 from backend.suggestion_routes import suggestion_api
+from backend.cloud_settings_routes import cloud_settings_api, MAX_BODY_BYTES as CLOUD_SETTINGS_MAX_BODY
 from backend.calendar_routes import timetable_calendar
 from backend.history_routes import timetable_history
 from backend.history_stats_routes import history_stats
@@ -393,6 +394,28 @@ def _suggestion_store():
         return _suggestion_instance
 
 
+_cloud_settings_lock = threading.Lock()
+_cloud_settings_instance = None
+
+
+def _cloud_settings_store():
+    global _cloud_settings_instance
+    path = os.environ.get('OPENCIGAN_CLOUD_SETTINGS_DB', '').strip()
+    if os.environ.get('OPENCIGAN_CLOUD_SETTINGS_ENABLED') != '1' or not path:
+        return None
+    real_path = os.path.normcase(os.path.realpath(path))
+    for key in ('OPENCIGAN_HISTORY_DB', 'OPENCIGAN_ACCESS_LOG_DB', 'OPENCIGAN_ANALYTICS_DB', 'OPENCIGAN_SUGGESTION_DB'):
+        other = os.environ.get(key, '').strip()
+        if other and (real_path == os.path.normcase(os.path.realpath(other)) or
+                      (os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other))):
+            return None
+    with _cloud_settings_lock:
+        if _cloud_settings_instance is None or _cloud_settings_instance.path != path:
+            from backend.cloud_settings_store import CloudSettingsStore
+            _cloud_settings_instance = CloudSettingsStore(path)
+        return _cloud_settings_instance
+
+
 def _timetable_filters(query, require_class=False):
     return timetable_filters(query, require_class, _query_param)
 
@@ -420,15 +443,15 @@ def _cached_timetable(school, week, current_cache, *, refresh_origin=None):
     return current_cache.get(("timetable", school, week), fetch_and_record, with_status=True, refresh_origin=refresh_origin)
 
 
-def _read_request_body(stream, content_length):
+def _read_request_body(stream, content_length, limit=4096):
     try:
         length = int(content_length or "0")
     except (TypeError, ValueError):
         return b""
     if length < 0:
         return b""
-    if length > 4096:
-        return b" " * 4097
+    if length > limit:
+        return b" " * (limit + 1)
     return stream.read(length) if stream is not None else b""
 
 
@@ -476,6 +499,9 @@ def _dispatch_request(method, path, query_string, cache_instance=None, client=No
 
     if path == "/api/v1/webhooks" or path.startswith("/api/v1/webhooks/"):
         return _webhook_api(method, path, request_body, request_headers, client, headers)
+
+    if path == '/api/v1/cloud-settings':
+        return cloud_settings_api(method, query_string, request_body, request_headers, client, headers, _rate_allowed, _cloud_settings_store)
 
     if path in ("/api/v1/suggestions", "/api/v1/admin/suggestions") or path.startswith(("/api/v1/suggestions/", "/api/v1/admin/suggestions/")):
         return suggestion_api(method, path, query_string, request_body, request_headers, client, headers, _rate_allowed, _suggestion_store)
@@ -608,7 +634,7 @@ class SafeRequestLogging:
 class Handler(SafeRequestLogging, BaseHTTPRequestHandler):
     def _unsupported(self):
         parts = urlsplit(self.path)
-        request_body = _read_request_body(self.rfile, self.headers.get("Content-Length")) if (self.command == "POST" and parts.path == "/api/v1/analytics/pageview") or (self.command in ("POST", "PUT", "PATCH") and parts.path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None
+        request_body = _read_request_body(self.rfile, self.headers.get("Content-Length"), CLOUD_SETTINGS_MAX_BODY if parts.path == '/api/v1/cloud-settings' else 4096) if (self.command in ('PUT', 'DELETE') and parts.path == '/api/v1/cloud-settings') or (self.command == "POST" and parts.path == "/api/v1/analytics/pageview") or (self.command in ("POST", "PUT", "PATCH") and parts.path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None
         status_code, headers, body = dispatch_request(self.command, parts.path, parts.query, cache, self.client_address[0], self.headers.get("Origin"), request_body, {"Authorization": self.headers.get("Authorization", ""), "Referer": self.headers.get("Referer", ""), "User-Agent": self.headers.get("User-Agent", "")})
         self.send_response(status_code)
         for key, val in headers.items():
@@ -671,6 +697,7 @@ _STATUS_PHRASES = {
     404: "404 Not Found",
     405: "405 Method Not Allowed",
     409: "409 Conflict",
+    410: "410 Gone",
     429: "429 Too Many Requests",
     413: "413 Payload Too Large",
     500: "500 Internal Server Error",
@@ -697,7 +724,7 @@ def make_app(cache_instance=None, trusted_proxies=None):
             client=client,
             rate_client=verified_client,
             request_origin=environ.get("HTTP_ORIGIN"),
-            request_body=_read_request_body(environ.get("wsgi.input"), environ.get("CONTENT_LENGTH")) if (method == "POST" and path == "/api/v1/analytics/pageview") or (method in ("POST", "PUT", "PATCH") and path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None,
+            request_body=_read_request_body(environ.get("wsgi.input"), environ.get("CONTENT_LENGTH"), CLOUD_SETTINGS_MAX_BODY if path == '/api/v1/cloud-settings' else 4096) if (method in ('PUT', 'DELETE') and path == '/api/v1/cloud-settings') or (method == "POST" and path == "/api/v1/analytics/pageview") or (method in ("POST", "PUT", "PATCH") and path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None,
             request_headers={"Authorization": environ.get("HTTP_AUTHORIZATION", ""), "If-None-Match": environ.get("HTTP_IF_NONE_MATCH", ""), "Referer": environ.get("HTTP_REFERER", ""), "User-Agent": environ.get("HTTP_USER_AGENT", "")},
         )
 

@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import BuildInfo from './BuildInfo.svelte';
+  import CloudSettings from './CloudSettings.svelte';
   import { allergens, allergensEn } from './allergens';
   import { calculateLessonTimes, validateLessonTimeDrafts, type LessonTimes, type WeekdayLessonTimes } from './lesson-times';
   import type { School } from './api';
@@ -55,6 +56,9 @@
   export let clearLessonTimes: () => void;
   export let downloadSettingsBackup: (classOnly?: boolean) => void;
   export let importSettingsFile: (event: Event) => Promise<void>;
+  export let cloudSettingsBackup: () => string;
+  export let validateCloudSettingsBackup: (text: string) => void;
+  export let applyCloudSettingsBackup: (text: string) => void;
   export let resetDisplaySettings: () => void;
   export let toggleMealType: (type: string, checked: boolean) => void;
   export let setAllergenNumbersVisible: (value: boolean) => void;
@@ -349,6 +353,7 @@
                  <button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? (useClassDisplay ? 'Apply school defaults to this class' : 'Reset school display settings') : (useClassDisplay ? '이 학급에 학교 기본 설정 적용' : '학교 표시 설정 초기화')} onclick={resetDisplaySettings}><Icon name="refresh" /> {useClassDisplay ? ($mainLocale === 'en' ? 'Apply school defaults to this class' : '이 학급에 학교 기본 설정 적용') : ($mainLocale === 'en' ? 'Reset school display settings' : '학교 표시 설정 초기화')}</button>
                </div>
                {#if settingsBackupState}<p class="state-inline" role="status">{localizeStatus(settingsBackupState, $mainLocale)}</p>{/if}
+               {#if import.meta.env.VITE_CLOUD_SETTINGS_ENABLED === '1' && school}<CloudSettings schoolName={school.name} schoolId={school.id} getBackup={cloudSettingsBackup} validateBackup={validateCloudSettingsBackup} applyBackup={applyCloudSettingsBackup} />{/if}
              </details>
            {/if}
           {#if !school}<p class="display-settings-hint">{$mainLocale === 'en' ? 'Choose a school to change timetable settings.' : '학교를 선택하면 시간표 설정을 바꿀 수 있어요.'}</p>{/if}

@@ -1,0 +1,52 @@
+import { test, expect } from '@playwright/test';
+
+test('encrypted settings can be restored on a second browser and deleted', async ({ browser }) => {
+  const school = { id: '1:테스트학교', name: '테스트학교', region: '서울' };
+  let document = null;
+  const contexts = [];
+  async function setup() {
+    const context = await browser.newContext(); contexts.push(context);
+    await context.addInitScript(s => localStorage.setItem('opensigan-school', JSON.stringify(s)), school);
+    await context.route('**/api/v1/**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/api/v1/cloud-settings') {
+        if (request.method() === 'GET') return route.fulfill(document ? { json: document } : { status: 404, json: {code:'not_found'} });
+        if (request.method() === 'PUT') {
+          const data = request.postDataJSON();
+          if (data.revision !== (document?.revision ?? 0)) return route.fulfill({status:409, json:{code:'conflict'}});
+          document = { revision:data.revision+1, updatedAt: 1794000000, ciphertext:data.ciphertext };
+          return route.fulfill({json:{code:'ok',revision:document.revision}});
+        }
+        if (request.method() === 'DELETE') { document = null; return route.fulfill({json:{code:'deleted'}}); }
+      }
+      if (url.pathname === '/api/v1/timetable') return route.fulfill({json:{schoolId:school.id, weekStart:url.searchParams.get('week'), stale:false, fetchedAt:'2026-11-09T01:00:00Z', sourceUpdatedAt:null, records:[{grade:1,class:1,date:'2026-11-09',period:1,subject:'수학',teacher:null,isChanged:false}]}});
+      return route.fulfill({json:{schools:[],meals:[],changes:[],stale:false}});
+    });
+    const page = await context.newPage();
+    await page.goto('/');
+    await page.getByRole('button', {name:'설정', exact:true}).click();
+    await page.getByText('설정 백업·복원', {exact:true}).click();
+    return page;
+  }
+  try {
+    const first = await setup();
+    await first.getByRole('button', {name:'새 코드 만들기'}).click();
+    const code = await first.getByLabel('복구 코드', {exact:true}).inputValue();
+    expect(code).toHaveLength(43);
+    await first.getByRole('button', {name:'현재 설정 저장'}).click();
+    await expect(first.getByRole('status').filter({hasText:'클라우드에 저장'})).toBeVisible();
+    expect(Buffer.from(document.ciphertext, 'base64').includes(Buffer.from(school.name))).toBe(false);
+    const second = await setup();
+    await second.getByLabel('복구 코드', {exact:true}).fill(code);
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await expect(second.getByText('학교: 테스트학교', {exact:false})).toBeVisible();
+    second.on('dialog', dialog => dialog.accept());
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    await expect(second.getByRole('status').filter({hasText:'이 기기에 적용'})).toBeVisible();
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await second.getByRole('button', {name:'서버 설정 삭제'}).click();
+    await expect(second.getByRole('status').filter({hasText:'설정을 삭제'})).toBeVisible();
+    expect(document).toBeNull();
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});

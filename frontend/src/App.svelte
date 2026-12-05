@@ -26,7 +26,7 @@
   import { classLessons, teacherLessons, teacherNamesInTimetable, teacherSuggestions as findTeacherSuggestions, selectedTeacherName as findSelectedTeacherName, gradeLessons, comparisonClasses, missingWeekdayDates, subjectNamesInTimetable } from './timetable-view';
   import { applySourceLessonStarts, dailyLessonOverview, koreaClockMinutes, parseLessonTimes, parseWeekdayLessonTimes, lessonTimesForDate, type LessonTimes, type WeekdayLessonTimes } from './lesson-times';
   import { classDisplayStorageKey, classDisplayStoragePrefix, createClassDisplayPreferences, createSchoolDisplayPreferences, defaultDisplaySettings, displayTeacher, subjectColor, subjectTextColor, type ColorMode, type DisplaySettings } from './personalization';
-  import { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } from './settings-backup';
+  import { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveCloudSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } from './settings-backup';
   import { apiNotConfigured, getMeals, getTimetable, searchSchools, searchNeisSchools, timetableSubscriptionUrl, type Meal, type NeisSchool, type School, type TimetableRecord, type TimetableResponse } from './api';
 
   let school: School | null = null;
@@ -345,6 +345,58 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     settingsBackupState = classOnly ? '현재 학급의 표시 설정을 파일로 저장했어요.' : '현재 학교의 표시 설정과 교시 시각을 파일로 저장했어요.';
+  }
+  function cloudSettingsBackup() {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    if (classError || !Number.isInteger(Number(grade)) || !Number.isInteger(Number(classroom)) || Number(grade) < 1 || Number(grade) > 6 || Number(classroom) < 1 || Number(classroom) > 99) throw new Error('학년과 반을 확인해 주세요.');
+    const schoolBackup = JSON.parse(createSettingsBackup(school.id, schoolDisplaySettings, lessonTimes, undefined, weekdayLessonTimes));
+    const classBackup = useClassDisplay && !classError
+      ? JSON.parse(createSettingsBackup(school.id, displaySettings, lessonTimes, { grade: Number(grade), classroom: Number(classroom) })) : null;
+    return JSON.stringify({ format: 'opencigan-cloud-settings', version: 2, school: schoolBackup, classScope: { grade: Number(grade), classroom: Number(classroom) }, class: classBackup });
+  }
+  function parseCloudSettingsBackup(text: string) {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    if (new TextEncoder().encode(text).length > MAX_SETTINGS_BACKUP_BYTES) throw new Error('설정은 64KB 이하여야 해요.');
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch { throw new Error('설정을 읽을 수 없어요.'); }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('설정 형식이 올바르지 않아요.');
+    const bundle = raw as Record<string, unknown>;
+    // Preserve compatibility with the school-only preview implementation.
+    if (bundle.format === 'opencigan-settings') {
+      const schoolBackup = parseSettingsBackup(text, school.id);
+      if (schoolBackup.scoped) throw new Error('학교 설정이 아니에요.');
+      return { school: schoolBackup, classBackup: null, restoreClass: false };
+    }
+    if (bundle.format !== 'opencigan-cloud-settings' || (bundle.version !== 1 && bundle.version !== 2) || !bundle.school || !('class' in bundle)) throw new Error('지원하지 않는 설정 형식이에요.');
+    const schoolBackup = parseSettingsBackup(JSON.stringify(bundle.school), school.id);
+    if (schoolBackup.scoped) throw new Error('학교 설정이 아니에요.');
+    if (bundle.version === 2) {
+      const scope = bundle.classScope as { grade?: unknown; classroom?: unknown } | null;
+      if (!scope || scope.grade !== Number(grade) || scope.classroom !== Number(classroom) || classError) throw new Error('저장된 학급을 먼저 선택해 주세요.');
+    }
+    const classBackup = bundle.class === null ? null : parseSettingsBackup(JSON.stringify(bundle.class), school.id, { grade: Number(grade), classroom: Number(classroom) });
+    if (classBackup && (!classBackup.scoped || classError)) throw new Error('저장된 학급을 먼저 선택해 주세요.');
+    return { school: schoolBackup, classBackup, restoreClass: bundle.version === 2 || classBackup !== null };
+  }
+  function validateCloudSettingsBackup(text: string) { parseCloudSettingsBackup(text); }
+  function applyCloudSettingsBackup(text: string) {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    const schoolId = school.id;
+    const { school: backup, classBackup, restoreClass } = parseCloudSettingsBackup(text);
+    const restoredWeekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? {}, backup.lessonTimes);
+    if (!restoredWeekdays) throw new Error('교시 시각이 올바르지 않아요.');
+    const classKey = classDisplayKey;
+    saveCloudSettingsBackup(localStorage, schoolId, backup.displaySettings, backup.lessonTimes, restoredWeekdays,
+      { enabled: sourceLessonAutoEnabled, applied: {}, previous: {} }, restoreClass ? { key: classKey, display: classBackup?.displaySettings ?? null } : undefined);
+    schoolDisplayPreferences.markSaved(schoolId);
+    if (restoreClass) classDisplayPreferences.markRestored(classKey, classBackup?.displaySettings ?? null);
+    schoolDisplaySettings = backup.displaySettings;
+    lessonTimes = backup.lessonTimes;
+    sourceLessonApplied = {}; sourceLessonPrevious = {};
+    weekdayLessonTimes = restoredWeekdays;
+    weekdayTimeDrafts = { ...weekdayLessonTimes }; lessonTimeDrafts = { ...backup.lessonTimes };
+    loadClassDisplay(classKey, schoolDisplaySettings);
+    lessonTimeState = '';
   }
   async function importSettingsFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -1086,7 +1138,7 @@
     <div id="calendar" class="calendar-content" tabindex="-1">
       <TimetablePanel {view} {timetableView} {school} {timetable} {week} {current} {today} {selectedDay} {grade} {classroom} {gradeOptions} {availableClasses} {tableLoading} {tableState} {tableRefreshState} {timetableCheckedAt} {timetableFromDevice} {exportState} {exportBusy} {imageShareCancelled} {canExport} {weekendClasses} {classError} {sharedClassState} {selectedClassLessons} {shownClassLessons} {dayOverview} {displaySettings} lessonTimes={selectedDayTimes} {comparableClasses} {gradeRecords} bind:teacherQuery {selectedTeacherName} {selectedTeacherRecords} {teacherSuggestions} {teacherDates} {teacherPeriods} {dates} {periods} {filtered} {missingWeekdays} {exportTimetable} {sharePng} {refreshTimetable} {currentWeek} {selectTimetableView} {selectGrade} {selectClass} {changeWeek} {selectTimetableDate} {timetableDateError} {dateText} {shortDate} {timeText} {subjectStyle} todayMeal={{ neis, neisLoading, neisSearchState, mealState, hasMeals, mealLoading, meals, mealsStale, visibleMealTypes, allergySelection, mealAllergyFilter, showAllergenNumbers, loadMeals, openAllergySettings }} />
         <MealsPanel {view} {mealDate} {today} {mealView} {mealDates} {mealDateDraft} {dateError} {neis} {school} {neisSearchState} {neisLoading} {neisResults} {mealState} {hasMeals} {mealLoading} {meals} {visibleMealTypes} {allergySelection} {mealAllergyFilter} {openAllergySettings} {showAllergenNumbers} {current} {mealsStale} {todayMeals} {setMealView} {changeMealDate} {dateText} {updateMealDateDraft} {selectMealDate} {chooseNeis} {connectMeals} {loadMeals} {selectMealTimetableDate} />
-        <SettingsPanel {view} {school} {useClassDisplay} {classError} {grade} {classroom} {theme} {animationsEnabled} {displaySettings} {subjectNames} {teacherNames} {lessonTimePeriods} {lessonTimeDrafts} {autoSourceDraftPeriods} {weekdayTimeDrafts} {lessonTimeState} sourceLessonStarts={activeSourceLessonStarts} {sourceLessonAutoEnabled} setSourceLessonAuto={setSourceLessonAuto} useSourceStart={useSourceStart} {settingsBackupState} {mealTypes} {enabledMealTypes} {showAllergenNumbers} {allergySelection} {mealAllergyFilter} {setMealAllergyFilter} {openAllergySettingsRequest} {setClassDisplay} {setTheme} {setAnimationsEnabled} {setColorMode} {saveAlias} {saveSubjectColor} {clearSubjectColors} {saveDisplaySettings} {editLessonTime} {editWeekdayTime} {clearWeekdayTime} {applyLessonTimeRules} {saveLessonTimes} {clearLessonTimes} {downloadSettingsBackup} {importSettingsFile} {resetDisplaySettings} {toggleMealType} {setAllergenNumbersVisible} {toggleAllergy} />
+        <SettingsPanel {view} {school} {useClassDisplay} {classError} {grade} {classroom} {theme} {animationsEnabled} {displaySettings} {subjectNames} {teacherNames} {lessonTimePeriods} {lessonTimeDrafts} {autoSourceDraftPeriods} {weekdayTimeDrafts} {lessonTimeState} sourceLessonStarts={activeSourceLessonStarts} {sourceLessonAutoEnabled} setSourceLessonAuto={setSourceLessonAuto} useSourceStart={useSourceStart} {settingsBackupState} {mealTypes} {enabledMealTypes} {showAllergenNumbers} {allergySelection} {mealAllergyFilter} {setMealAllergyFilter} {openAllergySettingsRequest} {setClassDisplay} {setTheme} {setAnimationsEnabled} {setColorMode} {saveAlias} {saveSubjectColor} {clearSubjectColors} {saveDisplaySettings} {editLessonTime} {editWeekdayTime} {clearWeekdayTime} {applyLessonTimeRules} {saveLessonTimes} {clearLessonTimes} {downloadSettingsBackup} {importSettingsFile} {resetDisplaySettings} {toggleMealType} {setAllergenNumbersVisible} {toggleAllergy} {cloudSettingsBackup} {validateCloudSettingsBackup} {applyCloudSettingsBackup} />
     </div>
     <ShareTools {view} {school} {classActionsReady} {apiNotConfigured} {shareUrl} {shareState} {subscriptionUrl} {subscriptionState} {subscriptionPanelOpen} {subscriptionMode} {subscriptionTimesConsent} {canExport} {exportBusy} {shareClass} {subscribeTimetable} {exportTimetable} {changeSubscriptionMode} setSubscriptionTimesConsent={(value) => { subscriptionTimesConsent = value; updateSubscriptionUrl(); }} {copySubscription} />
     <footer><div class="footer-open"><svg class="github-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.7-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.16A10.8 10.8 0 0 1 12 6.17c.96 0 1.92.13 2.82.38 2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><div><strong>{$mainLocale === 'en' ? 'Open source, built together' : '함께 만드는 오픈소스'}</strong><p>{$mainLocale === 'en' ? 'Opencigan is an open-source project. Contributions are welcome on GitHub.' : 'Opencigan은 오픈소스 프로젝트예요. GitHub에서 함께 기여해 주세요.'}</p><div class="footer-links"><a href="https://github.com/Transient-Onlooker/opencigan">Opencigan GitHub ↗</a><a href="https://github.com/hegelty/pycomcigan">pycomcigan ↗</a><a href="https://opencigan.mcv.kr/">{$mainLocale === 'en' ? 'Opencigan website ↗' : 'Opencigan 사이트 ↗'}</a><a class="footer-feature-link" href="/api-docs.html">{$mainLocale === 'en' ? 'API documentation' : 'API 문서'}</a><a class="footer-feature-link" href="/status.html">{$mainLocale === 'en' ? 'Service status' : '서비스 상태'}</a></div>{#if view === 'settings' && import.meta.env.VITE_SUGGESTIONS_ENABLED !== '0' && SuggestionsComponent}<SuggestionsComponent />{/if}</div></div></footer>

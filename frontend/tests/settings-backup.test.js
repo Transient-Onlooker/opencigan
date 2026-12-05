@@ -16,7 +16,7 @@ async function loadModule(filename, imports = {}) {
 
 const personalization = await loadModule('personalization.ts');
 const lessonTimes = await loadModule('lesson-times.ts');
-const { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } = await loadModule('settings-backup.ts', {
+const { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveCloudSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } = await loadModule('settings-backup.ts', {
   './personalization': personalization,
   './lesson-times': lessonTimes,
 });
@@ -24,6 +24,21 @@ const { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, sav
 const schoolId = 'test-school-123';
 const display = { ...personalization.defaultDisplaySettings(), showTeachers: false, density: 'compact', colorMode: 'custom', subjectAliases: { math: 'M', science: 'S' }, subjectColors: { math: '#123456', science: '#abcdef' } };
 const times = { 1: { start: '09:00', end: '09:50' }, 2: { start: '10:00', end: '10:50' } };
+
+test('cloud restore rolls school settings back if the class write fails', () => {
+  const classKey = `opensigan-class-display:${schoolId}:1:2`;
+  const displayKey = `opensigan-display:${schoolId}`;
+  const values = new Map([[displayKey, 'previous-school'], [classKey, 'previous-class']]);
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => { if (key === classKey) throw new Error('storage full'); values.set(key, value); },
+    removeItem: key => values.delete(key),
+  };
+  assert.throws(() => saveCloudSettingsBackup(storage, schoolId, display, times, {}, {}, {key: classKey, display}), /이전 설정을 유지/);
+  assert.equal(values.get(displayKey), 'previous-school');
+  assert.equal(values.get(classKey), 'previous-class');
+  assert.equal(values.has(`opensigan-lesson-times:${schoolId}`), false);
+});
 
 test('source lesson preference reads the existing school key and keeps schools separate', () => {
   const values = new Map([
