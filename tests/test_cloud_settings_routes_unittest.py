@@ -37,6 +37,14 @@ class CloudSettingsRoutesTest(unittest.TestCase):
         self.assertEqual(self.call('GET', query='token=bad')[0], 400)
         self.assertEqual(self.call('GET', auth={'Authorization': 'none'})[0], 401)
 
+    def test_delete_scrubs_ciphertext_from_database_pages(self):
+        marker = b'ciphertext-marker-' * 200
+        body = {'revision': 0, 'ciphertext': base64.b64encode(marker).decode()}
+        self.assertEqual(self.call('PUT', body)[0], 200)
+        self.assertIn(marker, Path(self.store.path).read_bytes())
+        self.assertEqual(self.call('DELETE', {'revision': 1})[0], 200)
+        self.assertNotIn(marker, Path(self.store.path).read_bytes())
+
 
 if __name__ == '__main__':
     unittest.main()

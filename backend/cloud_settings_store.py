@@ -34,7 +34,11 @@ class CloudSettingsStore:
             db.execute('CREATE TABLE IF NOT EXISTS settings (key_hash BLOB PRIMARY KEY, revision INTEGER NOT NULL, ciphertext BLOB, updated_at INTEGER NOT NULL)')
 
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=5)
+        # Overwritten payload bytes must not remain in SQLite free space.
+        # Snapshots and filesystem copies have their own retention policy.
+        db.execute('PRAGMA secure_delete=ON')
+        return db
 
     @staticmethod
     def _key(capability):
