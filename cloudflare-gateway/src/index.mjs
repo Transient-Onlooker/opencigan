@@ -71,6 +71,7 @@ export default {
     let methods;
     if (path === '/api/v1/admin/access-anomalies' && env?.ACCESS_ANOMALIES_ENABLED === '1') methods = ['GET', 'HEAD'];
     else if (READ_PATHS.has(path)) methods = ['GET', 'HEAD'];
+    else if (path === '/api/v1/cloud-settings') methods = ['GET', 'HEAD', 'PUT', 'DELETE'];
     else if (path === '/api/v1/suggestions') methods = ['GET', 'HEAD', 'POST'];
     else if (SUGGESTION_ITEM.test(path)) methods = ['GET', 'HEAD'];
     else if (path === '/api/v1/admin/suggestions') methods = ['GET', 'HEAD'];
@@ -137,7 +138,7 @@ export default {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > MAX_BODY_BYTES) {
+          if (size > (path === '/api/v1/cloud-settings' ? 132000 : MAX_BODY_BYTES)) {
             reader.cancel().catch(() => {});
             return error('payload_too_large', 413);
           }

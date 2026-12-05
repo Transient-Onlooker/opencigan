@@ -4,6 +4,16 @@ import { createHmac } from 'node:crypto';
 import worker from '../src/index.mjs';
 
 const req = (path, init = {}) => new Request('https://opencigan.pages.dev' + path, init);
+test('cloud settings accepts bounded encrypted documents with authorization only on its route', async () => {
+  const {env, calls} = setup();
+  const payload = 'a'.repeat(90000);
+  const response = await worker.fetch(req('/api/v1/cloud-settings', {method: 'PUT', headers: {authorization: 'Bearer sample'}, body: payload}), env);
+  assert.equal(response.status, 200);
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer sample');
+  assert.equal((await calls[0].text()).length, payload.length);
+  assert.equal((await worker.fetch(req('/api/v1/cloud-settings', {method: 'PUT', body: 'a'.repeat(132001)}), env)).status, 413);
+  assert.equal((await worker.fetch(req('/api/v1/cloud-settings', {method: 'POST'}), env)).status, 405);
+});
 function setup({search = true, general = true, failFetch = false, blockedKey = ''} = {}) {
   const calls = [];
   const limits = [];

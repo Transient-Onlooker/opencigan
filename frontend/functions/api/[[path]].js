@@ -11,7 +11,7 @@ export async function onRequest(context) {
     if (allowed) headers.set('Access-Control-Allow-Origin', origin);
     if (allowed && context.request.method === 'OPTIONS') {
       const path = new URL(context.request.url).pathname;
-      const methods = path.startsWith('/api/v1/webhooks') ? ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'] : ['GET', 'HEAD', 'POST'];
+      const methods = path.startsWith('/api/v1/webhooks') || path === '/api/v1/cloud-settings' ? ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'] : ['GET', 'HEAD', 'POST'];
       const requested = context.request.headers.get('Access-Control-Request-Method');
       if (methods.includes(requested)) {
         headers.set('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
