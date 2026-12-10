@@ -80,8 +80,9 @@ function svgElement(doc: Document, name: string, attributes: Record<string, stri
   return element;
 }
 
-function makeChart(doc: Document, title: string, description: string, allData: Datum[], series: Series[], timeAxis = false, end = allData.length): HTMLElement {
-  const pageSize = 24;
+function makeChart(doc: Document, title: string, description: string, allData: Datum[], series: Series[], timeAxis = false, end = allData.length, chartWidth = 600): HTMLElement {
+  const width = Math.max(240, Math.min(660, Math.round(chartWidth)));
+  const pageSize = timeAxis ? Math.max(6, Math.min(24, Math.floor((width - 82) / (series.length * 4 + 5)))) : 24;
   const start = timeAxis ? Math.max(0, end - pageSize) : 0;
   const data = timeAxis ? allData.slice(start, end) : allData;
   const section = doc.createElement('section');
@@ -109,17 +110,12 @@ function makeChart(doc: Document, title: string, description: string, allData: D
   const top = 22;
   const right = 34;
   const bottom = 42;
-  const left = timeAxis ? 48 : Math.min(210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
-  const width = timeAxis ? Math.max(600, left + right + data.length * (series.length * 8 + 4)) : 600;
+  const left = timeAxis ? 48 : Math.min(width * 0.4, 210, Math.max(88, ...data.map((row) => Math.min(200, row.label.length * 8 + 16))));
   const chart = svgElement(doc, 'svg', {
     class: `admin-chart__svg${timeAxis ? ' admin-chart__svg--time' : ''}`, viewBox: `0 0 ${width} ${height}`, role: 'img',
     'aria-label': `${title}. ${description}`,
   });
   chart.setAttribute('role', 'group');
-  if (timeAxis && width > 600) {
-    section.className += ' admin-chart--dense';
-    chart.style.minWidth = `${width}px`;
-  }
   const maxValue = Math.max(1, ...data.flatMap((row) => row.values.filter((value): value is number => value !== null && Number.isFinite(value))));
   const tickStep = integerTickStep(maxValue);
   const tickMaximum = Math.ceil(maxValue / tickStep) * tickStep;
@@ -167,7 +163,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const groupWidth = plotWidth / Math.max(1, data.length);
     const slotWidth = Math.min(14, (groupWidth - 4) / Math.max(1, series.length));
     const markWidth = slotWidth - 2;
-    const labelInterval = Math.max(1, Math.ceil(data.length / 6));
+    const labelInterval = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(plotWidth / 85))));
 
     for (let tickIndex = 0; tickIndex <= tickCount; tickIndex += 1) {
       const y = top + plotHeight * tickIndex / tickCount;
@@ -265,7 +261,8 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const next = doc.createElement('button'); next.type = 'button'; next.textContent = '다음 기간'; next.disabled = end === allData.length;
     const status = doc.createElement('span'); status.textContent = ` ${start + 1}–${end} / ${allData.length} `;
     const move = (newEnd: number, focus: 'previous' | 'next') => {
-      const replacement = makeChart(doc, title, description, allData, series, true, newEnd);
+      observer?.disconnect();
+      const replacement = makeChart(doc, title, description, allData, series, true, newEnd, width);
       section.replaceWith(replacement);
       const buttons = replacement.querySelectorAll<HTMLButtonElement>('nav button');
       const preferred = focus === 'previous' ? buttons[0] : buttons[1];
@@ -276,6 +273,17 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     next.addEventListener('click', () => move(Math.min(allData.length, end + pageSize), 'next'));
     controls.append(previous, status, next); section.append(controls);
   }
+  const ResizeObserverClass = doc.defaultView?.ResizeObserver;
+  const observer = ResizeObserverClass ? new ResizeObserverClass((entries) => {
+    const available = Math.max(240, Math.min(660, Math.round(entries[0].contentRect.width)));
+    if (Math.abs(available - width) < 2 || !section.isConnected) return;
+    observer?.disconnect();
+    const focused = section.contains(doc.activeElement);
+    const replacement = makeChart(doc, title, description, allData, series, timeAxis, end, available);
+    section.replaceWith(replacement);
+    if (focused) replacement.focus();
+  }) : undefined;
+  observer?.observe(section);
   return section;
 }
 

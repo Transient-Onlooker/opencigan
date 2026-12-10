@@ -5,7 +5,7 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   const daily = Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}`, visitors: 1, sessions: 1, page_views: 1, api_requests: 1 }));
   await page.route('**/api/v1/admin/analytics?**', route => route.fulfill({ json: {
     visitors: 1, sessions: 1, pageViews: 30, apiRequests: 30, apiErrorRate: 0, apiAverageMs: 1,
-    droppedApiEvents: 0, daily, routes: [],
+    droppedApiEvents: 0, daily, routes: [{ route: '/api/v1/a-very-long-route-name', requests: 30, errors: 2 }],
   } }));
   await page.goto('/admin/');
   await page.locator('#admin-token').fill('example-token');
@@ -16,18 +16,32 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   expect(chartSize.height).toBeLessThanOrEqual(320);
   expect(await page.locator('#admin-content .admin-charts').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBeGreaterThanOrEqual(2);
   const chartNavigation = page.getByRole('navigation', { name: '일별 이용 기간 선택' });
-  await expect(chartNavigation).toContainText('7–30 / 30');
+  await expect(chartNavigation).toContainText(/\d+–30 \/ 30/);
   await chartNavigation.getByRole('button', { name: '이전 기간' }).click();
-  await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' })).toContainText('1–6 / 30');
+  await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' })).toContainText(/1–\d+ \/ 30/);
   await expect(page.getByRole('navigation', { name: '일별 이용 기간 선택' }).getByRole('button', { name: '다음 기간' })).toBeFocused();
   await page.setViewportSize({ width: 320, height: 720 });
   const mobileChart = page.locator('#admin-content .admin-chart').first();
   await mobileChart.focus();
   await expect(mobileChart).toBeFocused();
-  expect(await mobileChart.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(() => mobileChart.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect.poll(() => mobileChart.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const mobileSvg = mobileChart.locator('svg');
+  await expect.poll(() => mobileSvg.evaluate(el => Math.abs(el.getBoundingClientRect().width - Number(el.getAttribute('viewBox').split(' ')[2])))).toBeLessThan(2);
+  const labelOverlap = await mobileSvg.locator('.admin-chart__label').evaluateAll(labels => labels.some((label, index) => {
+    if (!index) return false;
+    return labels[index - 1].getBoundingClientRect().right > label.getBoundingClientRect().left;
+  }));
+  expect(labelOverlap).toBe(false);
+  const routeChart = page.locator('#admin-content .admin-chart').filter({ hasText: 'API 경로별 이용' });
+  expect(await routeChart.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => mobileSvg.evaluate(el => Math.abs(el.getBoundingClientRect().width - Number(el.getAttribute('viewBox').split(' ')[2])))).toBeLessThan(2);
+  await expect.poll(() => mobileChart.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await mobileChart.locator('svg [tabindex="0"]').first().focus();
+  await expect(mobileChart.locator('[role="tooltip"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(mobileChart.locator('[role="tooltip"]')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 720 });
   const body = page.locator('#admin-content #daily');
   await expect(body.locator('tr')).toHaveCount(20);
