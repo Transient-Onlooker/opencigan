@@ -279,13 +279,13 @@ test('the installed shell reloads offline and only restores the matching week', 
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   const week = '2026-11-09';
   const offlineTimetable = {
-    schoolId: school.id, weekStart: week, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
+    schoolId: school.id, weekStart: week, sourceWeekVerified: true, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
     records: [{ grade: 1, class: 1, date: week, period: 1, subject: '오프라인 수학', teacher: null, isChanged: false }],
   };
   await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
   if (browserName === 'webkit') await page.addInitScript(({ school, offlineTimetable }) => {
     localStorage.setItem('opensigan-school', JSON.stringify(school));
-    localStorage.setItem('opensigan-offline-timetable', JSON.stringify(offlineTimetable));
+    localStorage.setItem('opensigan-offline-timetable-v2', JSON.stringify(offlineTimetable));
   }, { school, offlineTimetable });
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;

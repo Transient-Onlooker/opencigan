@@ -129,7 +129,11 @@ test('offline data is restored only for the matching school and week and stale d
   const session = exports.createTimetableSession();
   const values = new Map();
   const storage = () => ({ getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) });
-  const fresh = { schoolId: 'a', weekStart: '2026-11-09', records: [], stale: false };
+  const fresh = { schoolId: 'a', weekStart: '2026-11-09', sourceWeekVerified: true, records: [], stale: false };
+  values.set('opensigan-offline-timetable', JSON.stringify(fresh));
+  assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
+  session.saveFresh('unverified', { ...fresh, sourceWeekVerified: undefined }, 100, storage);
+  assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
   session.saveFresh('a-week', fresh, 100, storage);
   assert.equal(session.restoreOffline('a', '2026-11-09', storage).schoolId, 'a');
   assert.equal(session.restoreOffline('b', '2026-11-09', storage), null);
@@ -141,13 +145,13 @@ test('offline data is restored only for the matching school and week and stale d
   session.saveFresh('memory', fresh, 100, unavailable);
   assert.equal(session.cache.get('memory', 1).data.schoolId, 'a');
   assert.equal(session.restoreOffline('a', '2026-11-09', unavailable), null);
-  values.set('opensigan-offline-timetable', '{broken');
+  values.set('opensigan-offline-timetable-v2', '{broken');
   assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
   for (const records of [[null], [{ grade: 1, class: 1, date: '2026-11-09', period: 1, subject: 7, teacher: null, isChanged: false }], [{ grade: 1, class: 1, date: '2026-02-30', period: 1, subject: '수학', teacher: null, isChanged: false }]]) {
-    values.set('opensigan-offline-timetable', JSON.stringify({ ...fresh, records }));
+    values.set('opensigan-offline-timetable-v2', JSON.stringify({ ...fresh, records }));
     assert.equal(session.restoreOffline('a', '2026-11-09', storage), null);
   }
-  values.set('opensigan-offline-timetable', JSON.stringify({ ...fresh, records: [{ grade: 1, class: '1', date: '2026-11-09', period: 1, subject: '수학', teacher: null, isChanged: false }] }));
+  values.set('opensigan-offline-timetable-v2', JSON.stringify({ ...fresh, records: [{ grade: 1, class: '1', date: '2026-11-09', period: 1, subject: '수학', teacher: null, isChanged: false }] }));
   assert.equal(session.restoreOffline('a', '2026-11-09', storage).records.length, 1);
 });
 
@@ -187,7 +191,7 @@ test('server failure restores only the matching saved timetable and recovery rep
   let state;
   let selected = { schoolId: 'a', week: '2026-11-09' };
   const session = exports.createTimetableSession((value) => { state = value; });
-  const saved = { schoolId: 'a', weekStart: selected.week, records: [{ grade: 1, class: 1, date: selected.week, period: 1, subject: 'saved', teacher: null, isChanged: false }], fetchedAt: '2026-11-09T01:00:00Z', stale: false };
+  const saved = { schoolId: 'a', weekStart: selected.week, sourceWeekVerified: true, records: [{ grade: 1, class: 1, date: selected.week, period: 1, subject: 'saved', teacher: null, isChanged: false }], fetchedAt: '2026-11-09T01:00:00Z', stale: false };
   const fresh = { ...saved, records: [{ ...saved.records[0], subject: 'fresh' }] };
   const storage = () => ({ getItem: () => JSON.stringify(saved), setItem() {} });
   let fail = true;

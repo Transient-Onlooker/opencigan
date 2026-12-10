@@ -25,7 +25,8 @@ class TimetableTests(unittest.TestCase):
         from types import SimpleNamespace
         lesson = FakeLesson(1, "Math", "Kim", True)
         lesson.original = SimpleNamespace(subject="Science", teacher="Lee")
-        table = SimpleNamespace(timetable=[[], [[], [[], [lesson]]]], update_date=None)
+        table = SimpleNamespace(timetable=[[], [[], [[], [lesson]]]], update_date=None,
+                                start_date="2026-11-23")
         fake_module = SimpleNamespace(TimeTable=lambda *args, **kwargs: table)
         with patch("backend.timetable.validate_timetable_week", return_value=0), \
              patch("backend.timetable.configure_comcigan_proxy"), \
@@ -90,6 +91,7 @@ class TimetableTests(unittest.TestCase):
         self.assertEqual(result["records"][0]["date"], "2026-11-09")
 
     def fetch_with(self, week, table, today=(2026, 11, 10)):
+        table.start_date = week
         fixed_datetime = type("FixedDateTime", (datetime,), {
             "now": classmethod(lambda cls, tz=None: datetime(*today, tzinfo=tz))
         })
@@ -131,7 +133,8 @@ class TimetableTests(unittest.TestCase):
         self.assertFalse(result["stale"])
 
     def test_accepts_current_and_next_week_and_rejects_other_starts(self):
-        empty = type("Table", (), {"timetable": [], "update_date": None})()
+        empty = type("Table", (), {"timetable": [], "update_date": None,
+                                    "start_date": "2026-11-09"})()
         for week, expected_offset in [("2026-11-09", 0), ("2026-11-16", 1)]:
             with self.subTest(week=week):
                 _, constructor = self.fetch_with(week, empty)
@@ -140,19 +143,131 @@ class TimetableTests(unittest.TestCase):
             with self.subTest(week=week), self.assertRaises(ValueError):
                 self.fetch_with(week, empty)
 
+    def test_misaligned_source_tries_only_the_other_valid_slot(self):
+        from types import SimpleNamespace
+        requests = []
+        source_dates = iter(("2026-12-14", "2026-12-07"))
+        lesson = FakeLesson(1, "Same subject", "Same teacher")
+
+        def construct(name, **kwargs):
+            requests.append(kwargs["week_num"])
+            return SimpleNamespace(
+                timetable=[[], [[], [[], [lesson]]]], update_date=None,
+                start_date=next(source_dates),
+            )
+
+        fixed_datetime = type("FixedDateTime", (datetime,), {
+            "now": classmethod(lambda cls, tz=None: datetime(2026, 12, 6, tzinfo=tz))
+        })
+        with patch("backend.timetable.datetime", fixed_datetime), \
+             patch("backend.timetable.configure_comcigan_proxy"), \
+             patch("backend.timetable.validate_timetable_week", return_value=1), \
+             patch("pycomcigan.TimeTable", side_effect=construct):
+            result = timetable.fetch_timetable("2:Example", "2026-12-07")
+
+        self.assertEqual(requests, [1, 0])
+        self.assertEqual([record["date"] for record in result["records"]], ["2026-12-07"])
+
+    def test_missing_or_invalid_source_start_date_is_rejected(self):
+        from types import SimpleNamespace
+        for attrs in ({}, {"start_date": None}, {"start_date": datetime(2026, 11, 9).date()},
+                      {"start_date": "2026-11-10"},
+                      {"start_date": "2026-11-09T00:00:00"}):
+            with self.subTest(attrs=attrs), \
+                 patch("backend.timetable.configure_comcigan_proxy"), \
+                 patch("backend.timetable.validate_timetable_week", return_value=0), \
+                 patch("pycomcigan.TimeTable", return_value=SimpleNamespace(
+                     timetable=[], update_date=None, **attrs)):
+                with self.assertRaises(RuntimeError):
+                    timetable.fetch_timetable("2:Example", "2026-11-09")
+
+    def test_mismatch_after_alternate_slot_does_not_relabel_other_week(self):
+        from types import SimpleNamespace
+        requests = []
+        dates = iter(("2026-12-14", "2026-12-21"))
+
+        def construct(name, **kwargs):
+            requests.append(kwargs["week_num"])
+            return SimpleNamespace(timetable=[], update_date=None, start_date=next(dates))
+
+        with patch("backend.timetable.configure_comcigan_proxy"), \
+             patch("backend.timetable.validate_timetable_week", return_value=1), \
+             patch("pycomcigan.TimeTable", side_effect=construct):
+            with self.assertRaises(RuntimeError):
+                timetable.fetch_timetable("2:Example", "2026-12-07")
+        self.assertEqual(requests, [1, 0])
+
+    def test_incorrect_source_week_does_not_enter_cache(self):
+        from types import SimpleNamespace
+        cache = cache_module.Cache(ttl=60, retry_delay=0)
+        wrong = SimpleNamespace(timetable=[], update_date=None, start_date="2026-12-07")
+        good = SimpleNamespace(timetable=[], update_date=None, start_date="2026-11-30")
+        key = ("timetable", "2:Example", "2026-11-30")
+        with patch("backend.timetable.configure_comcigan_proxy"), \
+             patch("backend.timetable.validate_timetable_week", return_value=0), \
+             patch("pycomcigan.TimeTable", side_effect=[wrong, good]):
+            with self.assertRaises(RuntimeError):
+                cache.get(key, lambda: timetable.fetch_timetable("2:Example", "2026-11-30"))
+            self.assertIsNone(cache.entries[key][0])
+            result = cache.get(key, lambda: timetable.fetch_timetable("2:Example", "2026-11-30"))
+        self.assertTrue(result["sourceWeekVerified"])
+        self.assertEqual(result["weekStart"], "2026-11-30")
+
+    def test_week_boundary_slots_follow_source_dates(self):
+        from types import SimpleNamespace
+        cases = [
+            ((2026, 12, 5), "2026-11-30", ["2026-11-30"], [0]),
+            ((2026, 12, 6), "2026-11-30", ["2026-12-07"], [0]),
+            ((2026, 12, 6), "2026-12-07", ["2026-12-14", "2026-12-07"], [1, 0]),
+            ((2026, 12, 7), "2026-12-07", ["2026-12-07"], [0]),
+            ((2026, 12, 27), "2026-12-28", ["2027-01-04", "2026-12-28"], [1, 0]),
+        ]
+        for today, week, dates, expected_slots in cases:
+            with self.subTest(today=today, week=week):
+                fixed = type("FixedDateTime", (datetime,), {
+                    "now": classmethod(lambda cls, tz=None: datetime(*today, tzinfo=tz))
+                })
+                responses = [SimpleNamespace(timetable=[], update_date=None, start_date=value) for value in dates]
+                with patch("backend.timetable.datetime", fixed), \
+                     patch("backend.timetable.configure_comcigan_proxy"), \
+                     patch("pycomcigan.TimeTable", side_effect=responses) as constructor:
+                    if week == "2026-11-30" and today == (2026, 12, 6):
+                        with self.assertRaises(RuntimeError):
+                            timetable.fetch_timetable("2:Example", week)
+                    else:
+                        self.assertEqual(timetable.fetch_timetable("2:Example", week)["weekStart"], week)
+                    self.assertEqual([call.kwargs["week_num"] for call in constructor.call_args_list], expected_slots)
+
+    def test_misaligned_refresh_preserves_previously_verified_stale_value(self):
+        from types import SimpleNamespace
+        cache = cache_module.Cache(ttl=0, retry_delay=0)
+        key = ("timetable", "2:Example", "2026-11-30")
+        good = SimpleNamespace(timetable=[], update_date=None, start_date="2026-11-30")
+        wrong = SimpleNamespace(timetable=[], update_date=None, start_date="2026-12-07")
+        with patch("backend.timetable.configure_comcigan_proxy"), \
+             patch("backend.timetable.validate_timetable_week", return_value=0), \
+             patch("pycomcigan.TimeTable", side_effect=[good, wrong]):
+            fetch = lambda: timetable.fetch_timetable("2:Example", "2026-11-30")
+            verified = cache.get(key, fetch)
+            stale = cache.get(key, fetch)
+        self.assertEqual(stale, {**verified, "stale": True})
+
     def test_source_updated_at_uses_korean_timezone(self):
         for source, expected in [("2026-11-09 10:28:08", "2026-11-09T10:28:08+09:00"),
                                  ("2026-11-09T01:28:08+00:00", "2026-11-09T10:28:08+09:00")]:
-            table = type("Table", (), {"timetable": [], "update_date": source})()
+            table = type("Table", (), {"timetable": [], "update_date": source,
+                                        "start_date": "2026-11-09"})()
             with self.subTest(source=source):
                 result, _ = self.fetch_with("2026-11-09", table)
                 self.assertEqual(result["sourceUpdatedAt"], expected)
-        table = type("Table", (), {"timetable": [], "update_date": "invalid"})()
+        table = type("Table", (), {"timetable": [], "update_date": "invalid",
+                                    "start_date": "2026-11-09"})()
         with self.assertRaises(RuntimeError):
             self.fetch_with("2026-11-09", table)
 
     def test_sunday_to_monday_changes_current_week_across_year(self):
-        empty = type("Table", (), {"timetable": [], "update_date": None})()
+        empty = type("Table", (), {"timetable": [], "update_date": None,
+                                    "start_date": "2026-12-28"})()
         _, sunday = self.fetch_with("2026-12-28", empty, (2026, 12, 27))
         _, monday = self.fetch_with("2026-12-28", empty, (2026, 12, 28))
         _, new_year = self.fetch_with("2027-01-04", empty, (2026, 12, 28))
@@ -177,7 +292,8 @@ class TimetableTests(unittest.TestCase):
     def test_rotating_region_and_duplicate_names_use_school_code(self):
         from pycomcigan import TimeTable
 
-        empty = type("Table", (), {"timetable": [], "update_date": None})()
+        empty = type("Table", (), {"timetable": [], "update_date": None,
+                                    "start_date": "2026-11-09"})()
         rows = [[9999, "region A", "Example", 76524],
                 [6347, "region B", "Example", 76525]]
 
@@ -236,7 +352,8 @@ class TimetableTests(unittest.TestCase):
 
         rows = [[9999, "region", "Example", 76524],
                 [6347, "other", "Example", 76525]]
-        empty = type("Table", (), {"timetable": [], "update_date": None})()
+        empty = type("Table", (), {"timetable": [], "update_date": None,
+                                    "start_date": "2026-11-09"})()
         def construct(name, **kwargs):
             resolved = TimeTable._resolve_school(None, name, kwargs.get("local_code", 0),
                                                  kwargs["school_code"], "endpoint")
@@ -271,7 +388,7 @@ class TimetableTests(unittest.TestCase):
             with self.subTest(school_id=school_id), self.assertRaises(ValueError):
                 timetable.fetch_timetable(school_id, "2026-11-09")
         table = type("Table", (), {"timetable": [[], [[], [[], [object()]]]],
-                                   "update_date": None})()
+                                   "update_date": None, "start_date": "2026-11-09"})()
         with self.assertRaises(RuntimeError):
             self.fetch_with("2026-11-09", table)
 
@@ -279,6 +396,7 @@ class TimetableTests(unittest.TestCase):
         lesson = FakeLesson(1, "Math", "Kim")
         good = type("Table", (), {
             "timetable": [[], [[], [[], [lesson]]]], "update_date": None,
+            "start_date": "2026-11-09",
         })()
         malformed = [
             [[[[], [lesson]]]],
@@ -289,7 +407,8 @@ class TimetableTests(unittest.TestCase):
             with self.subTest(data=data):
                 cache = cache_module.Cache(ttl=0, retry_delay=0)
                 old = cache.get("week", lambda: self.fetch_with("2026-11-09", good)[0])
-                bad = type("Table", (), {"timetable": data, "update_date": None})()
+                bad = type("Table", (), {"timetable": data, "update_date": None,
+                                          "start_date": "2026-11-09"})()
                 with self.assertRaises(RuntimeError):
                     self.fetch_with("2026-11-09", bad)
                 stale = cache.get("week", lambda: self.fetch_with("2026-11-09", bad)[0])
