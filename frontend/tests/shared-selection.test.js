@@ -21,7 +21,7 @@ const savedSchool = { id: '1:기존고등학교', name: '기존고등학교', re
 const sharedSchool = { id: '2:공유고등학교', name: '공유고등학교', region: '경기' };
 const flush = () => new Promise(setImmediate);
 const data = (school, records = [{ grade: 1, class: 1 }], stale = false) => ({
-  schoolId: school.id, weekStart: '2026-11-09', records, stale,
+  schoolId: school.id, weekStart: '2026-11-09', sourceWeekVerified: true, records, stale,
   fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null,
 });
 
@@ -186,7 +186,7 @@ for (const outcome of ['network', 'stale', 'empty', 'missing']) {
     assert.match(app.state().sharedClassState, /기존 기존고등학교 1학년 1반을 유지/);
     assert.match(app.state().sharedClassState, outcome === 'missing' ? /시간표에 없어요/ : /시간표 데이터를 확인할 수 없어요/);
     assert.equal(JSON.parse(store.get('opensigan-school')).id, savedSchool.id);
-    assert.equal(JSON.parse(store.get('opensigan-offline-timetable')).schoolId, savedSchool.id);
+    assert.equal(JSON.parse(store.get('opensigan-offline-timetable-v2')).schoolId, savedSchool.id);
     cleanup();
   });
 }

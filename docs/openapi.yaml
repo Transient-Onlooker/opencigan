@@ -1884,6 +1884,7 @@ components:
         weekStart: { type: string, format: date }
         records: { type: array, items: { $ref: '#/components/schemas/TimetableRecord' } }
         sourceUpdatedAt: { type: [string, 'null'], format: date-time }
+        sourceWeekVerified: { type: boolean, description: 원본 시작일과 요청 주차의 일치 여부 }
         sourceLessonStarts:
           type: object
           description: 원본에서 명시한 교시별 시작 시각. 종료 시각은 포함하지 않으며 자료가 없으면 생략합니다.
