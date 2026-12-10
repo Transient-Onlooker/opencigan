@@ -12,8 +12,7 @@ test('analytics tables show bounded pages in newest-first order', async ({ page 
   await page.getByRole('button', { name: '잠금 해제' }).click();
   const chart = page.locator('#admin-content .admin-chart__svg--time').first();
   await expect(chart).toBeVisible();
-  const chartSize = await chart.boundingBox();
-  expect(chartSize.height).toBeLessThanOrEqual(320);
+  await expect.poll(async () => (await chart.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(320);
   expect(await page.locator('#admin-content .admin-charts').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBeGreaterThanOrEqual(2);
   const chartNavigation = page.getByRole('navigation', { name: '일별 이용 기간 선택' });
   await expect(chartNavigation).toContainText(/\d+–30 \/ 30/);
