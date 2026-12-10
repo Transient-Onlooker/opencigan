@@ -6,7 +6,7 @@ const week = '2026-11-09';
 const sharedHash = (room = 7) => '#' + new URLSearchParams({ school: school.id, name: school.name, region: school.region, grade: '1', class: String(room) });
 const shortSharedHash = (id = school.id, room = 2) => '#' + new URLSearchParams({ school: id, grade: '1', class: String(room) });
 const timetable = {
-  schoolId: school.id, weekStart: week, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
+  schoolId: school.id, weekStart: week, sourceWeekVerified: true, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
   records: [1, 2].map((room) => ({ grade: 1, class: room, date: week, period: 1, subject: `과목${room}`, teacher: null, isChanged: false })),
 };
 
@@ -1307,7 +1307,7 @@ test('online server failure restores the matching saved timetable and retry reco
     localStorage.setItem('opensigan-school', JSON.stringify(school));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.setItem('opensigan-offline-timetable', JSON.stringify(timetable));
+    localStorage.setItem('opensigan-offline-timetable-v2', JSON.stringify(timetable));
   }, { school, timetable });
   await mockApi(page);
   let calls = 0;
@@ -1357,7 +1357,7 @@ test('timetable outage without a saved copy leaves meals available and retry rec
     localStorage.setItem('opensigan-school', JSON.stringify(savedSchool));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.removeItem('opensigan-offline-timetable');
+    localStorage.removeItem('opensigan-offline-timetable-v2');
   }, school);
   await mockApi(page);
   let fail = true;
@@ -1383,7 +1383,7 @@ test('rate limited timetable shows retry delay without blocking meals and recove
     localStorage.setItem('opensigan-school', JSON.stringify(savedSchool));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.removeItem('opensigan-offline-timetable');
+    localStorage.removeItem('opensigan-offline-timetable-v2');
   }, school);
   await mockApi(page);
   let blocked = true;
