@@ -213,6 +213,45 @@ class TimetableTests(unittest.TestCase):
         self.assertTrue(result["sourceWeekVerified"])
         self.assertEqual(result["weekStart"], "2026-11-30")
 
+    def test_week_boundary_slots_follow_source_dates(self):
+        from types import SimpleNamespace
+        cases = [
+            ((2026, 12, 5), "2026-11-30", ["2026-11-30"], [0]),
+            ((2026, 12, 6), "2026-11-30", ["2026-12-07"], [0]),
+            ((2026, 12, 6), "2026-12-07", ["2026-12-14", "2026-12-07"], [1, 0]),
+            ((2026, 12, 7), "2026-12-07", ["2026-12-07"], [0]),
+            ((2026, 12, 27), "2026-12-28", ["2027-01-04", "2026-12-28"], [1, 0]),
+        ]
+        for today, week, dates, expected_slots in cases:
+            with self.subTest(today=today, week=week):
+                fixed = type("FixedDateTime", (datetime,), {
+                    "now": classmethod(lambda cls, tz=None: datetime(*today, tzinfo=tz))
+                })
+                responses = [SimpleNamespace(timetable=[], update_date=None, start_date=value) for value in dates]
+                with patch("backend.timetable.datetime", fixed), \
+                     patch("backend.timetable.configure_comcigan_proxy"), \
+                     patch("pycomcigan.TimeTable", side_effect=responses) as constructor:
+                    if week == "2026-11-30" and today == (2026, 12, 6):
+                        with self.assertRaises(RuntimeError):
+                            timetable.fetch_timetable("2:Example", week)
+                    else:
+                        self.assertEqual(timetable.fetch_timetable("2:Example", week)["weekStart"], week)
+                    self.assertEqual([call.kwargs["week_num"] for call in constructor.call_args_list], expected_slots)
+
+    def test_misaligned_refresh_preserves_previously_verified_stale_value(self):
+        from types import SimpleNamespace
+        cache = cache_module.Cache(ttl=0, retry_delay=0)
+        key = ("timetable", "2:Example", "2026-11-30")
+        good = SimpleNamespace(timetable=[], update_date=None, start_date="2026-11-30")
+        wrong = SimpleNamespace(timetable=[], update_date=None, start_date="2026-12-07")
+        with patch("backend.timetable.configure_comcigan_proxy"), \
+             patch("backend.timetable.validate_timetable_week", return_value=0), \
+             patch("pycomcigan.TimeTable", side_effect=[good, wrong]):
+            fetch = lambda: timetable.fetch_timetable("2:Example", "2026-11-30")
+            verified = cache.get(key, fetch)
+            stale = cache.get(key, fetch)
+        self.assertEqual(stale, {**verified, "stale": True})
+
     def test_source_updated_at_uses_korean_timezone(self):
         for source, expected in [("2026-11-09 10:28:08", "2026-11-09T10:28:08+09:00"),
                                  ("2026-11-09T01:28:08+00:00", "2026-11-09T10:28:08+09:00")]:
