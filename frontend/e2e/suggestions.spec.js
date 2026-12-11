@@ -82,6 +82,7 @@ test('submitter can retain credentials and privately retrieve public status and 
     const url = new URL(request.url());
     if (url.pathname.endsWith(`/${id}`)) {
       authorRequests.push({ url: request.url(), authorization: request.headers().authorization });
+      if (request.headers().authorization !== `Bearer ${token}`) return route.fulfill({ status: 401, json: { code: 'unauthorized' } });
       return route.fulfill({ json: {
         id, title: '<img src=x onerror=alert(1)>', description: 'description', context: null,
         status: 'approved', public_response: '<script>unsafe()</script> Public answer', issue_url: 'https://github.com/example/project/issues/12',
@@ -104,16 +105,21 @@ test('submitter can retain credentials and privately retrieve public status and 
   await page.getByText('Suggest a feature', { exact: true }).click();
   await expect(page.getByLabel('Suggestion ID')).toHaveValue(id);
   await expect(page.getByLabel('Lookup token')).toHaveValue(token);
+  await page.getByLabel('Lookup token').fill('wrong-token');
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.locator('.author-lookup [role="status"]')).toContainText('Check the ID and token');
+  await expect(page.locator('.own-status')).toHaveCount(0);
+  await page.getByLabel('Lookup token').fill(token);
   await page.getByRole('button', { name: 'Check status' }).click();
   await expect(page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeVisible();
   await expect(page.locator('.author-lookup img, .author-lookup script')).toHaveCount(0);
   await expect(page.locator('.own-status')).toContainText('Approved');
   await expect(page.locator('.own-status')).toContainText('<script>unsafe()</script> Public answer');
   await expect(page.getByRole('link', { name: 'View related issue' })).toHaveAttribute('href', 'https://github.com/example/project/issues/12');
-  expect(authorRequests).toHaveLength(1);
-  expect(authorRequests[0].authorization).toBe(`Bearer ${token}`);
-  expect(new URL(authorRequests[0].url).search).toBe('');
-  expect(authorRequests[0].url).not.toContain(token);
+  expect(authorRequests).toHaveLength(2);
+  expect(authorRequests[1].authorization).toBe(`Bearer ${token}`);
+  expect(new URL(authorRequests[1].url).search).toBe('');
+  expect(authorRequests[1].url).not.toContain(token);
 });
 
 test('storage failure leaves credentials manually recoverable and rejects unsafe issue links', async ({ page }) => {
