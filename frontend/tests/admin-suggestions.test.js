@@ -131,6 +131,31 @@ test('paginates with the returned cursor and omits mutations when confirmation i
   assert.equal(calls.length, 3);
 });
 
+test('edits and clears the reporter-visible response without sending the internal note', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    return options.method === 'PATCH' ? response(200, {}) : response(200, {
+      suggestions: [suggestion({ reviewer_note: 'private', public_response: '이전 답변', issue_url: 'https://github.com/Transient-Onlooker/opencigan/issues/1' })], nextCursor: null,
+    });
+  };
+  const mount = await loadModule(fetchImpl);
+  const doc = createDocument();
+  const container = new Element('div', doc);
+  mount(container, 'admin-secret', '');
+  await settle();
+  const reply = descendants(container, (el) => el.tagName === 'textarea')[0];
+  const issue = descendants(container, (el) => el.tagName === 'input' && el.type === 'url')[0];
+  assert.equal(reply.value, '이전 답변');
+  reply.value = '새 답변';
+  issue.value = '';
+  buttonWithText(container, '공개 답변 저장').dispatch('click');
+  await settle();
+  const patch = calls.find((call) => call.options.method === 'PATCH');
+  assert.equal(patch.options.headers.Authorization, 'Bearer admin-secret');
+  assert.deepEqual(JSON.parse(patch.options.body), { public_response: '새 답변', issue_url: null });
+});
+
 test('cleanup aborts active requests, clears rendered DOM, and prevents later rendering', async () => {
   let requestSignal;
   let resolveFetch;

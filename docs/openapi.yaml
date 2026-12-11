@@ -305,7 +305,7 @@ paths:
     patch:
       tags: [System]
       summary: Review a feature suggestion
-      description: Allowed transitions are pending to approved, rejected or merged; approved to rejected; rejected to approved; and merged to pending. Merge requires an eligible distinct target.
+      description: Allowed transitions are pending to approved, rejected or merged; approved to rejected; rejected to approved; and merged to pending. Merge requires an eligible distinct target. Update public_response and issue_url in a separate request without status; null clears the field. Issue URLs must refer to this repository's public GitHub issues.
       security: [{ AnalyticsAdmin: [] }]
       requestBody:
         required: true
@@ -313,12 +313,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [status]
+              minProperties: 1
               additionalProperties: false
               properties:
                 status: { type: string, enum: [pending, approved, rejected, merged] }
                 merged_into: { type: [string, 'null'], description: Target identifier when merging. }
                 reviewer_note: { type: [string, 'null'], description: Optional review note, at most 500 characters after trimming. }
+                public_response: { type: [string, 'null'], maxLength: 750, description: Reply visible to the author; null clears it. }
+                issue_url: { type: [string, 'null'], maxLength: 500, description: Public GitHub issue URL; null clears it. }
       responses:
         '200':
           description: Updated suggestion.
@@ -1754,7 +1756,7 @@ components:
       example: { error: Invalid query parameter, code: invalid_request }
     AuthorSuggestion:
       type: object
-      required: [id, title, description, context, status, created_at, reviewed_at, merged_into]
+      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, public_response, issue_url]
       additionalProperties: false
       properties:
         id: { type: string, pattern: '^[A-Za-z0-9_-]{24}$' }
@@ -1765,9 +1767,11 @@ components:
         created_at: { type: string, format: date-time }
         reviewed_at: { type: [string, 'null'], format: date-time }
         merged_into: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{24}$' }
+        public_response: { type: [string, 'null'] }
+        issue_url: { type: [string, 'null'] }
     AdminSuggestion:
       type: object
-      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, reviewer_note]
+      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, reviewer_note, public_response, issue_url]
       additionalProperties: false
       properties:
         id: { type: string, pattern: '^[A-Za-z0-9_-]{24}$' }
@@ -1779,6 +1783,8 @@ components:
         reviewed_at: { type: [string, 'null'], format: date-time }
         merged_into: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{24}$' }
         reviewer_note: { type: [string, 'null'] }
+        public_response: { type: [string, 'null'] }
+        issue_url: { type: [string, 'null'] }
     AccessAnomalyReview:
       type: object
       required: [findings, window_hours, thresholds]
