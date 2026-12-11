@@ -162,6 +162,73 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertEqual(data["status"], "pending")
         self.assertNotIn("token_hash", data)
 
+    def test_author_get_includes_public_fields_but_never_internal_note(self):
+        created = self.store.create("status lookup", "report")
+        self.store.admin_transition(
+            created["id"], "approved", reviewer_note="confidential review note"
+        )
+        self.store.admin_update_public(
+            created["id"],
+            public_response="Thanks, this has been accepted.",
+            issue_url="https://github.com/Transient-Onlooker/opencigan/issues/321",
+        )
+        status, _, body = self._call(
+            "GET", f"/api/v1/suggestions/{created['id']}", token=created["token"]
+        )
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["public_response"], "Thanks, this has been accepted.")
+        self.assertEqual(data["issue_url"], "https://github.com/Transient-Onlooker/opencigan/issues/321")
+        self.assertNotIn("reviewer_note", data)
+        self.assertNotIn("token_hash", data)
+
+    def test_admin_public_patch_without_status_edit_clear_and_validate(self):
+        created = self.store.create("public response", "report")
+        path = f"/api/v1/admin/suggestions/{created['id']}"
+        public_url = "https://github.com/Transient-Onlooker/opencigan/issues/321"
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"public_response": "A" * 750, "issue_url": public_url},
+            token=self.admin_token,
+        )
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "pending")
+        self.assertEqual(len(data["public_response"]), 750)
+        self.assertEqual(data["issue_url"], public_url)
+        self.assertNotIn("reviewer_note", self.store.get_own(created["id"], created["token"]))
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"public_response": None, "issue_url": ""},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertIsNone(data["public_response"])
+        self.assertIsNone(data["issue_url"])
+        self.assertEqual(data["status"], "pending")
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"public_response": "A" * 751},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["code"], "invalid_request")
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"issue_url": "https://github.com/another/repository/issues/1"},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["code"], "invalid_request")
+
+        status, _, _ = self._call(
+            "PATCH", path, payload={"public_response": "private?"}, token="wrong"
+        )
+        self.assertEqual(status, 401)
+
     # 4. Approved-only public search
     def test_public_search_returns_only_approved_items(self):
         r1 = self.store.create("승인된 제안 1", "내용 1")

@@ -80,6 +80,85 @@ class SuggestionStoreTests(unittest.TestCase):
         self.assertNotIn("token_hash", own)
         self.assertNotIn("ip_hash", own)
 
+    def test_public_fields_are_author_visible_and_do_not_change_status_or_notes(self):
+        created = self.store.create("public status", "report")
+        self.store.admin_transition(
+            created["id"], "approved", reviewer_note="private reviewer note"
+        )
+        before = self.store.get_own(created["id"], created["token"])
+        updated = self.store.admin_update_public(
+            created["id"],
+            public_response="We are reviewing this.",
+            issue_url="https://github.com/Transient-Onlooker/opencigan/issues/42",
+        )
+        own = self.store.get_own(created["id"], created["token"])
+        self.assertEqual(updated["status"], "approved")
+        self.assertEqual(updated["reviewer_note"], "private reviewer note")
+        self.assertEqual(own["status"], before["status"])
+        self.assertEqual(own["public_response"], "We are reviewing this.")
+        self.assertEqual(own["issue_url"], "https://github.com/Transient-Onlooker/opencigan/issues/42")
+        self.assertNotIn("reviewer_note", own)
+        self.assertNotIn("token_hash", own)
+
+        cleared = self.store.admin_update_public(
+            created["id"], public_response="", issue_url=None
+        )
+        self.assertIsNone(cleared["public_response"])
+        self.assertIsNone(cleared["issue_url"])
+        self.assertEqual(cleared["status"], "approved")
+
+    def test_public_issue_url_rejects_noncanonical_or_non_issue_urls(self):
+        created = self.store.create("url validation", "report")
+        for url in (
+            "http://github.com/example/project/issues/1",
+            "https://evil.example/example/project/issues/1",
+            "https://github.com.example/example/project/issues/1",
+            "https://user@github.com/example/project/issues/1",
+            "https://github.com/example/project/pull/1",
+            "https://github.com/Transient-Onlooker/opencigan/issues/0",
+            "https://github.com/Transient-Onlooker/opencigan/issues/1?x=1",
+            "https://github.com/Transient-Onlooker/opencigan/issues/1#comment",
+            "https://github.com/example/project/issues/1",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                self.store.admin_update_public(created["id"], issue_url=url)
+
+    def test_old_database_is_migrated_additively(self):
+        old_path = Path(self.temp.name) / "old.sqlite"
+        with closing(sqlite3.connect(old_path)) as db:
+            db.execute(
+                "CREATE TABLE suggestions ("
+                "id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, title TEXT NOT NULL,"
+                "description TEXT NOT NULL, context TEXT, status TEXT NOT NULL DEFAULT 'pending',"
+                "fingerprint TEXT NOT NULL, merged_into TEXT, created_at TEXT NOT NULL,"
+                "reviewed_at TEXT, reviewer_note TEXT)"
+            )
+            db.execute(
+                "INSERT INTO suggestions (id, token_hash, title, description, fingerprint, created_at)"
+                " VALUES ('legacy', ?, 'old title', 'old description', 'fp', '2026-01-01')",
+                ("a" * 64,),
+            )
+            db.commit()
+        migrated = SuggestionStore(old_path)
+        with closing(sqlite3.connect(old_path)) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(suggestions)")}
+        self.assertIn("reviewer_note", columns)
+        self.assertIn("public_response", columns)
+        self.assertIn("issue_url", columns)
+        row = migrated.admin_update_public("legacy", public_response="new public text")
+        self.assertEqual(row["public_response"], "new public text")
+
+    def test_public_field_length_limits(self):
+        created = self.store.create("length limits", "report")
+        self.store.admin_update_public(
+            created["id"], public_response="x" * 750,
+            issue_url="https://github.com/Transient-Onlooker/opencigan/issues/1",
+        )
+        with self.assertRaises(ValueError):
+            self.store.admin_update_public(created["id"], public_response="x" * 751)
+        with self.assertRaises(ValueError):
+            self.store.admin_update_public(created["id"], issue_url="x" * 501)
+
     def test_plain_text_preserved_and_control_characters_stripped(self):
         res = self.store.create(
             "<script>alert('xss')</script> 급식 & 시간표 < 1교시 >",

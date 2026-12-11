@@ -324,6 +324,23 @@ def suggestion_api(
                             "code": "invalid_request",
                         },
                     )
+                if "status" not in payload:
+                    allowed_keys = {"public_response", "issue_url"}
+                    if not payload or not set(payload).issubset(allowed_keys):
+                        return respond(
+                            400,
+                            {"error": "invalid request", "code": "invalid_request"},
+                        )
+                    public_values = {
+                        key: payload[key] for key in allowed_keys if key in payload
+                    }
+                    result = store.admin_update_public(identifier, **public_values)
+                    if result is None:
+                        return respond(
+                            404, {"error": "not found", "code": "not_found"}
+                        )
+                    return respond(200, result)
+
                 allowed_keys = {"status", "merged_into", "reviewer_note"}
                 if not set(payload).issubset(allowed_keys) or "status" not in payload:
                     return respond(

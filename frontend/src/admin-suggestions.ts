@@ -12,6 +12,8 @@ interface Suggestion {
   reviewed_at: string | null;
   merged_into: string | null;
   reviewer_note: string | null;
+  public_response: string | null;
+  issue_url: string | null;
 }
 
 interface SuggestionPage {
@@ -112,6 +114,28 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       noteInput.maxLength = 500;
       noteInput.setAttribute('aria-label', t(`${item.title} 검토 메모`, `Review note for ${item.title}`));
       article.append(noteInput);
+
+      const replyLabel = doc.createElement('label');
+      replyLabel.textContent = '제보자에게 공개할 답변';
+      const replyInput = doc.createElement('textarea');
+      replyInput.maxLength = 750;
+      replyInput.value = item.public_response ?? '';
+      replyInput.setAttribute('aria-label', `${item.title} 공개 답변`);
+      replyLabel.append(replyInput);
+      const issueLabel = doc.createElement('label');
+      issueLabel.textContent = '공개 GitHub 이슈 주소';
+      const issueInput = doc.createElement('input');
+      issueInput.type = 'url';
+      issueInput.maxLength = 500;
+      issueInput.value = item.issue_url ?? '';
+      issueInput.setAttribute('aria-label', `${item.title} 공개 이슈 주소`);
+      issueLabel.append(issueInput);
+      article.append(replyLabel, issueLabel, makeButton('공개 답변 저장', () => {
+        void mutate(item, 'PATCH', {
+          public_response: replyInput.value.trim() || null,
+          issue_url: issueInput.value.trim() || null,
+        }, '공개 답변을 저장했습니다.');
+      }));
 
       if (item.status === 'pending') {
         article.append(

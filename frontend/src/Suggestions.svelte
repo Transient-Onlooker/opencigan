@@ -3,14 +3,45 @@
   import Icon from './Icon.svelte';
   import { mainLocale } from './main-locale';
   import { localizeStatus } from './main-messages';
+
   type Suggestion = { id: string; title: string; description: string; context: string | null };
+  type OwnSuggestion = {
+    id: string; title: string; description: string; context: string | null;
+    status: 'pending' | 'approved' | 'rejected' | 'merged' | string;
+    public_response?: string | null; issue_url?: string | null;
+  };
+  type SavedCredential = { id: string; token: string };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+  const credentialKey = 'opencigan:suggestion-author-credential';
   let available = false, busy = false, open = false;
   let query = '', title = '', description = '', context = '', status = '';
   let suggestions: Suggestion[] = [];
   let cursor: string | null = null;
   let active = true;
   let controller = new AbortController();
+  let authorId = '', authorToken = '';
+  let showAuthorToken = false;
+  let ownSuggestion: OwnSuggestion | null = null;
+  let lookupMessage = '';
+  let credentialSaveFailed = false;
+
+  const english = () => $mainLocale === 'en';
+  const copy = (ko: string, en: string) => english() ? en : ko;
+
+  function storeCredential(credential: SavedCredential) {
+    try {
+      sessionStorage.setItem(credentialKey, JSON.stringify(credential));
+      credentialSaveFailed = false;
+      return true;
+    } catch {
+      credentialSaveFailed = true;
+      return false;
+    }
+  }
+
+  function clearStoredCredential() {
+    try { sessionStorage.removeItem(credentialKey); } catch { /* Storage can be disabled. */ }
+  }
 
   async function search(append = false) {
     if (busy) return;
@@ -20,20 +51,20 @@
     if (append && cursor) params.set('cursor', cursor);
     try {
       const response = await fetch(`${base}/api/v1/suggestions?${params}`, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error('제안 목록을 불러오지 못했어요. 다시 시도해 주세요.');
+      if (!response.ok) throw new Error(copy('제안 목록을 불러오지 못했어요. 다시 시도해 주세요.', 'Could not load suggestions. Please try again.'));
       const data = await response.json();
       if (!active || !Array.isArray(data.suggestions)) return;
       suggestions = append ? [...suggestions, ...data.suggestions] : data.suggestions;
       cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
       available = true;
     } catch (error) {
-      if (active && available) status = error instanceof Error ? error.message : '목록을 불러오지 못했어요.';
+      if (active && available) status = error instanceof Error ? error.message : copy('목록을 불러오지 못했어요.', 'Could not load suggestions.');
     } finally { if (active) busy = false; }
   }
 
   async function submit() {
     if (busy) return;
-    if (!title.trim() || !description.trim()) { status = '제목과 내용을 입력해 주세요.'; return; }
+    if (!title.trim() || !description.trim()) { status = copy('제목과 내용을 입력해 주세요.', 'Enter a title and description.'); return; }
     busy = true; status = '';
     try {
       const response = await fetch(`${base}/api/v1/suggestions`, {
@@ -45,34 +76,127 @@
         status = response.status === 409 ? '비슷한 제안이 최근에 접수됐어요.' : response.status === 429 ? '요청이 많아요. 잠시 후 다시 시도해 주세요.' : '제안을 보내지 못했어요. 다시 시도해 주세요.';
         return;
       }
+      const data = await response.json();
+      if (typeof data.id !== 'string' || typeof data.token !== 'string') {
+        status = copy('접수는 되었지만 조회 정보가 올바르지 않아요. 서버 응답을 확인해 주세요.', 'Submitted, but the returned lookup details were invalid.');
+        return;
+      }
+      authorId = data.id;
+      authorToken = data.token;
+      ownSuggestion = null;
+      lookupMessage = '';
+      const stored = storeCredential({ id: authorId, token: authorToken });
       title = ''; description = ''; context = '';
-      status = '제안을 접수했어요. 검토 후 공개 목록에 표시될 수 있어요.';
-    } catch { if (active) status = '연결하지 못했어요. 다시 시도해 주세요.'; }
-    finally { if (active) busy = false; }
+      status = copy('제안을 접수했어요. 아래 조회 정보를 안전한 곳에 보관해 주세요.', 'Suggestion received. Keep the lookup details below somewhere safe.');
+      if (!stored) status = copy('제안은 접수됐지만 브라우저에 저장하지 못했어요. 아래 ID와 토큰을 직접 안전하게 보관해 주세요.', 'Suggestion received, but browser storage failed. Save the ID and token below somewhere safe.');
+    } catch {
+      if (active) status = copy('연결하지 못했어요. 다시 시도해 주세요.', 'Could not connect. Please try again.');
+    } finally { if (active) busy = false; }
   }
-  onMount(() => { void search(); return () => { active = false; controller.abort(); }; });
+
+  async function lookup() {
+    if (busy) return;
+    const id = authorId.trim(), token = authorToken.trim();
+    if (!id || !token) { lookupMessage = copy('제보 ID와 조회 토큰을 입력해 주세요.', 'Enter your suggestion ID and lookup token.'); return; }
+    busy = true; lookupMessage = ''; ownSuggestion = null;
+    try {
+      const response = await fetch(`${base}/api/v1/suggestions/${encodeURIComponent(id)}`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: 'no-store',
+      });
+      if (!response.ok) {
+        lookupMessage = response.status === 401
+          ? copy('ID와 토큰을 확인해 주세요. 둘 다 있어야 본인 제보를 조회할 수 있어요.', 'Check the ID and token. Both are required to view your submission.')
+          : copy('제보 현황을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', 'Could not load your submission. Please try again shortly.');
+        return;
+      }
+      const data = await response.json();
+      if (!active || typeof data.id !== 'string' || typeof data.status !== 'string') {
+        lookupMessage = copy('제보 현황 응답을 확인할 수 없어요.', 'The submission status response was invalid.');
+        return;
+      }
+      ownSuggestion = data as OwnSuggestion;
+      storeCredential({ id, token });
+      lookupMessage = copy('제보 현황을 불러왔어요.', 'Submission status loaded.');
+    } catch {
+      if (active) lookupMessage = copy('연결하지 못했어요. 다시 시도해 주세요.', 'Could not connect. Please try again.');
+    } finally { if (active) busy = false; }
+  }
+
+  function validIssueUrl(value: string | null | undefined): string | null {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' ? url.href : null;
+    } catch { return null; }
+  }
+
+  function statusLabel(value: string) {
+    const labels: Record<string, [string, string]> = {
+      pending: ['검토 대기', 'Pending review'],
+      approved: ['승인', 'Approved'],
+      rejected: ['반영하지 않음', 'Not planned'],
+      merged: ['다른 제보와 통합', 'Merged with another suggestion'],
+    };
+    return labels[value] ? copy(...labels[value]) : value;
+  }
+
+  onMount(() => {
+    try {
+      const saved = sessionStorage.getItem(credentialKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<SavedCredential>;
+        if (typeof parsed.id === 'string' && typeof parsed.token === 'string') {
+          authorId = parsed.id; authorToken = parsed.token;
+        } else sessionStorage.removeItem(credentialKey);
+      }
+    } catch { credentialSaveFailed = true; }
+    void search();
+    return () => { active = false; controller.abort(); };
+  });
 </script>
 
 {#if available}
   <details class="suggestions" bind:open>
-    <summary>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</summary>
+    <summary>{copy('만들어주세요', 'Suggest a feature')}</summary>
     <div inert={!open}>
       <form class="search" onsubmit={(event) => { event.preventDefault(); void search(); }}>
-        <label>{$mainLocale === 'en' ? 'Search public suggestions' : '공개 제안 검색'}<input type="search" maxlength="100" bind:value={query} /></label>
-        <button type="submit" disabled={busy}><Icon name="search" /> {$mainLocale === 'en' ? 'Search' : '검색'}</button>
+        <label>{copy('공개 제안 검색', 'Search public suggestions')}<input type="search" maxlength="100" bind:value={query} /></label>
+        <button type="submit" disabled={busy}><Icon name="search" /> {copy('검색', 'Search')}</button>
       </form>
       {#if suggestions.length}
         <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}</li>{/each}</ul>
-        {#if cursor}<button type="button" onclick={() => search(true)} disabled={busy}>{$mainLocale === 'en' ? 'Load more' : '더 보기'}</button>{/if}
-      {:else}<p>{$mainLocale === 'en' ? 'No public suggestions.' : '공개된 제안이 없어요.'}</p>{/if}
+        {#if cursor}<button type="button" onclick={() => search(true)} disabled={busy}>{copy('더 보기', 'Load more')}</button>{/if}
+      {:else}<p>{copy('공개된 제안이 없어요.', 'No public suggestions.')}</p>{/if}
       <form class="submit" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <h3>{$mainLocale === 'en' ? 'New suggestion' : '새 제안'}</h3>
-        <label>{$mainLocale === 'en' ? 'Title' : '제목'}<input required maxlength="100" bind:value={title} /></label>
-        <label>{$mainLocale === 'en' ? 'Description' : '내용'}<textarea required maxlength="2000" rows="4" bind:value={description}></textarea></label>
-        <label>{$mainLocale === 'en' ? 'How would you use it? (optional)' : '어떻게 사용할 건가요? (선택)'}<textarea maxlength="500" rows="2" bind:value={context}></textarea></label>
-        <p>{$mainLocale === 'en' ? 'Do not include personal information. Suggestions may be published after review.' : '개인정보를 입력하지 말아 주세요. 제안은 검토 후 공개될 수 있어요.'}</p>
-        <button type="submit" disabled={busy}>{$mainLocale === 'en' ? 'Send suggestion' : '제안 보내기'}</button>
+        <h3>{copy('새 제안', 'New suggestion')}</h3>
+        <label>{copy('제목', 'Title')}<input required maxlength="100" bind:value={title} /></label>
+        <label>{copy('내용', 'Description')}<textarea required maxlength="2000" rows="4" bind:value={description}></textarea></label>
+        <label>{copy('어떻게 사용하면 좋을까요? (선택)', 'How would you use it? (optional)')}<textarea maxlength="500" rows="2" bind:value={context}></textarea></label>
+        <p>{copy('개인정보를 입력하지 마세요. 제안은 검토 후 공개될 수 있어요.', 'Do not include personal information. Suggestions may be published after review.')}</p>
+        <button type="submit" disabled={busy}>{copy('제안 보내기', 'Send suggestion')}</button>
       </form>
+
+      <section class="author-lookup" aria-labelledby="author-lookup-heading">
+        <h3 id="author-lookup-heading">{copy('내 제보 현황 확인', 'Check your submission')}</h3>
+        <p>{copy('접수 후 받은 제보 ID와 조회 토큰으로 본인 제보의 상태와 공개 답변을 확인할 수 있어요. 이 탭의 세션에 임시 저장되며 탭이나 브라우저를 닫으면 사라져요. 토큰 표시를 켜서 복사해 안전한 곳에 따로 보관할 수 있어요. 토큰은 주소나 분석 정보에 포함되지 않아요.', 'Use the suggestion ID and lookup token from submission to view its status and public response. They are kept in this tab session and are cleared when the tab or browser session ends. Turn on Show token to copy it and keep a separate safe copy. The token is never added to the URL or analytics.')}</p>
+        <label>{copy('제보 ID', 'Suggestion ID')}<input autocomplete="off" spellcheck="false" bind:value={authorId} /></label>
+        <label>{copy('조회 토큰', 'Lookup token')}<input type={showAuthorToken ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={authorToken} /></label>
+        <label class="reveal-token"><input type="checkbox" bind:checked={showAuthorToken} />{copy('토큰 표시', 'Show token')}</label>
+        <div class="lookup-actions">
+          <button type="button" disabled={busy} onclick={() => lookup()}>{copy('현황 조회', 'Check status')}</button>
+          <button type="button" disabled={busy} onclick={() => { authorId = ''; authorToken = ''; ownSuggestion = null; lookupMessage = ''; clearStoredCredential(); }}>{copy('저장 정보 지우기', 'Forget saved details')}</button>
+        </div>
+        {#if credentialSaveFailed}<p class="notice">{copy('브라우저 저장을 사용할 수 없어요. ID와 토큰을 직접 안전한 곳에 보관해 주세요.', 'Browser storage is unavailable. Save the ID and token somewhere safe.')}</p>{/if}
+        <p role="status" aria-live="polite">{lookupMessage}</p>
+        {#if ownSuggestion}
+          <article class="own-status">
+            <h4>{ownSuggestion.title}</h4>
+            <p class="status-chip">{copy('상태', 'Status')}: {statusLabel(ownSuggestion.status)}</p>
+            {#if ownSuggestion.public_response}<section aria-label={copy('공개 답변', 'Public response')}><h5>{copy('공개 답변', 'Public response')}</h5><p>{ownSuggestion.public_response}</p></section>{/if}
+            {#if validIssueUrl(ownSuggestion.issue_url)}<p><a href={validIssueUrl(ownSuggestion.issue_url) ?? ''} target="_blank" rel="noopener noreferrer">{copy('관련 이슈 보기', 'View related issue')}</a></p>{/if}
+          </article>
+        {/if}
+      </section>
       <p role="status" aria-live="polite">{localizeStatus(status, $mainLocale)}</p>
     </div>
   </details>
@@ -89,9 +213,15 @@
   button:hover:not(:disabled){background:var(--soft);border-color:var(--ink)}
   button:active:not(:disabled){background:var(--ink);color:var(--surface)}
   button:disabled{opacity:.6;cursor:wait} ul{list-style:none;padding:0;margin:12px 0} li{border-top:1px solid var(--line);padding:12px 0} li p{white-space:pre-wrap;margin:4px 0} small{color:var(--muted);font-size:12px}
-  .submit{border-top:1px solid var(--line);padding-top:16px}
-  .submit h3{font-size:16px}
-  .submit p{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0}
-  .search button{justify-self:start}
-  @media(max-width:500px){.search button{width:100%}}
+  .submit,.author-lookup{border-top:1px solid var(--line);padding-top:16px}
+  .submit h3,.author-lookup h3{font-size:16px}
+  .submit p,.author-lookup>p{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0 12px}
+  .search button,.lookup-actions{justify-self:start}
+  .lookup-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .notice{padding:8px;border:1px solid var(--line)}
+  .own-status{margin-top:14px;padding:12px;border:1px solid var(--line);overflow-wrap:anywhere}
+  .own-status h4{margin:0 0 8px}.own-status h5{margin:12px 0 4px}.own-status p{white-space:pre-wrap}
+  .status-chip{font-weight:650}
+  .own-status a{color:var(--ink);text-underline-offset:3px}
+  @media(max-width:500px){.search button,.lookup-actions button{width:100%}}
 </style>

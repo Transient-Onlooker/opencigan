@@ -14,9 +14,9 @@ test('suggestions follow the selected language without translating user content'
   await page.getByLabel('Title', { exact: true }).fill('Example');
   await page.getByLabel('Description', { exact: true }).fill('Example description');
   await page.getByRole('button', { name: 'Send suggestion' }).click();
-  await expect(page.locator('.suggestions [role="status"]')).toHaveText('A similar suggestion was submitted recently.');
+  await expect(page.locator('.suggestions > div > [role="status"]')).toHaveText('A similar suggestion was submitted recently.');
   await page.getByLabel('Language / 언어').selectOption('ko');
-  await expect(page.locator('.suggestions [role="status"]')).toHaveText('비슷한 제안이 최근에 접수됐어요.');
+  await expect(page.locator('.suggestions > div > [role="status"]')).toHaveText('비슷한 제안이 최근에 접수됐어요.');
 });
 
 test('suggestion UI is hidden when the API is disabled', async ({ page }) => {
@@ -57,9 +57,9 @@ test('enabled suggestions search and submit safely', async ({ page }) => {
   await page.getByLabel('제목', { exact: true }).fill('새 기능');
   await page.getByLabel('내용', { exact: true }).fill('설명');
   await page.getByRole('button', { name: '제안 보내기' }).click();
-  await expect(page.locator('.suggestions [role="status"]')).toContainText('비슷한 제안');
+  await expect(page.locator('.suggestions > div > [role="status"]')).toContainText('비슷한 제안');
   await page.getByRole('button', { name: '제안 보내기' }).click();
-  await expect(page.locator('.suggestions [role="status"]')).toContainText('접수했어요');
+  await expect(page.locator('.suggestions > div > [role="status"]')).toContainText('접수했어요');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
@@ -71,4 +71,84 @@ test('enabled build hides the entry when the API is unavailable', async ({ page 
   await response;
   await expect(page.locator('#settings-panel')).toBeVisible();
   await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
+});
+test('submitter can retain credentials and privately retrieve public status and response', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const id = 'a'.repeat(24), token = 'b'.repeat(43);
+  const authorRequests = [];
+  await page.route('**/api/v1/suggestions**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') return route.fulfill({ status: 201, json: { id, token } });
+    const url = new URL(request.url());
+    if (url.pathname.endsWith(`/${id}`)) {
+      authorRequests.push({ url: request.url(), authorization: request.headers().authorization });
+      if (request.headers().authorization !== `Bearer ${token}`) return route.fulfill({ status: 401, json: { code: 'unauthorized' } });
+      return route.fulfill({ json: {
+        id, title: '<img src=x onerror=alert(1)>', description: 'description', context: null,
+        status: 'approved', public_response: '<script>unsafe()</script> Public answer', issue_url: 'https://github.com/example/project/issues/12',
+      } });
+    }
+    return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+  });
+  await page.goto('/?view=settings');
+  await page.getByLabel('Language / 언어').selectOption('en');
+  await page.getByText('Suggest a feature', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Status request');
+  await page.getByLabel('Description', { exact: true }).fill('Please review');
+  await page.getByRole('button', { name: 'Send suggestion' }).click();
+  await expect(page.locator('.suggestions > div > [role="status"]')).toContainText('Suggestion received');
+  await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(key), 'opencigan:suggestion-author-credential')).toContain(id);
+  expect(await page.evaluate(() => location.href)).not.toContain(token);
+  expect(await page.evaluate(() => JSON.stringify(performance.getEntriesByType('resource').map((entry) => entry.name)))).not.toContain(token);
+
+  await page.reload();
+  await page.getByText('Suggest a feature', { exact: true }).click();
+  await expect(page.getByLabel('Suggestion ID')).toHaveValue(id);
+  await expect(page.getByLabel('Lookup token')).toHaveValue(token);
+  await page.getByLabel('Lookup token').fill('wrong-token');
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.locator('.author-lookup [role="status"]')).toContainText('Check the ID and token');
+  await expect(page.locator('.own-status')).toHaveCount(0);
+  await page.getByLabel('Lookup token').fill(token);
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeVisible();
+  await expect(page.locator('.author-lookup img, .author-lookup script')).toHaveCount(0);
+  await expect(page.locator('.own-status')).toContainText('Approved');
+  await expect(page.locator('.own-status')).toContainText('<script>unsafe()</script> Public answer');
+  await expect(page.getByRole('link', { name: 'View related issue' })).toHaveAttribute('href', 'https://github.com/example/project/issues/12');
+  expect(authorRequests).toHaveLength(2);
+  expect(authorRequests[1].authorization).toBe(`Bearer ${token}`);
+  expect(new URL(authorRequests[1].url).search).toBe('');
+  expect(authorRequests[1].url).not.toContain(token);
+});
+
+test('storage failure leaves credentials manually recoverable and rejects unsafe issue links', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const id = 'c'.repeat(24), token = 'd'.repeat(43);
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'opencigan:suggestion-author-credential') throw new DOMException('Blocked', 'SecurityError');
+      return original.call(this, key, value);
+    };
+  });
+  await page.route('**/api/v1/suggestions**', async (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ status: 201, json: { id, token } });
+    if (new URL(route.request().url()).pathname.endsWith(`/${id}`)) {
+      return route.fulfill({ json: { id, title: 'Manual lookup', description: '', context: null, status: 'pending', public_response: null, issue_url: 'javascript:alert(1)' } });
+    }
+    return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+  });
+  await page.goto('/?view=settings');
+  await page.getByLabel('Language / 언어').selectOption('en');
+  await page.getByText('Suggest a feature', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Manual lookup');
+  await page.getByLabel('Description', { exact: true }).fill('Keep these details');
+  await page.getByRole('button', { name: 'Send suggestion' }).click();
+  await expect(page.locator('.author-lookup')).toContainText('Browser storage is unavailable');
+  await expect(page.getByLabel('Suggestion ID')).toHaveValue(id);
+  await expect(page.getByLabel('Lookup token')).toHaveValue(token);
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.locator('.own-status')).toContainText('Pending review');
+  await expect(page.getByRole('link', { name: 'View related issue' })).toHaveCount(0);
 });
