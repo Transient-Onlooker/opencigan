@@ -21,6 +21,8 @@
 
 ### 내부 시간표 API와 검증된 릴리스 배포
 
+- [x] 2026-12-12 [#492](https://github.com/Transient-Onlooker/opencigan/pull/492): 이번 주 시간표 미제공 시 다음 주를 한 번 실조회하고, 확인한 주차로 내부·공개 API를 검증한다. Pi에서 포크 1.5.0의 다음 주 실조회와 두 API 검증을 통과했고, 활성 SHA `4ed4f03`을 [GitHub 핀](https://github.com/Transient-Onlooker/opencigan/commit/6d8160b)에 동기화했다.
+
 - 2026-11-26 [#293](https://github.com/Transient-Onlooker/opencigan/pull/293) 자동 배포의 PEP 440 버전 선택·구버전 및 동일 버전 타 SHA 차단 구현, 관련 격리 테스트 35개 통과. 명시적 롤백·기존 검증·핀 동기화 유지. 운영 적용은 미확인.
 
 - [ ] pycomcigan Release 게시 이벤트가 기존 Pi 감시 서비스를 깨우도록 제한된 전달 경로를 구성한다. 이벤트는 확인 신호로만 사용하고 GitHub의 릴리스·매니페스트 재검증, 잠금, 중복 방지, 롤백과 핀 동기화 정책은 유지한다. 반복 이벤트 실행을 제한하고 30분 타이머를 누락 대비용으로 유지한다. musebot에는 관리자 또는 임의 명령 실행 권한을 부여하지 않는다. 운영 검증과 전달 경로 구성은 미완료다.
