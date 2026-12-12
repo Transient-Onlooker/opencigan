@@ -625,3 +625,23 @@ test('suggestion writes use a separate edge budget and require a configured bind
   assert.equal(missing.calls.length, 0);
   assert.equal((await worker.fetch(req('/api/v1/status', { headers }), missing.env)).status, 200);
 });
+
+test('suggestion POST accepts a bounded 32768-byte body and rejects larger streams', async () => {
+  const { env, calls, limits } = setup();
+  const path = '/api/v1/suggestions';
+  const acceptedBody = 's'.repeat(32768);
+  const accepted = await worker.fetch(req(path, { method: 'POST', body: acceptedBody }), env);
+  assert.equal(accepted.status, 200);
+  assert.equal((await calls[0].arrayBuffer()).byteLength, 32768);
+  assert.deepEqual(limits.slice(0, 2), [['general', 'unidentified'], ['suggestion', 'write:unidentified']]);
+
+  const stream = new ReadableStream({ start(controller) {
+    controller.enqueue(new Uint8Array(32768));
+    controller.enqueue(new Uint8Array(1));
+    controller.close();
+  }});
+  const oversized = await worker.fetch(req(path, { method: 'POST', body: stream, duplex: 'half' }), env);
+  assert.equal(oversized.status, 413);
+  assert.equal((await oversized.json()).code, 'payload_too_large');
+  assert.equal(calls.length, 1);
+});

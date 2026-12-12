@@ -72,6 +72,26 @@ test('enabled build hides the entry when the API is unavailable', async ({ page 
   await expect(page.locator('#settings-panel')).toBeVisible();
   await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
 });
+
+test('submits a 2000-character Korean suggestion and preserves the draft after HTTP 413', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const description = '가'.repeat(1998) + '\"\\';
+  let posted;
+  await page.route('**/api/v1/suggestions**', async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+    posted = route.request().postDataJSON();
+    return route.fulfill({ status: 413, json: { code: 'payload_too_large' } });
+  });
+  await page.goto('/?view=settings');
+  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.getByLabel('제목', { exact: true }).fill('입력 검증');
+  const body = page.getByLabel('내용', { exact: true });
+  await body.fill(description);
+  await page.getByRole('button', { name: '제안 보내기' }).click();
+  await expect(page.locator('.suggestions > div > [role="status"]')).toContainText('전체 용량이 너무 커요');
+  expect(posted.description).toBe(description);
+  await expect(body).toHaveValue(description);
+});
 test('submitter can retain credentials and privately retrieve public status and response', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
   const id = 'a'.repeat(24), token = 'b'.repeat(43);

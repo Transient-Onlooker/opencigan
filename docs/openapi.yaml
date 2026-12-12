@@ -179,7 +179,7 @@ paths:
     post:
       tags: [System]
       summary: Submit a feature suggestion
-      description: No login is required. The author token is returned once; retain it to check the submission. The JSON body must not exceed 4096 bytes.
+      description: No login is required. The author token is returned once; retain it to check the submission. The encoded JSON body must not exceed 32768 bytes. The character limits for the individual fields still apply.
       requestBody:
         required: true
         content:
@@ -214,7 +214,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '413':
-          description: Request body exceeds 4096 bytes.
+          description: Request body exceeds 32768 bytes.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

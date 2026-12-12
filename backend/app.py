@@ -455,6 +455,14 @@ def _read_request_body(stream, content_length, limit=4096):
     return stream.read(length) if stream is not None else b""
 
 
+def _request_body_limit(method, path):
+    """Return the endpoint-specific request-body limit."""
+    if method == "POST" and path == "/api/v1/suggestions":
+        from backend.suggestion_store import SUBMIT_BODY_MAX_BYTES
+        return SUBMIT_BODY_MAX_BYTES
+    return 4096
+
+
 def _dispatch_request(method, path, query_string, cache_instance=None, client=None, request_origin=None, request_body=None, request_headers=None, shutter_instance=None):
     current_cache = cache if cache_instance is None else cache_instance
     origin = os.environ.get("ALLOWED_ORIGIN", "")
@@ -634,7 +642,7 @@ class SafeRequestLogging:
 class Handler(SafeRequestLogging, BaseHTTPRequestHandler):
     def _unsupported(self):
         parts = urlsplit(self.path)
-        request_body = _read_request_body(self.rfile, self.headers.get("Content-Length"), CLOUD_SETTINGS_MAX_BODY if parts.path == '/api/v1/cloud-settings' else 4096) if (self.command in ('PUT', 'DELETE') and parts.path == '/api/v1/cloud-settings') or (self.command == "POST" and parts.path == "/api/v1/analytics/pageview") or (self.command in ("POST", "PUT", "PATCH") and parts.path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None
+        request_body = _read_request_body(self.rfile, self.headers.get("Content-Length"), CLOUD_SETTINGS_MAX_BODY if parts.path == '/api/v1/cloud-settings' else _request_body_limit(self.command, parts.path)) if (self.command in ('PUT', 'DELETE') and parts.path == '/api/v1/cloud-settings') or (self.command == "POST" and parts.path == "/api/v1/analytics/pageview") or (self.command in ("POST", "PUT", "PATCH") and parts.path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None
         status_code, headers, body = dispatch_request(self.command, parts.path, parts.query, cache, self.client_address[0], self.headers.get("Origin"), request_body, {"Authorization": self.headers.get("Authorization", ""), "Referer": self.headers.get("Referer", ""), "User-Agent": self.headers.get("User-Agent", "")})
         self.send_response(status_code)
         for key, val in headers.items():
@@ -724,7 +732,7 @@ def make_app(cache_instance=None, trusted_proxies=None):
             client=client,
             rate_client=verified_client,
             request_origin=environ.get("HTTP_ORIGIN"),
-            request_body=_read_request_body(environ.get("wsgi.input"), environ.get("CONTENT_LENGTH"), CLOUD_SETTINGS_MAX_BODY if path == '/api/v1/cloud-settings' else 4096) if (method in ('PUT', 'DELETE') and path == '/api/v1/cloud-settings') or (method == "POST" and path == "/api/v1/analytics/pageview") or (method in ("POST", "PUT", "PATCH") and path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None,
+            request_body=_read_request_body(environ.get("wsgi.input"), environ.get("CONTENT_LENGTH"), CLOUD_SETTINGS_MAX_BODY if path == '/api/v1/cloud-settings' else _request_body_limit(method, path)) if (method in ('PUT', 'DELETE') and path == '/api/v1/cloud-settings') or (method == "POST" and path == "/api/v1/analytics/pageview") or (method in ("POST", "PUT", "PATCH") and path.startswith(("/api/v1/webhooks", "/api/v1/suggestions", "/api/v1/admin/suggestions"))) else None,
             request_headers={"Authorization": environ.get("HTTP_AUTHORIZATION", ""), "If-None-Match": environ.get("HTTP_IF_NONE_MATCH", ""), "Referer": environ.get("HTTP_REFERER", ""), "User-Agent": environ.get("HTTP_USER_AGENT", "")},
         )
 
