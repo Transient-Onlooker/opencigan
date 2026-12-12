@@ -33,6 +33,8 @@ ADMIN_TRANSITIONS = {
     "merged":   ("pending",),
 }
 
+_REVIEWER_NOTE_UNSET = object()
+
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ISSUE_URL_PATTERN = re.compile(
     r"https://github\.com/Transient-Onlooker/opencigan/issues/[1-9][0-9]*"
@@ -335,7 +337,8 @@ class SuggestionStore:
         return {"suggestions": items, "nextCursor": next_cursor}
 
     def admin_transition(self, identifier, new_status, *,
-                         merged_into=None, reviewer_note=None, now=None):
+                         merged_into=None,
+                         reviewer_note=_REVIEWER_NOTE_UNSET, now=None):
         """Move a suggestion to new_status following the allowed graph.
 
         Returns the updated row dict on success, None if not found,
@@ -352,7 +355,7 @@ class SuggestionStore:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute(
-                    "SELECT id, status FROM suggestions WHERE id=?",
+                    "SELECT id, status, reviewer_note FROM suggestions WHERE id=?",
                     (identifier,),
                 ).fetchone()
                 if not row:
@@ -403,9 +406,11 @@ class SuggestionStore:
                         ).fetchone()
                         curr = curr_row["merged_into"] if curr_row else None
 
-                clean_note = _sanitize_optional_text(
-                    reviewer_note, CONTEXT_MAX_LENGTH, "reviewer_note"
-                )
+                clean_note = row["reviewer_note"]
+                if reviewer_note is not _REVIEWER_NOTE_UNSET:
+                    clean_note = _sanitize_optional_text(
+                        reviewer_note, CONTEXT_MAX_LENGTH, "reviewer_note"
+                    )
 
                 db.execute(
                     "UPDATE suggestions SET status=?, reviewed_at=?,"

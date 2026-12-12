@@ -104,7 +104,7 @@ test('loads admin suggestions safely and sends confirmed status changes with the
   const patch = calls.find((call) => call.options.method === 'PATCH');
   assert.ok(patch);
   assert.equal(patch.options.headers['Content-Type'], 'application/json');
-  assert.deepEqual(JSON.parse(patch.options.body), { status: 'approved', reviewer_note: null });
+  assert.deepEqual(JSON.parse(patch.options.body), { status: 'approved' });
   assert.equal(calls.filter((call) => !call.options.method).length, 2);
 });
 
@@ -154,6 +154,62 @@ test('edits and clears the reporter-visible response without sending the interna
   const patch = calls.find((call) => call.options.method === 'PATCH');
   assert.equal(patch.options.headers.Authorization, 'Bearer admin-secret');
   assert.deepEqual(JSON.parse(patch.options.body), { public_response: '새 답변', issue_url: null });
+});
+
+test('saving a reply preserves the current page and unsaved edits and only clears an explicitly emptied note', async () => {
+  const calls = [];
+  const first = suggestion({ title: '첫 제안' });
+  const target = suggestion({ id: 'b'.repeat(24), title: '저장할 제안', reviewer_note: '관리자 메모' });
+  const other = suggestion({ id: 'c'.repeat(24), title: '나중에 저장할 제안' });
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'PATCH') {
+      Object.assign(target, JSON.parse(options.body));
+      return response(200, target);
+    }
+    return response(200, url.includes('cursor=51')
+      ? { suggestions: [target, other], nextCursor: null, preservesReviewerNote: true }
+      : { suggestions: [first], nextCursor: '51' });
+  };
+  const mount = await loadModule(fetchImpl);
+  const container = new Element('div', createDocument());
+  mount(container, 'synthetic-token', '');
+  await settle();
+  buttonWithText(container, '다음 페이지').dispatch('click');
+  await settle();
+  const field = (label) => descendants(container, (el) => el.attributes['aria-label'] === label)[0];
+  for (const [label, value] of [['저장할 제안 공개 답변', '저장할 답변'], ['나중에 저장할 제안 공개 답변', '작성 중']]) {
+    field(label).value = value;
+    field(label).dispatch('input');
+  }
+  buttonWithText(container, '공개 답변 저장').dispatch('click');
+  await settle();
+  assert.match(calls.at(-1).url, /cursor=51/);
+  assert.equal(field('나중에 저장할 제안 공개 답변').value, '작성 중');
+  assert.equal(field('저장할 제안 검토 메모').value, '관리자 메모');
+  assert.equal(buttonWithText(container, '이전 페이지').hidden, false);
+  buttonWithText(container, '승인').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.at(-2).options.body), { status: 'approved' });
+  field('저장할 제안 검토 메모').value = '';
+  field('저장할 제안 검토 메모').dispatch('input');
+  buttonWithText(container, '거절').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.at(-2).options.body), { status: 'rejected', reviewer_note: null });
+});
+
+test('status updates preserve the displayed note when the API is still on the previous release', async () => {
+  const calls = [];
+  const mount = await loadModule(async (_url, options) => {
+    calls.push(options);
+    return response(200, { suggestions: [suggestion({ reviewer_note: '기존 메모' })], nextCursor: null });
+  });
+  const container = new Element('div', createDocument());
+  mount(container, 'synthetic-token', '');
+  await settle();
+  buttonWithText(container, '승인').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.find((call) => call.method === 'PATCH').body), { status: 'approved', reviewer_note: '기존 메모' });
 });
 
 test('cleanup aborts active requests, clears rendered DOM, and prevents later rendering', async () => {

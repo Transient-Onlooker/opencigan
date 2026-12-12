@@ -292,6 +292,7 @@ def suggestion_api(
                 limit = int(raw_limit)
 
             res = store.admin_list(status=raw_status, cursor=raw_cursor, limit=limit)
+            res["preservesReviewerNote"] = True
             return respond(200, res)
 
         # 4D. /api/v1/admin/suggestions/<id> (Admin transitions and delete)
@@ -365,7 +366,8 @@ def suggestion_api(
                     identifier,
                     target_status,
                     merged_into=payload.get("merged_into"),
-                    reviewer_note=payload.get("reviewer_note"),
+                    **({"reviewer_note": payload["reviewer_note"]}
+                       if "reviewer_note" in payload else {}),
                 )
                 if res is None:
                     return respond(

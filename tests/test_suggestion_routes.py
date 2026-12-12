@@ -331,6 +331,32 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "merged")
         self.assertEqual(json.loads(body)["merged_into"], tid)
 
+    def test_admin_transition_preserves_omitted_reviewer_note_and_clears_null(self):
+        created = self.store.create("reviewer note", "transition test")
+        path = f"/api/v1/admin/suggestions/{created['id']}"
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"status": "approved", "reviewer_note": "keep this note"},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["reviewer_note"], "keep this note")
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"status": "rejected"}, token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["reviewer_note"], "keep this note")
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"status": "approved", "reviewer_note": None},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(body)["reviewer_note"])
+
     # 7. Admin deletion
     def test_admin_delete_endpoints_and_integrity(self):
         r1 = self.store.create("삭제 제안", "삭제할 내용")
