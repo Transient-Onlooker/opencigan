@@ -1,4 +1,4 @@
-pycomcigan @ git+https://github.com/Transient-Onlooker/pycomcigan.git@9e8dcfc85d5d6371e9b4511e6b59b7edbda4f37b
+pycomcigan @ git+https://github.com/Transient-Onlooker/pycomcigan.git@4ed4f03d9eaa745920d5b9ace257f3f1eb3b63a7
 requests>=2.32.0
 waitress>=3.0.0
 packaging>=24,<27
