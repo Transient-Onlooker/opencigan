@@ -24,8 +24,10 @@ try {
         return { status: result.status(), week: query.get('week'), data: await result.json() };
       }
       let result = await readWeek(page.locator('.school-option').first());
-      if (result.status === 503 && result.data?.code === 'upstream_unavailable') {
-        console.warn('::warning::Current week upstream unavailable. Checking the next week once.');
+      const kstDay = new Date(Date.now() + 9 * 3600000).getUTCDay();
+      if ([0, 6].includes(kstDay) && ((result.status === 404 && result.data?.code === 'week_unavailable') ||
+          (result.status === 503 && result.data?.code === 'upstream_unavailable'))) {
+        if (result.status === 503) console.warn('::warning::Weekend upstream unavailable. Checking the next week once.');
         const next = new Date(result.week + 'T00:00:00Z');
         next.setUTCDate(next.getUTCDate() + 7);
         result = await readWeek(page.locator('#timetable-panel').getByRole('button', { name: '다음 주', exact: true }));

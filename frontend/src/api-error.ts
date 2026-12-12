@@ -2,7 +2,9 @@ export async function apiError(response: Response): Promise<Error> {
   const body = await response.json().catch(() => null) as { code?: unknown } | null;
   const code = typeof body?.code === 'string' ? body.code : '';
   let message = `요청을 완료하지 못했어요. (${response.status})`;
-  if (response.status === 429) {
+  if (response.status === 404 && code === 'week_unavailable') {
+    message = '이번 주 시간표 제공이 종료됐어요.';
+  } else if (response.status === 429) {
     message = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
   } else if (response.status === 502) {
     message = '서버 간 연결에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
