@@ -73,6 +73,33 @@ test('enabled build hides the entry when the API is unavailable', async ({ page 
   await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
 });
 
+test('more results keep the submitted keyword until a new search is applied', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const requests = [];
+  await page.route('**/api/v1/suggestions?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const q = params.get('q'), cursor = params.get('cursor');
+    requests.push({ q, cursor });
+    const suggestions = q ? [{ id: `${q}-${cursor}`, title: `${q} ${cursor ? '다음' : '첫'} 결과`, description: '합성 자료' }] : [];
+    return route.fulfill({ json: { suggestions, nextCursor: q === '급식' && !cursor ? '20' : null } });
+  });
+  await page.goto('/?view=settings');
+  await page.getByText('만들어주세요', { exact: true }).click();
+  const query = page.getByLabel('공개 제안 검색');
+  const search = page.getByRole('button', { name: '검색', exact: true });
+  await query.fill('급식');
+  await search.click();
+  await expect(page.getByText('급식 첫 결과')).toBeVisible();
+  await query.fill('시간표');
+  await page.getByRole('button', { name: '더 보기', exact: true }).click();
+  await expect(page.getByText('급식 다음 결과')).toBeVisible();
+  expect(requests.at(-1)).toEqual({ q: '급식', cursor: '20' });
+  await search.click();
+  await expect(page.getByText('시간표 첫 결과')).toBeVisible();
+  await expect(page.getByText('급식 첫 결과')).toHaveCount(0);
+  expect(requests.at(-1)).toEqual({ q: '시간표', cursor: null });
+});
+
 for (const initialFailure of ['503', 'network']) {
   test(`initial ${initialFailure} leaves suggestion lookup and list retry available`, async ({ page }) => {
     test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
