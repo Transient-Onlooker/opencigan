@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { clearOfflineTimetables } from './timetable-cache';
   import { localizeStatus } from './main-messages';
   import { mealTypeLabel } from './main-locale';
   import { onMount, tick } from 'svelte';
@@ -77,6 +78,14 @@
   let settingsOpen = { general: false, display: false, advanced: false, times: false, backup: false, meals: false, allergies: false };
   let hasPersonalData = false;
   let personalExportState = '';
+  let offlineClearState: 'idle' | 'cleared' | 'failed' = 'idle';
+
+  function clearOffline() {
+    try {
+      clearOfflineTimetables(localStorage);
+      offlineClearState = 'cleared';
+    } catch { offlineClearState = 'failed'; }
+  }
   onMount(() => {
     try { hasPersonalData = hasSavedPersonalData(localStorage); }
     catch { hasPersonalData = false; }
@@ -192,6 +201,17 @@
             {:else}<p role="status">{$mainLocale === 'en' ? 'No matching settings.' : '일치하는 설정이 없어요.'}</p>{/if}
           {/if}
           <div class="settings-cards" bind:this={settingsContent} hidden={!!settingsQuery.trim()}>
+            <details>
+              <summary>{$mainLocale === 'en' ? 'Offline timetables' : '오프라인 시간표'}</summary>
+              <button class="secondary-button" type="button" onclick={clearOffline}>
+                {$mainLocale === 'en' ? 'Clear offline timetables' : '오프라인 시간표 지우기'}
+              </button>
+              {#if offlineClearState !== 'idle'}
+                <p role="status">{offlineClearState === 'cleared'
+                  ? ($mainLocale === 'en' ? 'Offline timetables cleared.' : '오프라인 시간표를 지웠어요.')
+                  : ($mainLocale === 'en' ? 'Could not clear offline timetables.' : '오프라인 시간표를 지우지 못했어요.')}</p>
+              {/if}
+            </details>
           <details class="display-settings" hidden={!settingsMatch('개발자 연동 알림 API 위젯 developer integration notifications', settingsQuery)}>
             <summary><Icon name="link" /> {$mainLocale === 'en' ? 'Developer tools · Integrations' : '개발자용 · 연동'}</summary>
             <div class="display-settings-grid">

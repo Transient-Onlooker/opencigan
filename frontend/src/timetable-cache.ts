@@ -16,6 +16,35 @@ export function isTimetableRecord(value: unknown): boolean {
     typeof item.subject === 'string' && (item.teacher === null || typeof item.teacher === 'string') && typeof item.isChanged === 'boolean';
 }
 
+const offlineKey = 'opensigan-offline-timetable-v3';
+const legacyOfflineKey = 'opensigan-offline-timetable-v2';
+const offlineLimit = 4;
+const offlineLifetime = 14 * 24 * 60 * 60 * 1000;
+type OfflineEntry = { data: TimetableResponse; savedAt: number };
+
+function validOffline(data: TimetableResponse | null | undefined): data is TimetableResponse {
+  if (!data || data.sourceWeekVerified !== true || data.stale !== false
+    || typeof data.schoolId !== 'string' || !data.schoolId || !isCalendarDate(data.weekStart)
+    || !Array.isArray(data.records)) return false;
+  const end = new Date(Date.parse(data.weekStart) + 7 * 86_400_000).toISOString().slice(0, 10);
+  return data.records.every(record => isTimetableRecord(record) && record.date >= data.weekStart && record.date < end);
+}
+
+function readOffline(storage: Storage, now: number): OfflineEntry[] {
+  const raw = JSON.parse(storage.getItem(offlineKey) || 'null');
+  if (Array.isArray(raw)) return raw.slice(0, offlineLimit).filter(entry =>
+    typeof entry?.savedAt === 'number' && entry.savedAt <= now && entry.savedAt > now - offlineLifetime
+      && validOffline(entry.data));
+  const legacy = JSON.parse(storage.getItem(legacyOfflineKey) || 'null');
+  const savedAt = Date.parse(legacy?.fetchedAt);
+  return validOffline(legacy) && savedAt <= now && savedAt > now - offlineLifetime ? [{ data: legacy, savedAt }] : [];
+}
+
+export function clearOfflineTimetables(storage: Storage) {
+  storage.removeItem(legacyOfflineKey);
+  storage.removeItem(offlineKey);
+}
+
 export function createTimetableCache(limit = 4) {
   const weeks = new Map<string, { data: TimetableResponse; expires: number }>();
   return {
@@ -54,17 +83,23 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
       state = { ...state, ...change };
       onChange({ ...state });
     },
-    saveFresh(key: string, data: TimetableResponse, expires: number, storage: () => Storage) {
+    saveFresh(key: string, data: TimetableResponse, expires: number, storage: () => Storage, now = Date.now()) {
       if (data.stale) return;
-      if (data.sourceWeekVerified === true) {
-        try { storage().setItem('opensigan-offline-timetable-v2', JSON.stringify(data)); } catch { /* Memory cache still works without storage. */ }
+      if (validOffline(data)) {
+        try {
+          const device = storage();
+          let existing: OfflineEntry[] = [];
+          try { existing = readOffline(device, now); } catch { /* Replace corrupt local data. */ }
+          const other = existing.filter(({ data: old }) => old.schoolId !== data.schoolId || old.weekStart !== data.weekStart);
+          device.setItem(offlineKey, JSON.stringify([{ data, savedAt: now }, ...other].slice(0, offlineLimit)));
+          device.removeItem(legacyOfflineKey);
+        } catch { /* Memory cache still works without storage. */ }
       }
       cache.put(key, data, expires);
     },
-    restoreOffline(schoolId: string, week: string, storage: () => Storage): TimetableResponse | null {
+    restoreOffline(schoolId: string, week: string, storage: () => Storage, now = Date.now()): TimetableResponse | null {
       try {
-        const saved = JSON.parse(storage().getItem('opensigan-offline-timetable-v2') || 'null') as TimetableResponse | null;
-        return saved && saved.sourceWeekVerified === true && saved.schoolId === schoolId && saved.weekStart === week && Array.isArray(saved.records) && saved.records.every(isTimetableRecord) ? saved : null;
+        return readOffline(storage(), now).find(({ data }) => data.schoolId === schoolId && data.weekStart === week)?.data ?? null;
       } catch { return null; }
     },
     cancel() { request?.abort(); },
@@ -106,7 +141,8 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
         if (options.validateClass) options.validate();
         if (controller.signal.aborted || options.classError()) return;
         options.onSuccess(data);
-        session.saveFresh(key, data, options.now() + options.refreshInterval, options.storage);
+        const now = options.now();
+        session.saveFresh(key, data, now + options.refreshInterval, options.storage, now);
       });
       session.update({ loading: true });
       void result.catch((error) => {
@@ -117,7 +153,7 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
         if (state.data && state.data.schoolId === selected.schoolId && state.data.weekStart === selected.week) {
           session.update({ data: { ...state.data, stale: true } });
         } else {
-          const saved = selected.schoolId && session.restoreOffline(selected.schoolId, selected.week, options.storage);
+          const saved = selected.schoolId && session.restoreOffline(selected.schoolId, selected.week, options.storage, options.now());
           session.update({ data: saved || null, fromDevice: !!saved });
         }
         if (options.validateClass) options.validate();
