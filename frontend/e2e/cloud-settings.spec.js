@@ -7,7 +7,7 @@ test('encrypted settings can be restored on a second browser and deleted', async
   let document = null;
   const contexts = [];
   async function setup() {
-    const context = await browser.newContext(); contexts.push(context);
+    const context = await browser.newContext({ serviceWorkers: 'block' }); contexts.push(context);
     await context.addInitScript(s => localStorage.setItem('opensigan-school', JSON.stringify(s)), school);
     await context.route('**/api/v1/**', async route => {
       const request = route.request();
@@ -33,6 +33,9 @@ test('encrypted settings can be restored on a second browser and deleted', async
   }
   try {
     const first = await setup();
+    const teachers = page => page.getByLabel('시간표에 교사 표시', { exact: true });
+    await first.getByText('시간표 표시 설정', {exact:true}).click();
+    await teachers(first).uncheck();
     await first.getByRole('button', {name:'새 코드 만들기'}).click();
     const code = await first.getByLabel('복구 코드', {exact:true}).inputValue();
     expect(code).toHaveLength(43);
@@ -43,9 +46,26 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await second.getByLabel('복구 코드', {exact:true}).fill(code);
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await expect(second.getByText('학교: 테스트학교', {exact:false})).toBeVisible();
-    second.on('dialog', dialog => dialog.accept());
+    await expect(teachers(second)).toBeChecked();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    await second.locator('.cloud-settings').getByRole('button', {name:'취소', exact:true}).click();
+    await expect(teachers(second)).toBeChecked();
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    document.revision += 1;
+    await second.getByRole('button', {name:'저장된 설정 적용'}).click();
+    await expect(second.getByRole('status').filter({hasText:'다른 기기에서 변경'})).toBeVisible();
+    await expect(teachers(second)).toBeChecked();
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    await second.getByRole('button', {name:'저장된 설정 적용'}).click();
     await expect(second.getByRole('status').filter({hasText:'이 기기에 적용'})).toBeVisible();
+    await expect(teachers(second)).not.toBeChecked();
+    await second.reload();
+    await second.getByRole('button', {name:'설정', exact:true}).click();
+    await expect(teachers(second)).not.toBeChecked();
+    await second.getByText('설정 백업·복원', {exact:true}).click();
+    await second.getByLabel('복구 코드', {exact:true}).fill(code);
+    second.on('dialog', dialog => dialog.accept());
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await second.getByRole('button', {name:'서버 설정 삭제'}).click();
     await expect(second.getByRole('status').filter({hasText:'설정을 삭제'})).toBeVisible();

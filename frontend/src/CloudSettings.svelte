@@ -15,9 +15,10 @@
   let previewCode = '';
   let previewSchool = '';
   let showCode = false;
+  let confirmingRestore = false;
   $: invalidateOnSelection(schoolId, scope);
   function invalidateOnSelection(_school: string, _scope: string) { resetPreview(); }
-  function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; }
+  function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; confirmingRestore = false; }
   function createCode() {
     if (code && !confirm('입력된 복구 코드를 새 코드로 바꿀까요? 기존 코드는 별도로 보관해 주세요.')) return;
     code = newRecoveryCode(); resetPreview(); message = '복구 코드를 안전한 곳에 저장하세요. 다른 기기에서 설정을 불러올 때 필요해요.';
@@ -58,23 +59,44 @@
     catch (error) { message = error instanceof Error ? error.message : '설정을 삭제하지 못했어요.'; }
     finally { busy = false; }
   }
-  function restore() {
-    if (!preview || previewCode !== code.trim() || previewSchool !== schoolId) return;
+  async function restore() {
+    if (busy || !preview || previewCode !== code.trim() || previewSchool !== schoolId) return;
     try {
       const local = getBackup();
       if (local !== preview.local) {
+        confirmingRestore = false;
         preview = { ...preview, local, summary: validateBackup(preview.text) };
         message = '이 기기의 설정이 바뀌었어요. 변경 사항을 다시 확인해 주세요.';
         return;
       }
-      if (!confirm(`${schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?`)) return;
-      applyBackup(preview.text); message = '저장된 설정을 이 기기에 적용했어요.'; resetPreview();
+      if (!confirmingRestore) {
+        message = '';
+        confirmingRestore = true;
+        return;
+      }
+      confirmingRestore = false;
+      busy = true;
+      const pending = preview;
+      const latest = await readCloudSettings(previewCode);
+      if (preview !== pending || previewCode !== code.trim() || previewSchool !== schoolId || getBackup() !== local) {
+        resetPreview();
+        message = '이 기기의 설정이 바뀌었어요. 저장된 설정을 다시 확인해 주세요.';
+        return;
+      }
+      if (!latest || latest.revision !== pending.revision || latest.text !== pending.text) {
+        resetPreview();
+        message = '다른 기기에서 변경됐어요. 저장된 설정을 다시 확인해 주세요.';
+        return;
+      }
+      applyBackup(pending.text); message = '저장된 설정을 이 기기에 적용했어요.'; resetPreview();
     }
     catch (error) { message = error instanceof Error ? error.message : '설정을 적용하지 못했어요.'; }
+    finally { busy = false; }
   }
 </script>
 
 <div class="cloud-settings">
+  <p>불러오기 전에 저장할 때와 같은 학교·학년·반을 선택하세요.</p>
   <p>현재 학교의 표시 설정과 교시 시각, 별도로 설정한 현재 학급 표시 설정을 암호화해 저장합니다. 알레르기와 개인 일정은 포함되지 않아요.</p>
   <p>복구 코드를 잃으면 저장된 설정을 복원할 수 없어요. 코드를 가진 사람은 설정을 읽고 변경할 수 있어요.</p>
   <label>복구 코드 <input type={showCode ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={code} oninput={resetPreview} /></label>
@@ -94,7 +116,15 @@
         </details>
       {/each}
     {:else}<p>변경 사항이 없어요.</p>{/if}
-    <div class="actions"><button type="button" class="secondary-button" disabled={busy} onclick={restore}>이 기기에 불러오기</button><button type="button" class="secondary-button" disabled={busy} onclick={remove}>서버 설정 삭제</button></div>
+    {#if confirmingRestore}
+      <p role="status">{schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?</p>
+      <div class="actions">
+        <button type="button" class="secondary-button" disabled={busy} onclick={() => { confirmingRestore = false; message = '불러오기를 취소했어요.'; }}>취소</button>
+        <button type="button" class="secondary-button" disabled={busy} onclick={restore}>저장된 설정 적용</button>
+      </div>
+    {:else}
+      <div class="actions"><button type="button" class="secondary-button" disabled={busy} onclick={restore}>이 기기에 불러오기</button><button type="button" class="secondary-button" disabled={busy} onclick={remove}>서버 설정 삭제</button></div>
+    {/if}
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
 </div>
