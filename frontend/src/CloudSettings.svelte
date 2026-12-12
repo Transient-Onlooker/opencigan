@@ -15,9 +15,10 @@
   let previewCode = '';
   let previewSchool = '';
   let showCode = false;
+  let confirmingRestore = false;
   $: invalidateOnSelection(schoolId, scope);
   function invalidateOnSelection(_school: string, _scope: string) { resetPreview(); }
-  function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; }
+  function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; confirmingRestore = false; }
   function createCode() {
     if (code && !confirm('입력된 복구 코드를 새 코드로 바꿀까요? 기존 코드는 별도로 보관해 주세요.')) return;
     code = newRecoveryCode(); resetPreview(); message = '복구 코드를 안전한 곳에 저장하세요. 다른 기기에서 설정을 불러올 때 필요해요.';
@@ -63,11 +64,17 @@
     try {
       const local = getBackup();
       if (local !== preview.local) {
+        confirmingRestore = false;
         preview = { ...preview, local, summary: validateBackup(preview.text) };
         message = '이 기기의 설정이 바뀌었어요. 변경 사항을 다시 확인해 주세요.';
         return;
       }
-      if (!confirm(`${schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?`)) return;
+      if (!confirmingRestore) {
+        message = '';
+        confirmingRestore = true;
+        return;
+      }
+      confirmingRestore = false;
       applyBackup(preview.text); message = '저장된 설정을 이 기기에 적용했어요.'; resetPreview();
     }
     catch (error) { message = error instanceof Error ? error.message : '설정을 적용하지 못했어요.'; }
@@ -94,7 +101,15 @@
         </details>
       {/each}
     {:else}<p>변경 사항이 없어요.</p>{/if}
-    <div class="actions"><button type="button" class="secondary-button" disabled={busy} onclick={restore}>이 기기에 불러오기</button><button type="button" class="secondary-button" disabled={busy} onclick={remove}>서버 설정 삭제</button></div>
+    {#if confirmingRestore}
+      <p role="status">{schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?</p>
+      <div class="actions">
+        <button type="button" class="secondary-button" disabled={busy} onclick={() => { confirmingRestore = false; message = '불러오기를 취소했어요.'; }}>취소</button>
+        <button type="button" class="secondary-button" disabled={busy} onclick={restore}>저장된 설정 적용</button>
+      </div>
+    {:else}
+      <div class="actions"><button type="button" class="secondary-button" disabled={busy} onclick={restore}>이 기기에 불러오기</button><button type="button" class="secondary-button" disabled={busy} onclick={remove}>서버 설정 삭제</button></div>
+    {/if}
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
 </div>
