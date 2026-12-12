@@ -13,10 +13,19 @@ WORKER = 'opensigan-private-api'
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 SHA = re.compile(r'^[0-9a-f]{40}$')
 HERE = Path(__file__).resolve().parent
+COMMAND_TIMEOUT = {'lookup': 20, 'upload': 120, 'switch': 45, 'rollback': 45}
 
 
-def run(*args):
-    return subprocess.check_output(['wrangler', *args], text=True)
+class PhaseTimeout(subprocess.SubprocessError):
+    pass
+
+
+def run(*args, phase='lookup'):
+    seconds = COMMAND_TIMEOUT[phase]
+    try:
+        return subprocess.check_output(['wrangler', *args], text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        raise PhaseTimeout(f'Wrangler {phase} timed out after {seconds}s') from None
 
 
 def deployments():
@@ -187,7 +196,7 @@ def deploy(sha, tree, run_id):
         config_path.write_text(json.dumps(config), encoding='utf-8')
         os.chmod(config_path, 0o600)
         output = run('versions', 'upload', '--config', str(config_path), '--keep-vars', '--strict',
-                     '--tag', tree, '--message', 'git=' + sha + ' run=' + run_id)
+                     '--tag', tree, '--message', 'git=' + sha + ' run=' + run_id, phase='upload')
     match = re.search(r'Worker Version ID:\s*([0-9a-f-]{36})', output)
     if not match or not UUID.fullmatch(match.group(1)):
         raise ValueError('uploaded version identifier unavailable')
@@ -200,7 +209,8 @@ def deploy(sha, tree, run_id):
         raise ValueError('candidate settings differ from live version')
     if active_version() != previous:
         raise ValueError('active deployment changed during preparation')
-    latest = subprocess.check_output(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/commits/main', '--jq', '.sha'], text=True).strip()
+    latest = subprocess.check_output(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/commits/main', '--jq', '.sha'],
+                                     text=True, timeout=COMMAND_TIMEOUT['lookup']).strip()
     if latest != sha:
         print('main advanced; a later CI run will deploy')
         return
@@ -209,7 +219,11 @@ def deploy(sha, tree, run_id):
     except (ValueError, subprocess.SubprocessError, OSError):
         baseline = False
     try:
-        run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha)
+        try:
+            run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha, phase='switch')
+        except PhaseTimeout:
+            # The provider may have accepted the switch even if the local CLI lost its reply.
+            print('traffic switch timed out; checking active version before continuing')
         wait_active(candidate)
         healthy()
         if baseline:
@@ -217,11 +231,20 @@ def deploy(sha, tree, run_id):
         if active_version() != candidate:
             raise ValueError('active deployment changed during verification')
     except Exception:
-        if active_with_retry() == candidate:
-            run('versions', 'deploy', previous + '@100', '--name', WORKER, '--yes', '--message', 'rollback git=' + sha)
+        observed = active_with_retry()
+        if observed == candidate:
+            try:
+                run('versions', 'deploy', previous + '@100', '--name', WORKER, '--yes',
+                    '--message', 'rollback git=' + sha, phase='rollback')
+            except PhaseTimeout:
+                print('rollback command timed out; checking active version without resending')
             wait_active(previous)
             check_http('/api/v1/status', 200)
             print('rolled back to', previous)
+        elif observed == previous:
+            print('previous version still active; no rollback issued')
+        else:
+            print('unexpected active version; no rollback issued')
         raise
     print('deployed git', sha, 'source', tree, 'version', candidate, 'previous', previous)
 
