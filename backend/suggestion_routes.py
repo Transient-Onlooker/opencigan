@@ -76,8 +76,9 @@ def suggestion_api(
                 {"error": "요청이 너무 많습니다", "code": "rate_limited"},
             )
 
-    # 2. Body size check (SUBMIT_BODY_MAX_BYTES = 4096)
-    if len(body or b"") > SUBMIT_BODY_MAX_BYTES:
+    # Only public submissions accept the larger body needed for suggestion text.
+    body_limit = SUBMIT_BODY_MAX_BYTES if path == "/api/v1/suggestions" and method == "POST" else 4096
+    if len(body or b"") > body_limit:
         return respond(
             413,
             {"error": "요청 본문이 너무 큽니다", "code": "payload_too_large"},

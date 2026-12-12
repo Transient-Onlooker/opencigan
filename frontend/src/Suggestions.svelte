@@ -73,7 +73,10 @@
         signal: controller.signal, cache: 'no-store',
       });
       if (!response.ok) {
-        status = response.status === 409 ? '비슷한 제안이 최근에 접수됐어요.' : response.status === 429 ? '요청이 많아요. 잠시 후 다시 시도해 주세요.' : '제안을 보내지 못했어요. 다시 시도해 주세요.';
+        status = response.status === 409 ? '비슷한 제안이 최근에 접수됐어요.'
+          : response.status === 413 ? '제안의 전체 용량이 너무 커요. 내용을 줄여 다시 보내 주세요.'
+          : response.status === 429 ? '요청이 많아요. 잠시 후 다시 시도해 주세요.'
+          : '제안을 보내지 못했어요. 다시 시도해 주세요.';
         return;
       }
       const data = await response.json();

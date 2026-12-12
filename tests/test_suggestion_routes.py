@@ -368,6 +368,14 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertEqual(status, 413)
         self.assertEqual(json.loads(body)["code"], "payload_too_large")
 
+    def test_admin_body_limit_remains_4096(self):
+        status, _, body = self._call(
+            "PATCH", "/api/v1/admin/suggestions/" + "a" * 24,
+            raw_body=b" " * 4097, token=self.admin_token,
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(body)["code"], "payload_too_large")
+
     def test_input_validation_empty_or_excessive(self):
         # Empty title
         status, _, body = self._call("POST", "/api/v1/suggestions", payload={"title": "", "description": "내용"})
