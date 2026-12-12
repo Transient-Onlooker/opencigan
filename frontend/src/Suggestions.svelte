@@ -13,6 +13,7 @@
   type SavedCredential = { id: string; token: string };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
   const credentialKey = 'opencigan:suggestion-author-credential';
+  const credentialLimit = 20;
   let available = false, busy = false, open = false;
   let query = '', title = '', description = '', context = '', status = '';
   let suggestions: Suggestion[] = [];
@@ -24,13 +25,23 @@
   let ownSuggestion: OwnSuggestion | null = null;
   let lookupMessage = '';
   let credentialSaveFailed = false;
+  let savedCredentials: SavedCredential[] = [];
 
   const english = () => $mainLocale === 'en';
   const copy = (ko: string, en: string) => english() ? en : ko;
 
-  function storeCredential(credential: SavedCredential) {
+  function isCredential(value: unknown): value is SavedCredential {
+    if (!value || typeof value !== 'object') return false;
+    const { id, token } = value as Partial<SavedCredential>;
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{24}$/.test(id)
+      && typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
+  }
+
+  function saveCredentials(next: SavedCredential[]) {
     try {
-      sessionStorage.setItem(credentialKey, JSON.stringify(credential));
+      if (next.length) sessionStorage.setItem(credentialKey, JSON.stringify(next));
+      else sessionStorage.removeItem(credentialKey);
+      savedCredentials = next;
       credentialSaveFailed = false;
       return true;
     } catch {
@@ -39,8 +50,29 @@
     }
   }
 
-  function clearStoredCredential() {
-    try { sessionStorage.removeItem(credentialKey); } catch { /* Storage can be disabled. */ }
+  function storeCredential(credential: SavedCredential) {
+    const other = savedCredentials.filter(({ id }) => id !== credential.id);
+    if (other.length >= credentialLimit) return false;
+    return saveCredentials([credential, ...other]);
+  }
+
+  function selectCredential(id: string) {
+    const selected = savedCredentials.find((credential) => credential.id === id);
+    authorId = selected?.id ?? '';
+    authorToken = selected?.token ?? '';
+    showAuthorToken = false;
+    ownSuggestion = null;
+    lookupMessage = '';
+  }
+
+  function forgetCredential() {
+    const id = authorId.trim();
+    if (savedCredentials.some((credential) => credential.id === id)
+      && !saveCredentials(savedCredentials.filter((credential) => credential.id !== id))) {
+      lookupMessage = copy('저장 정보를 지우지 못했어요.', 'Could not forget the saved details.');
+      return;
+    }
+    selectCredential('');
   }
 
   async function search(append = false) {
@@ -80,18 +112,19 @@
         return;
       }
       const data = await response.json();
-      if (typeof data.id !== 'string' || typeof data.token !== 'string') {
+      if (!isCredential(data)) {
         status = copy('접수는 되었지만 조회 정보가 올바르지 않아요. 서버 응답을 확인해 주세요.', 'Submitted, but the returned lookup details were invalid.');
         return;
       }
       authorId = data.id;
       authorToken = data.token;
+      showAuthorToken = false;
       ownSuggestion = null;
       lookupMessage = '';
       const stored = storeCredential({ id: authorId, token: authorToken });
       title = ''; description = ''; context = '';
       status = copy('제안을 접수했어요. 아래 조회 정보를 안전한 곳에 보관해 주세요.', 'Suggestion received. Keep the lookup details below somewhere safe.');
-      if (!stored) status = copy('제안은 접수됐지만 브라우저에 저장하지 못했어요. 아래 ID와 토큰을 직접 안전하게 보관해 주세요.', 'Suggestion received, but browser storage failed. Save the ID and token below somewhere safe.');
+      if (!stored) status = copy('제안은 접수됐지만 조회 정보를 이 탭에 추가하지 못했어요. ID와 토큰을 따로 보관해 주세요.', 'Suggestion received, but the lookup details could not be saved in this tab. Keep a separate copy of the ID and token.');
     } catch {
       if (active) status = copy('연결하지 못했어요. 다시 시도해 주세요.', 'Could not connect. Please try again.');
     } finally { if (active) busy = false; }
@@ -118,8 +151,9 @@
         return;
       }
       ownSuggestion = data as OwnSuggestion;
-      storeCredential({ id, token });
-      lookupMessage = copy('제보 현황을 불러왔어요.', 'Submission status loaded.');
+      lookupMessage = storeCredential({ id, token })
+        ? copy('제보 현황을 불러왔어요.', 'Submission status loaded.')
+        : copy('제보 현황을 불러왔어요. 조회 정보는 따로 보관해 주세요.', 'Submission status loaded. Keep a separate copy of the lookup details.');
     } catch {
       if (active) lookupMessage = copy('연결하지 못했어요. 다시 시도해 주세요.', 'Could not connect. Please try again.');
     } finally { if (active) busy = false; }
@@ -147,10 +181,16 @@
     try {
       const saved = sessionStorage.getItem(credentialKey);
       if (saved) {
-        const parsed = JSON.parse(saved) as Partial<SavedCredential>;
-        if (typeof parsed.id === 'string' && typeof parsed.token === 'string') {
-          authorId = parsed.id; authorToken = parsed.token;
-        } else sessionStorage.removeItem(credentialKey);
+        const parsed: unknown = JSON.parse(saved);
+        const entries = (Array.isArray(parsed) ? parsed : [parsed]).filter(isCredential);
+        const ids = new Set<string>();
+        savedCredentials = entries.filter(({ id }) => {
+          if (ids.has(id)) return false;
+          ids.add(id);
+          return true;
+        }).slice(0, credentialLimit);
+        if (savedCredentials.length) selectCredential(savedCredentials[0].id);
+        else sessionStorage.removeItem(credentialKey);
       }
     } catch { credentialSaveFailed = true; }
     void search();
@@ -182,12 +222,20 @@
       <section class="author-lookup" aria-labelledby="author-lookup-heading">
         <h3 id="author-lookup-heading">{copy('내 제보 현황 확인', 'Check your submission')}</h3>
         <p>{copy('접수 후 받은 제보 ID와 조회 토큰으로 본인 제보의 상태와 공개 답변을 확인할 수 있어요. 이 탭의 세션에 임시 저장되며 탭이나 브라우저를 닫으면 사라져요. 토큰 표시를 켜서 복사해 안전한 곳에 따로 보관할 수 있어요. 토큰은 주소나 분석 정보에 포함되지 않아요.', 'Use the suggestion ID and lookup token from submission to view its status and public response. They are kept in this tab session and are cleared when the tab or browser session ends. Turn on Show token to copy it and keep a separate safe copy. The token is never added to the URL or analytics.')}</p>
+        {#if savedCredentials.length}
+          <label>{copy('이 탭에 보관한 제보', 'Suggestions saved in this tab')}
+            <select value={authorId} disabled={busy} onchange={(event) => selectCredential(event.currentTarget.value)}>
+              <option value="">{copy('직접 입력', 'Enter manually')}</option>
+              {#each savedCredentials as credential (credential.id)}<option value={credential.id}>{credential.id}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <label>{copy('제보 ID', 'Suggestion ID')}<input autocomplete="off" spellcheck="false" bind:value={authorId} /></label>
         <label>{copy('조회 토큰', 'Lookup token')}<input type={showAuthorToken ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={authorToken} /></label>
         <label class="reveal-token"><input type="checkbox" bind:checked={showAuthorToken} />{copy('토큰 표시', 'Show token')}</label>
         <div class="lookup-actions">
           <button type="button" disabled={busy} onclick={() => lookup()}>{copy('현황 조회', 'Check status')}</button>
-          <button type="button" disabled={busy} onclick={() => { authorId = ''; authorToken = ''; ownSuggestion = null; lookupMessage = ''; clearStoredCredential(); }}>{copy('저장 정보 지우기', 'Forget saved details')}</button>
+          <button type="button" disabled={busy} onclick={forgetCredential}>{copy('저장 정보 지우기', 'Forget saved details')}</button>
         </div>
         {#if credentialSaveFailed}<p class="notice">{copy('브라우저 저장을 사용할 수 없어요. ID와 토큰을 직접 안전한 곳에 보관해 주세요.', 'Browser storage is unavailable. Save the ID and token somewhere safe.')}</p>{/if}
         <p role="status" aria-live="polite">{lookupMessage}</p>
@@ -209,7 +257,7 @@
   .suggestions{margin:8px 0 0;max-width:600px;min-width:0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
   summary{cursor:pointer;font-size:14px;font-weight:650;min-height:48px;align-content:center}
   form,label{display:grid;gap:6px} form{margin:12px 0 20px} label{font-size:13px;font-weight:650;color:var(--muted)}
-  input,textarea{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+  input,textarea,select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
   textarea{resize:vertical}
   input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   button{min-height:44px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:650;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing),color var(--motion-duration) var(--motion-easing),border-color var(--motion-duration) var(--motion-easing)}

@@ -172,3 +172,42 @@ test('storage failure leaves credentials manually recoverable and rejects unsafe
   await expect(page.locator('.own-status')).toContainText('Pending review');
   await expect(page.getByRole('link', { name: 'View related issue' })).toHaveCount(0);
 });
+
+test('preserves the previous lookup after a second submission and forgets only the selected entry', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const first = { id: 'a'.repeat(24), token: 'b'.repeat(43) };
+  const second = { id: 'c'.repeat(24), token: 'd'.repeat(43) };
+  const key = 'opencigan:suggestion-author-credential';
+  await page.addInitScript(({ key, first }) => {
+    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, JSON.stringify(first));
+  }, { key, first });
+  await page.route('**/api/v1/suggestions**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') return route.fulfill({ status: 201, json: second });
+    const id = new URL(request.url()).pathname.split('/').at(-1);
+    const entry = [first, second].find((item) => item.id === id);
+    if (!entry) return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+    if (request.headers().authorization !== `Bearer ${entry.token}`) return route.fulfill({ status: 401 });
+    return route.fulfill({ json: { id, status: 'pending', title: entry === first ? '첫 제안' : '두 번째 제안' } });
+  });
+  await page.goto('/?view=settings');
+  await page.getByText('만들어주세요', { exact: true }).click();
+  await expect(page.getByLabel('제보 ID')).toHaveValue(first.id);
+  await page.getByLabel('제목', { exact: true }).fill('다음 개선');
+  await page.getByLabel('내용', { exact: true }).fill('두 번째 제안 접수');
+  await page.getByRole('button', { name: '제안 보내기' }).click();
+  await expect(page.getByLabel('제보 ID')).toHaveValue(second.id);
+  await page.reload();
+  await page.getByText('만들어주세요', { exact: true }).click();
+  const saved = page.getByLabel('이 탭에 보관한 제보');
+  await expect(saved.locator('option')).toHaveCount(3);
+  for (const [entry, title] of [[first, '첫 제안'], [second, '두 번째 제안']]) {
+    await saved.selectOption(entry.id);
+    await page.getByRole('button', { name: '현황 조회' }).click();
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  }
+  await page.getByRole('button', { name: '저장 정보 지우기' }).click();
+  await expect(saved.locator('option')).toHaveCount(2);
+  await saved.selectOption(first.id);
+  await expect(page.getByLabel('조회 토큰')).toHaveValue(first.token);
+});
