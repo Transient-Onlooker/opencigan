@@ -25,12 +25,10 @@ try {
       }
       let result = await readWeek(page.locator('.school-option').first());
       const kstDay = new Date(Date.now() + 9 * 3600000).getUTCDay();
-      if ([0, 6].includes(kstDay) && ((result.status === 404 && result.data?.code === 'week_unavailable') ||
-          (result.status === 503 && result.data?.code === 'upstream_unavailable'))) {
-        if (result.status === 503) console.warn('::warning::Weekend upstream unavailable. Checking the next week once.');
+      if ([0, 6].includes(kstDay) && result.status === 404 && result.data?.code === 'week_unavailable') {
         const next = new Date(result.week + 'T00:00:00Z');
         next.setUTCDate(next.getUTCDate() + 7);
-        result = await readWeek(page.locator('#timetable-panel').getByRole('button', { name: '다음 주', exact: true }));
+        result = await readWeek(page.locator('#timetable-panel').getByRole('button', { name: '다음 주 보기', exact: true }));
         if (result.week !== next.toISOString().slice(0, 10)) throw new Error('Week navigation failed');
       }
       if (result.status !== 200 || !result.week || result.data?.weekStart !== result.week ||
