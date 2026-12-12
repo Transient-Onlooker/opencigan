@@ -18,6 +18,8 @@
   let query = '', title = '', description = '', context = '', status = '';
   let suggestions: Suggestion[] = [];
   let cursor: string | null = null;
+  let listLoaded = false;
+  let listLoadFailed = false;
   let active = true;
   let controller = new AbortController();
   let authorId = '', authorToken = '';
@@ -77,20 +79,26 @@
 
   async function search(append = false) {
     if (busy) return;
-    busy = true; status = '';
+    busy = true; status = ''; listLoadFailed = false;
     const params = new URLSearchParams();
     if (query.trim()) params.set('q', query.trim());
     if (append && cursor) params.set('cursor', cursor);
     try {
       const response = await fetch(`${base}/api/v1/suggestions?${params}`, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error(copy('제안 목록을 불러오지 못했어요. 다시 시도해 주세요.', 'Could not load suggestions. Please try again.'));
+      if (!response.ok) {
+        const error = response.status === 503 ? await response.json().catch(() => null) : null;
+        if (!available && error?.code === 'suggestions_disabled') return;
+        throw new Error('Suggestion list unavailable');
+      }
       const data = await response.json();
-      if (!active || !Array.isArray(data.suggestions)) return;
+      if (!active) return;
+      if (!Array.isArray(data?.suggestions)) throw new Error('Invalid suggestion list');
       suggestions = append ? [...suggestions, ...data.suggestions] : data.suggestions;
       cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
+      listLoaded = true;
       available = true;
-    } catch (error) {
-      if (active && available) status = error instanceof Error ? error.message : copy('목록을 불러오지 못했어요.', 'Could not load suggestions.');
+    } catch {
+      if (active) { available = true; listLoadFailed = true; }
     } finally { if (active) busy = false; }
   }
 
@@ -206,10 +214,14 @@
         <label>{copy('공개 제안 검색', 'Search public suggestions')}<input type="search" maxlength="100" bind:value={query} /></label>
         <button type="submit" disabled={busy}><Icon name="search" /> {copy('검색', 'Search')}</button>
       </form>
+      {#if listLoadFailed}
+        <p role="alert">{copy('공개 제안 목록을 불러오지 못했어요.', 'Could not load public suggestions.')}</p>
+        <button type="button" onclick={() => search()} disabled={busy}>{copy('목록 다시 불러오기', 'Reload suggestions')}</button>
+      {/if}
       {#if suggestions.length}
         <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}</li>{/each}</ul>
         {#if cursor}<button type="button" onclick={() => search(true)} disabled={busy}>{copy('더 보기', 'Load more')}</button>{/if}
-      {:else}<p>{copy('공개된 제안이 없어요.', 'No public suggestions.')}</p>{/if}
+      {:else if listLoaded && !listLoadFailed}<p>{copy('공개된 제안이 없어요.', 'No public suggestions.')}</p>{/if}
       <form class="submit" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
         <h3>{copy('새 제안', 'New suggestion')}</h3>
         <label>{copy('제목', 'Title')}<input required maxlength="100" bind:value={title} /></label>

@@ -73,6 +73,29 @@ test('enabled build hides the entry when the API is unavailable', async ({ page 
   await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
 });
 
+for (const initialFailure of ['503', 'network']) {
+  test(`initial ${initialFailure} leaves suggestion lookup and list retry available`, async ({ page }) => {
+    test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+    let requests = 0;
+    await page.route('**/api/v1/suggestions?*', async (route) => {
+      if (++requests === 1) {
+        if (initialFailure === 'network') return route.abort('failed');
+        return route.fulfill({ status: 503, json: { code: 'suggestions_unavailable' } });
+      }
+      return route.fulfill({ json: { suggestions: [{ id: 'a'.repeat(24), title: '복구 후 제안', description: '합성 자료' }], nextCursor: null } });
+    });
+    await page.goto('/?view=settings');
+    await page.getByText('만들어주세요', { exact: true }).click();
+    await expect(page.getByRole('alert', { name: '' }).filter({ hasText: '공개 제안 목록을 불러오지 못했어요.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '내 제보 현황 확인' })).toBeVisible();
+    await expect(page.getByText('공개된 제안이 없어요.', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '목록 다시 불러오기' }).click();
+    await expect(page.getByText('복구 후 제안', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '목록 다시 불러오기' })).toHaveCount(0);
+    expect(requests).toBe(2);
+  });
+}
+
 test('submits a 2000-character Korean suggestion and preserves the draft after HTTP 413', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
   const description = '가'.repeat(1998) + '\"\\';
