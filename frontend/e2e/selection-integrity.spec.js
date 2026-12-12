@@ -26,6 +26,33 @@ async function mockApi(page, delayedSearch, onSchoolSearch) {
   });
 }
 
+test('school search supports arrow navigation without selecting during IME composition', async ({ page }) => {
+  const other = { id: '3:봄빛중학교', name: '봄빛중학교', region: '경기' };
+  await mockApi(page);
+  await page.route('**/api/v1/schools?*', route => route.fulfill({ json: { schools: [school, other], stale: false } }));
+  await page.goto('/');
+  const input = page.getByRole('searchbox', { name: '학교 찾기' });
+  const announcement = page.locator('#school-keyboard-option');
+  await input.fill('봄빛');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('ArrowUp');
+  await expect(announcement).toContainText('봄빛중학교, 경기 (2/2)');
+  await input.press('ArrowDown');
+  await expect(announcement).toContainText('봄빛고등학교, 서울 (1/2)');
+  await input.dispatchEvent('compositionstart');
+  await input.press('Enter');
+  await input.dispatchEvent('compositionend');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('Escape');
+  await expect(page.locator('.school-option')).toHaveCount(0);
+  await input.fill('봄빛고');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('ArrowDown');
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: school.name })).toBeVisible();
+});
+
 test('new profile restores a legacy shared link and keeps it on reload', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(2));
