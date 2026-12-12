@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Keep synthetic API routes in-page; service-worker coverage lives in classroom.spec.js.
+test.use({ serviceWorkers: 'block' });
+
 const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
 
 for (const width of [320, 960]) {
