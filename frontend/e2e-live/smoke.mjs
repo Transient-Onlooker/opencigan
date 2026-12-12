@@ -7,7 +7,7 @@ try {
     try {
       const response = await page.goto('https://opencigan.mcv.kr/', { waitUntil: 'domcontentloaded', timeout: 30000 });
       if (response.status() !== 200) throw new Error('Public HTML did not return 200');
-      const search = page.getByRole('combobox', { name: '학교 찾기' });
+      const search = page.getByLabel('학교 찾기', { exact: true });
       await search.waitFor({ state: 'visible', timeout: 15000 });
       const schoolsResponse = page.waitForResponse((result) =>
         result.url().includes('/api/v1/schools?') && result.status() === 200, { timeout: 30000 });
