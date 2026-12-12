@@ -84,9 +84,9 @@ test('switching classes updates lessons, PNG and both links', async ({ page }) =
     return route.fulfill({ json: { schools: [], meals: [], stale: false } });
   });
   await page.goto('/');
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill('봄빛');
-  await page.getByRole('button', { name: /봄빛고등학교/ }).click();
-  await expect(page.getByRole('searchbox', { name: '학교 찾기' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill('봄빛');
+  await page.getByRole('option', { name: /봄빛고등학교/ }).click();
+  await expect(page.getByRole('combobox', { name: '학교 찾기' })).toHaveCount(0);
   const panel = page.locator('#timetable-panel');
   const weekTable = panel.getByRole('table');
   await expect(panel.getByRole('button', { name: '이번 주', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -210,7 +210,7 @@ test('week navigation hides unverified actions and keeps the last row and search
   const lastRow = panel.getByRole('table').locator('tbody tr').last();
   await expect(panel.getByText('이 반의 수업 찾기', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '학교/학년 변경', exact: true }).click();
-  const input = page.getByRole('searchbox', { name: '학교 찾기' });
+  const input = page.getByRole('combobox', { name: '학교 찾기' });
   for (const viewport of [{ width: 320, height: 600 }, { width: 667, height: 320 }]) {
     await page.setViewportSize(viewport);
     await input.focus();
@@ -254,15 +254,15 @@ test('a late response from a previous school cannot change the active class or l
       records: [{ grade: 1, class: room, date: weekStart, period: 1, subject: `학교 과목 ${room}`, teacher: null, isChanged: false }] } });
   });
   await page.goto('/');
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill(first.name);
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill(first.name);
   const firstRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.get('school') === first.id);
-  await page.getByRole('button', { name: /첫학교/ }).click();
+  await page.getByRole('option', { name: /첫학교/ }).click();
   await firstRequest;
   const subscribe = page.getByRole('button', { name: '캘린더 구독 링크' });
   await expect(subscribe).toBeDisabled();
   await page.getByRole('button', { name: '학교/학년 변경', exact: true }).click();
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill(second.name);
-  await page.getByRole('button', { name: /둘째학교/ }).click();
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill(second.name);
+  await page.getByRole('option', { name: /둘째학교/ }).click();
   const table = page.locator('#timetable-panel').getByRole('table');
   await expect(table).toContainText('학교 과목 2');
   release();
@@ -302,8 +302,8 @@ test('the installed shell reloads offline and restores each saved week', async (
   });
   await page.goto('/');
   if (browserName === 'chromium') {
-    await page.getByRole('searchbox', { name: '학교 찾기' }).fill('봄빛');
-    await page.getByRole('button', { name: /봄빛고등학교/ }).click();
+    await page.getByRole('combobox', { name: '학교 찾기' }).fill('봄빛');
+    await page.getByRole('option', { name: /봄빛고등학교/ }).click();
     await expect(page.getByRole('table').getByText('오프라인 수학')).toBeVisible();
     await page.getByRole('button', { name: '다음 주' }).click();
     await expect(page.getByRole('table').getByText('오프라인 과학')).toBeVisible();

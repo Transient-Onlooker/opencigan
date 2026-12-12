@@ -42,3 +42,11 @@ export function readSharedClass(hash: string) {
   const result = inspectSharedClass(hash);
   return result.status === 'valid' ? result.value : null;
 }
+
+export function sharedNavigationUrl(href: string, school: School | null, grade: number, classroom: number) {
+  if (!school) return undefined;
+  const url = new URL(href);
+  if (!readSharedClass(url.hash)) return undefined;
+  url.hash = new URL(shareClassUrl(href, school, grade, classroom)).hash;
+  return url.href;
+}

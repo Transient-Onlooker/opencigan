@@ -8,6 +8,11 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 
 export const personalizationVm = {};
+const dates = readFileSync(new URL('../../src/date.ts', import.meta.url), 'utf8');
+const dateExports = {};
+runInNewContext(ts.transpileModule(dates, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: dateExports });
+personalizationVm.mealWeekDates = dateExports.mealWeekDates;
+personalizationVm.validMealDate = dateExports.isValidIsoDate;
 runInNewContext(compiled, { exports: personalizationVm });
 const selection = readFileSync(new URL('../../src/selection.ts', import.meta.url), 'utf8');
 runInNewContext(ts.transpileModule(selection, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: personalizationVm, AbortController });

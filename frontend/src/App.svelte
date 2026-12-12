@@ -15,10 +15,10 @@
   import { getNavigationFromHistory, parseNavigationState, replaceNavigationState, pushNavigationState, subscribeNavigation, type NavigationState } from './navigation';
   import { gradesInTimetable, classesInGrade, createSelectionState, createSharedSelectionSession, validateSharedCandidate, type PendingSharedClass } from './selection';
   import { saveSelection, readSelection, clearSavedSchool } from './selection-storage';
-  import { currentKoreaDate, monday, addDays, clampWeek } from './date';
+  import { currentKoreaDate, monday, addDays, clampWeek, mealWeekDates, isValidIsoDate as validMealDate } from './date';
   import { resolveMealSchool, mealSchoolCandidates } from './neis-match';
   import { trackPageView } from './analytics';
-  import { shareClassUrl, readSharedClass, inspectSharedClass } from './sharing';
+  import { shareClassUrl, readSharedClass, inspectSharedClass, sharedNavigationUrl } from './sharing';
   import { saveTimetablePdf, saveTimetablePng, shareTimetablePng, type ExportOptions } from './export-png';
   import { localizeStatus } from './main-messages';
   import { createTimetableSession } from './timetable-cache';
@@ -217,7 +217,7 @@
     ...(school && timetable?.schoolId === school.id && timetable.weekStart === week ? Object.keys(timetable.sourceLessonStarts ?? {}).map(Number) : []),
   ].filter((period) => Number.isInteger(period) && period > 0 && period <= 20)) }, (_, i) => i + 1);
   $: visibleMealTypes = mealTypes.filter((type) => enabledMealTypes.includes(type));
-  $: mealDates = Array.from({ length: 7 }, (_, index) => addDays(monday(mealDate), index));
+  $: mealDates = mealWeekDates(mealDate);
   $: if (school && neis && (view === 'meals' || view === 'timetable' && timetableView === 'today')) {
     view; timetableView; selectedDay; mealDate;
     loadMeals();
@@ -226,13 +226,18 @@
   $: isDark = themeIsDark(theme, systemDark);
   $: if (analyticsReady && view !== 'settings') trackPageView(view === 'meals' ? '/meals' : '/timetable');
   $: if (navigationReady && !applyingNavigation && !classError && !pendingSharedClass) {
-    let navigationUrl: string | undefined;
-    if (school && readSharedClass(window.location.hash)) {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.hash = new URL(shareClassUrl(nextUrl.href, school, Number(grade), Number(classroom))).hash;
-      navigationUrl = nextUrl.href;
-    }
-    pushNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate }, current, undefined, navigationUrl);
+    const state: NavigationState = {
+      version: 1, view, timetableView, teacherQuery, school, grade: Number(grade),
+      classroom: Number(classroom), week, selectedDay, mealDate, mealView,
+    };
+    pushNavigationState(state, current, undefined, sharedNavigationUrl(window.location.href, school, state.grade, state.classroom));
+  }
+
+  function replaceCurrentNavigation() {
+    replaceNavigationState({
+      version: 1, view, timetableView, teacherQuery, school, grade: Number(grade),
+      classroom: Number(classroom), week, selectedDay, mealDate, mealView,
+    });
   }
 
   async function applyNavigation(state: NavigationState | null) {
@@ -245,6 +250,7 @@
     const previousWeek = week;
     selectionState.update({ grade: state.grade, classroom: state.classroom, week: state.week }); classroomDraft = String(classroom); classError = false;
     selectedDay = state.selectedDay; mealDate = state.mealDate; mealDateDraft = mealDate; dateError = '';
+    mealView = state.mealView ?? mealView;
     view = state.view; timetableView = state.timetableView;
     if (state.school && previousSchool !== state.school.id) chooseSchool(state.school, true);
     else if (!state.school) {
@@ -728,8 +734,8 @@
   }
   function loadMeals(preserve = false) {
     if (!school || !neis || !viewShowsMeals()) return;
-    const from = monday(view === 'timetable' && timetableView === 'today' ? selectedDay : mealDate);
-    mealSession.load(neis.id, from, addDays(from, 6), preserve, () => Date.now(), refreshInterval, getMeals, errorText);
+    const dates = mealWeekDates(view === 'timetable' && timetableView === 'today' ? selectedDay : mealDate);
+    mealSession.load(neis.id, dates[0], dates[dates.length - 1], preserve, () => Date.now(), refreshInterval, getMeals, errorText);
   }
   function viewShowsMeals() { return view === 'meals' || view === 'timetable' && timetableView === 'today'; }
   function refreshVisibleTimetable() {
@@ -796,18 +802,6 @@
   }
   function updateMealDateDraft(event: Event) {
     if (dateError) dateError = '';
-  }
-  function validMealDate(value: string) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return false;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    if (year < 1900) return false;
-    const date = new Date(0);
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCFullYear(year, month - 1, day);
-    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   }
   function selectMealDate(event: Event, editing = false) {
     const input = event.currentTarget as HTMLInputElement;
@@ -1047,7 +1041,7 @@
       try {
         await restoreSharedClass(result.value, { school, grade: Number(grade), classroom: Number(classroom) });
         await tick();
-        if (sequence === navigationApplySequence) replaceNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate });
+        if (sequence === navigationApplySequence) replaceCurrentNavigation();
       } finally {
         if (sequence === navigationApplySequence) applyingNavigation = false;
       }
@@ -1109,7 +1103,7 @@
         }
       } catch { /* Navigation remains usable without session storage. */ }
       if (new URLSearchParams(window.location.search).get('view') === 'settings') view = 'settings';
-      replaceNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate });
+      replaceCurrentNavigation();
       navigationReady = true;
     }
     if (sharedResult.status === 'invalid') {

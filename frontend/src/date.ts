@@ -5,7 +5,23 @@ export function currentKoreaDate(now: Date): string {
 export function addDays(key: string, n: number): string {
   const date = new Date(`${key}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + n);
-  return date.toISOString().slice(0, 10);
+  return date.toISOString().split('T', 1)[0];
+}
+
+export function isValidIsoDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-01-01'
+    && Number.isFinite(Date.parse(value)) && addDays(value, 0) === value;
+}
+
+export function mealWeekDates(day: string): string[] {
+  const start = monday(day);
+  const dates: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(start, i);
+    if (date.length !== 10) break; // The last week of 9999 ends outside the API's four-digit years.
+    dates.push(date);
+  }
+  return dates;
 }
 
 export function monday(key: string): string {

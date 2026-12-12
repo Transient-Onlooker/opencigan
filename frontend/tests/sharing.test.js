@@ -22,6 +22,17 @@ test('shared class restores Korean names and keeps identifiers in the URL fragme
   assert.deepEqual(JSON.parse(JSON.stringify(readSharedClass(url.hash))), { school: { ...school, region: '' }, grade: 2, classroom: 7, compact: true });
 });
 
+test('history keeps a class out of ordinary URLs and updates only a valid shared fragment', () => {
+  const school = { id: '1:Example', name: 'Example', region: '' };
+  const { sharedNavigationUrl } = context.exports;
+  const base = 'https://example.invalid/?view=settings';
+  assert.equal(sharedNavigationUrl(base, school, 1, 2), undefined);
+  assert.equal(sharedNavigationUrl(base + '#other', school, 1, 2), undefined);
+  const url = new URL(sharedNavigationUrl(base + '#school=1%3AExample&grade=1&class=1', school, 1, 2));
+  assert.equal(url.search, '?view=settings');
+  assert.equal(readSharedClass(url.hash).classroom, 2);
+});
+
 test('malformed, duplicated and out-of-range shared class values are ignored', () => {
   const good = 'school=123%3ASchool&name=School&region=Seoul&grade=2&class=7';
   for (const hash of ['', good + '&grade=3', good.replace('class=7', 'class=0'), good.replace('grade=2', 'grade=7'), good.replace('123%3ASchool', 'invalid'), 'x'.repeat(4097)]) {
