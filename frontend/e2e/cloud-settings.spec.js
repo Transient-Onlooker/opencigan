@@ -51,6 +51,12 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await second.locator('.cloud-settings').getByRole('button', {name:'취소', exact:true}).click();
     await expect(teachers(second)).toBeChecked();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    document.revision += 1;
+    await second.getByRole('button', {name:'저장된 설정 적용'}).click();
+    await expect(second.getByRole('status').filter({hasText:'다른 기기에서 변경'})).toBeVisible();
+    await expect(teachers(second)).toBeChecked();
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
     await expect(second.getByRole('status').filter({hasText:'이 기기에 적용'})).toBeVisible();
     await expect(teachers(second)).not.toBeChecked();
