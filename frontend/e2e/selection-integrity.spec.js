@@ -26,6 +26,37 @@ async function mockApi(page, delayedSearch, onSchoolSearch) {
   });
 }
 
+test('automatic refresh only loads data for the visible calendar view', async ({ page }) => {
+  await mockApi(page);
+  await page.clock.install({ time: new Date('2026-11-09T02:00:00Z') });
+  let timetableCalls = 0, mealCalls = 0;
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/timetable') timetableCalls++;
+    if (path === '/api/v1/meals') mealCalls++;
+  });
+  await page.goto('/' + sharedHash(2));
+  const menu = page.getByRole('navigation', { name: '캘린더 메뉴' });
+  const panel = page.locator('#timetable-panel');
+  await expect(panel.getByRole('table')).toContainText('과목2');
+  expect(mealCalls).toBe(0);
+  await panel.getByRole('button', { name: '오늘', exact: true }).click();
+  await expect.poll(() => mealCalls).toBe(1);
+  await menu.getByRole('button', { name: '설정' }).click();
+  const timetableBefore = timetableCalls, mealsBefore = mealCalls;
+  await page.clock.fastForward(31 * 60_000);
+  expect(timetableCalls).toBe(timetableBefore);
+  expect(mealCalls).toBe(mealsBefore);
+  await menu.getByRole('button', { name: '급식' }).click();
+  await expect.poll(() => mealCalls).toBe(mealsBefore + 1);
+  expect(timetableCalls).toBe(timetableBefore);
+  await menu.getByRole('button', { name: '시간표' }).click();
+  await expect.poll(() => timetableCalls).toBe(timetableBefore + 1);
+  expect(mealCalls).toBe(mealsBefore + 1);
+  await panel.getByRole('button', { name: '현재 표시 중인 주의 시간표 새로고침' }).click();
+  await expect.poll(() => timetableCalls).toBe(timetableBefore + 2);
+});
+
 test('new profile restores a legacy shared link and keeps it on reload', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(2));

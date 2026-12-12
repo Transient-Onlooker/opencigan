@@ -222,6 +222,7 @@
     view; timetableView; selectedDay; mealDate;
     loadMeals();
   }
+  $: if (view === 'timetable') refreshVisibleTimetable();
   $: isDark = themeIsDark(theme, systemDark);
   $: if (analyticsReady && view !== 'settings') trackPageView(view === 'meals' ? '/meals' : '/timetable');
   $: if (navigationReady && !applyingNavigation && !classError && !pendingSharedClass) {
@@ -726,9 +727,14 @@
     if (value === 'today' || value === 'grade') selectedDay = week === current ? today : week;
   }
   function loadMeals(preserve = false) {
-    if (!school || !neis) return;
+    if (!school || !neis || !viewShowsMeals()) return;
     const from = monday(view === 'timetable' && timetableView === 'today' ? selectedDay : mealDate);
     mealSession.load(neis.id, from, addDays(from, 6), preserve, () => Date.now(), refreshInterval, getMeals, errorText);
+  }
+  function viewShowsMeals() { return view === 'meals' || view === 'timetable' && timetableView === 'today'; }
+  function refreshVisibleTimetable() {
+    if (view !== 'timetable' || document.visibilityState !== 'visible' || !school || tableLoading) return;
+    if (Date.now() >= timetableRefreshAt) loadTimetable(timetable?.schoolId === school.id && timetable.weekStart === week);
   }
   function refreshCalendar(refreshData = true) {
     const previousToday = today;
@@ -740,15 +746,13 @@
       cancelSharedSelection();
       selectionState.update({ week: validWeek });
       selectedDay = selectedDay < week ? week : selectedDay > addDays(week, 6) ? addDays(week, 6) : selectedDay;
-      if (refreshData) {
-        loadTimetable();
-      }
+      timetableSession.cancel();
+      timetableSession.update({ data: null, fromDevice: false, loading: false, refreshAt: 0 });
     }
-    if (mealDate === previousToday && today !== previousToday) { mealDate = today; mealDateDraft = today; if (refreshData) loadMeals(); }
+    if (mealDate === previousToday && today !== previousToday) { mealDate = today; mealDateDraft = today; }
     if (refreshData && document.visibilityState === 'visible') {
-      const now = Date.now();
-      if (school && !tableLoading && now >= timetableRefreshAt) loadTimetable(true);
-      if (school && neis && !mealLoading && now >= mealsRefreshAt) loadMeals(true);
+      refreshVisibleTimetable();
+      if (!mealLoading && Date.now() >= mealsRefreshAt) loadMeals(true);
     }
   }
   function changeWeek(delta: number) {
