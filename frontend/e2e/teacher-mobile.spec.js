@@ -93,7 +93,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 375, height: 812 }
           await expect(element).toBeVisible();
           expect((await element.boundingBox()).height).toBeGreaterThanOrEqual(44);
         }
-        await page.getByRole('searchbox', { name: '학교 찾기' }).focus();
+        await page.getByRole('combobox', { name: '학교 찾기' }).focus();
         await expect(page.getByRole('navigation', { name: '캘린더 메뉴', includeHidden: true })).toBeHidden();
       }
     });

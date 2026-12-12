@@ -1,5 +1,5 @@
 import type { School } from './api';
-import { addDays, clampWeek, monday } from './date';
+import { addDays, clampWeek, isValidIsoDate, monday } from './date';
 
 export type NavigationView = 'timetable' | 'meals' | 'settings';
 export type TimetableViewMode = 'today' | 'week' | 'grade' | 'teacher';
@@ -15,6 +15,7 @@ export interface NavigationState {
   week: string;
   selectedDay: string;
   mealDate: string;
+  mealView?: 'day' | 'week';
 }
 
 export interface NavigationHistoryWindow {
@@ -28,23 +29,6 @@ export interface NavigationHistoryWindow {
 }
 
 const STATE_KEY = 'opensigan';
-
-function isValidIsoDate(value: string, minYear = 1900, maxYear = 9999): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < minYear || year > maxYear) return false;
-  const date = new Date(0);
-  date.setUTCHours(0, 0, 0, 0);
-  date.setUTCFullYear(year, month - 1, day);
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
-}
 
 function isValidSchool(value: unknown): value is School {
   if (typeof value !== 'object' || value === null) return false;
@@ -123,9 +107,10 @@ export function parseNavigationState(
   const weekEnd = addDays(weekStart, 6);
   if (obj.selectedDay < weekStart || obj.selectedDay > weekEnd) return null;
 
-  if (typeof obj.mealDate !== 'string' || !isValidIsoDate(obj.mealDate, 1900, 9999)) {
+  if (typeof obj.mealDate !== 'string' || !isValidIsoDate(obj.mealDate)) {
     return null;
   }
+  if (obj.mealView !== undefined && obj.mealView !== 'day' && obj.mealView !== 'week') return null;
 
   return {
     version: 1,
@@ -138,6 +123,7 @@ export function parseNavigationState(
     week: obj.week,
     selectedDay: obj.selectedDay,
     mealDate: obj.mealDate,
+    ...(obj.mealView === undefined ? {} : { mealView: obj.mealView }),
   };
 }
 
@@ -156,7 +142,8 @@ export function areNavigationStatesEqual(
     a.classroom !== b.classroom ||
     a.week !== b.week ||
     a.selectedDay !== b.selectedDay ||
-    a.mealDate !== b.mealDate
+    a.mealDate !== b.mealDate ||
+    a.mealView !== b.mealView
   ) {
     return false;
   }
@@ -214,6 +201,7 @@ function prepareHistoryStateObject(
     week: navState.week,
     selectedDay: navState.selectedDay,
     mealDate: navState.mealDate,
+    ...(navState.mealView === undefined ? {} : { mealView: navState.mealView }),
   };
   return base;
 }

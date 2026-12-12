@@ -1,5 +1,17 @@
 import type { School } from './api';
 
+function uniqueSchools(schools: School[]): School[] {
+  const seen = new Set<string>();
+  const unique: School[] = [];
+  for (const school of schools) {
+    if (seen.has(school.id)) continue;
+    seen.add(school.id);
+    unique.push(school);
+    if (unique.length === 10) break;
+  }
+  return unique;
+}
+
 export function createSchoolSearchSession(onChange: (results: School[], message: string, retryable?: boolean) => void, storage?: () => Storage, locale: () => 'ko' | 'en' = () => 'ko') {
   let timer: ReturnType<typeof setTimeout>;
   let request: AbortController | undefined;
@@ -20,7 +32,7 @@ export function createSchoolSearchSession(onChange: (results: School[], message:
             && typeof name === 'string' && !!name.trim() && name.length <= 50
             && typeof region === 'string' && region.length <= 100;
         })) continue;
-        cache.set(entry[0], { savedAt: value.savedAt, schools: value.schools.map((school: School) => ({ id: school.id, name: school.name, region: school.region })) });
+        cache.set(entry[0], { savedAt: value.savedAt, schools: uniqueSchools(value.schools as School[]).map((school) => ({ id: school.id, name: school.name, region: school.region })) });
       }
     }
   } catch { /* 저장소를 사용할 수 없으면 화면 내 캐시만 사용합니다. */ }
@@ -38,13 +50,14 @@ export function createSchoolSearchSession(onChange: (results: School[], message:
         try {
           const result = await search(text, controller.signal);
           if (controller.signal.aborted || query().trim() !== text) return;
+          const schools = uniqueSchools(result.schools);
           if (!result.stale) {
             cache.delete(text);
-            if (result.schools.length) cache.set(text, { schools: result.schools.slice(), savedAt: Date.now() });
+            if (schools.length) cache.set(text, { schools: schools.slice(), savedAt: Date.now() });
             if (cache.size > 10) cache.delete(cache.keys().next().value!);
             try { storage?.().setItem(storageKey, JSON.stringify([...cache])); } catch { /* 현재 화면의 캐시는 유지합니다. */ }
           }
-          onChange(result.schools, result.stale ? '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.' : result.schools.length ? '' : '검색 결과가 없어요. 컴시간에 등록된 학교만 검색할 수 있어요.', result.stale);
+          onChange(schools, result.stale ? '저장된 검색 결과예요. 최신 정보가 아닐 수 있습니다.' : schools.length ? '' : '검색 결과가 없어요. 컴시간에 등록된 학교만 검색할 수 있어요.', result.stale);
         } catch (error) {
           if (controller.signal.aborted || query().trim() !== text) return;
           const saved = cache.get(text);

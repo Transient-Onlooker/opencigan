@@ -56,6 +56,21 @@ test('한 번의 학교 선택으로 급식을 연결하고 같은 주의 날짜
   assert.equal(app.state().meals.length, 0);
 });
 
+test('급식 마지막 주에는 표시 날짜와 API 조회 범위가 같은 유효한 날짜에서 끝난다', async () => {
+  const { app, calls } = await harness();
+  app.selectMealDate({ currentTarget: { value: '9999-12-31' } });
+  app.chooseSchool(school);
+  calls.neis[0].resolve({ schools: [neis] });
+  await flush();
+  assert.deepEqual(dates.mealWeekDates('9999-12-31'), [
+    '9999-12-27', '9999-12-28', '9999-12-29', '9999-12-30', '9999-12-31',
+  ]);
+  assert.equal(calls.meals[0].from, '9999-12-27');
+  assert.equal(calls.meals[0].to, '9999-12-31');
+  app.changeMealDate(7);
+  assert.equal(calls.meals.length, 1);
+});
+
 test('학교 변경 후 늦게 도착한 급식 학교 응답은 무시한다', async () => {
   const { app, calls } = await harness();
   app.chooseSchool(school);

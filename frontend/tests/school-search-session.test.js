@@ -117,6 +117,24 @@ test('search cache retains at most ten successful queries', async () => {
   assert.match(latest.message, /저장된 결과가 없어요/);
 });
 
+test('live and cached school results are unique by ID and limited to ten', async () => {
+  const values = new Map();
+  const storage = () => ({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) });
+  const schools = Array.from({ length: 12 }, (_, index) => ({ id: `${index + 1}:School ${index}`, name: `School ${index}`, region: 'Region' }));
+  const responseSchools = [schools[0], schools[0], ...schools.slice(1)];
+  let latest;
+  const first = exports.createSchoolSearchSession((results) => { latest = results; }, storage);
+  first.find(() => 'schools', async () => ({ schools: responseSchools, stale: false }), String);
+  await scheduled();
+  assert.deepEqual(Array.from(latest, school => school.id), schools.slice(0, 10).map(school => school.id));
+  values.set('opencigan-school-search-cache-v1', JSON.stringify([['schools', { schools: responseSchools, savedAt: Date.now() }]]));
+
+  const second = exports.createSchoolSearchSession((results) => { latest = results; }, storage);
+  second.find(() => 'schools', async () => { throw new Error('offline'); }, String);
+  await scheduled();
+  assert.deepEqual(Array.from(latest, school => school.id), schools.slice(0, 10).map(school => school.id));
+});
+
 test('fresh results survive a new session and are used only for the matching failed query', async () => {
   const values = new Map();
   const storage = () => ({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) });

@@ -22,7 +22,6 @@
   let activeSchool = -1;
   let composing = false;
   $: resetHighlight(schoolResults);
-
   function resetHighlight(_results: School[]) { activeSchool = -1; }
 
   function searchKey(event: KeyboardEvent) {
@@ -47,13 +46,14 @@
 <section id="school-settings" class="school-panel" aria-label={$mainLocale === 'en' ? 'School and class selection' : '학교 및 학급 선택'}>
   <div class="search-field">
     <label for="school">{$mainLocale === 'en' ? 'Find a school' : '학교 찾기'}</label>
-    <div class="search-wrap"><Icon name="search" /><input id="school" type="search" maxlength="50" aria-describedby="school-search-help" bind:value={schoolQuery} oninput={(event) => { activeSchool = -1; findSchool(event); }} onkeydown={searchKey} oncompositionstart={() => { composing = true; }} oncompositionend={() => { composing = false; }} onblur={() => { activeSchool = -1; }} placeholder={$mainLocale === 'en' ? 'Enter at least two letters' : '학교 이름 두 글자 이상'} autocomplete="off" /></div>
+    <div class="search-wrap"><Icon name="search" /><input id="school" type="search" role="combobox" aria-autocomplete="list" aria-controls={schoolResults.length ? 'school-results' : undefined} aria-expanded={schoolResults.length > 0} aria-activedescendant={activeSchool >= 0 ? `school-option-${activeSchool}` : undefined} maxlength="50" aria-describedby="school-search-help" bind:value={schoolQuery} oninput={(event) => { activeSchool = -1; findSchool(event); }} onkeydown={searchKey} oncompositionstart={() => { composing = true; }} oncompositionend={() => { composing = false; }} onblur={() => { activeSchool = -1; }} placeholder={$mainLocale === 'en' ? 'Enter at least two letters' : '학교 이름 두 글자 이상'} autocomplete="off" /></div>
     <p id="school-search-help" class="quick-class-hint">{$mainLocale === 'en' ? 'Enter 2–50 characters. Up to 10 results are shown. Search schools registered with Comsigan.' : '2~50자 · 결과는 최대 10개예요. 컴시간에 등록된 학교만 검색할 수 있어요.'}</p>
     <span class="sr-only" aria-live="polite">{localizeStatus(schoolSearchState, $mainLocale) || (schoolResults.length ? ($mainLocale === 'en' ? `${schoolResults.length} school search results` : schoolResults.length + '개 학교 검색 결과') : '')}</span>
-    <span id="school-keyboard-option" class="sr-only" aria-live="polite" aria-atomic="true">{#if schoolResults[activeSchool]}{schoolResults[activeSchool].name}, {schoolResults[activeSchool].region} ({activeSchool + 1}/{schoolResults.length}){/if}</span>
     {#if schoolResults.length || schoolSearchState}
       <div class="search-results">
-        {#each schoolResults as item, index (item.id)}<button id={`school-option-${index}`} class="school-option" class:keyboard-active={index === activeSchool} onclick={() => chooseSchool(item)}><strong><Icon name="school" /> {item.name}</strong><span>{item.region}</span></button>{/each}
+        <div id="school-results" role="listbox" aria-label={$mainLocale === 'en' ? 'School search results' : '학교 검색 결과'}>
+          {#each schoolResults as item, index (item.id)}<button type="button" role="option" tabindex="-1" aria-selected={index === activeSchool} id={`school-option-${index}`} class="school-option" class:keyboard-active={index === activeSchool} onclick={() => chooseSchool(item)}><strong><Icon name="school" /> {item.name}</strong><span>{item.region}</span></button>{/each}
+        </div>
         {#if schoolSearchState}<p>{localizeStatus(schoolSearchState, $mainLocale)}</p>{/if}
         {#if schoolSearchRetryable}<button type="button" class="text-button" onclick={findSchool}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Retry school search' : '학교 검색 다시 시도'}</button>{/if}
       </div>
