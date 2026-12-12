@@ -48,8 +48,11 @@ def prepare(tag, sha, components, release, school, week):
         env = os.environ.copy()
         env.update({"PYTHONPATH": str(package), "PYTHONDONTWRITEBYTECODE": "1",
                     "OPENCIGAN_COMCIGAN_PROXY": "http://127.0.0.1:18084"})
+        # Synthetic requests must not depend on the Pi's current load.
+        # Production probes below still use the operating services' policy.
+        test_env = {**env, "SHUTTER_MAX_LOAD": "0"}
         run([str(python), "-m", "unittest", "tests.test_public_api", "tests.test_timetable_cache", "tests.test_timetable_protocol_reuse",
-             "tests.test_comcigan_proxy", "tests.test_internal_api"], cwd=release, env=env)
+             "tests.test_comcigan_proxy", "tests.test_internal_api", "tests.test_shutter"], cwd=release, env=test_env)
         probe = ("import importlib.metadata as m,json,runpy,sys,pycomcigan; from pathlib import Path; "
                  "assert Path(pycomcigan.__file__).resolve().is_relative_to(Path(sys.argv[3]).resolve()); "
                  "assert json.loads(m.distribution('pycomcigan').read_text('direct_url.json'))['vcs_info']['commit_id']==sys.argv[4]; "

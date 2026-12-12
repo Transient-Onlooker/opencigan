@@ -73,3 +73,4 @@ class PrepareComponentTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "live check failed"):
             prepare("1.4.6", self.sha, self.root / "components", self.release, "1:A", "2026-11-23")
         self.assertFalse((self.root / "components" / self.sha).exists())
+        self.assertEqual(run.call_args.kwargs["env"]["SHUTTER_MAX_LOAD"], "0")
