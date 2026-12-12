@@ -50,19 +50,21 @@ def prepare(tag, sha, components, release, school, week):
                     "OPENCIGAN_COMCIGAN_PROXY": "http://127.0.0.1:18084"})
         run([str(python), "-m", "unittest", "tests.test_public_api", "tests.test_timetable_cache", "tests.test_timetable_protocol_reuse",
              "tests.test_comcigan_proxy", "tests.test_internal_api"], cwd=release, env=env)
-        probe = ("import importlib.metadata as m,json,sys,pycomcigan; from pathlib import Path; "
+        probe = ("import importlib.metadata as m,json,runpy,sys,pycomcigan; from pathlib import Path; "
                  "assert Path(pycomcigan.__file__).resolve().is_relative_to(Path(sys.argv[3]).resolve()); "
                  "assert json.loads(m.distribution('pycomcigan').read_text('direct_url.json'))['vcs_info']['commit_id']==sys.argv[4]; "
                  "from backend.timetable import fetch_timetable; "
-                 "v=fetch_timetable(sys.argv[1],sys.argv[2],include_original=True); "
-                 "assert v['schoolId']==sys.argv[1] and isinstance(v['records'],list) and not v['stale']; "
-                 "assert all('originalSubject' in x and 'originalTeacher' in x for x in v['records']); "
-                 "print(json.dumps({'records':len(v['records'])}))")
-        run([str(python), "-c", probe, school, week, str(package), sha], cwd=release, env=env)
+                 "verify=runpy.run_path(sys.argv[5])['verify_week']; "
+                 "print(verify(fetch_timetable,sys.argv[1],sys.argv[2]))")
+        checked_week = subprocess.check_output(
+            [str(python), "-c", probe, school, week, str(package), sha,
+             str(Path(__file__).resolve().with_name("timetable_probe.py"))],
+            cwd=release, env=env, text=True,
+        ).strip()
         (package / "deploy-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         verify_candidate(package, manifest)
         os.rename(package, destination)
-    return destination
+    return destination, checked_week
 
 
 def main():
@@ -74,7 +76,8 @@ def main():
     parser.add_argument("--school", required=True)
     parser.add_argument("--week", required=True)
     args = parser.parse_args()
-    print(prepare(args.tag, args.sha, args.components, args.release, args.school, args.week))
+    destination, checked_week = prepare(args.tag, args.sha, args.components, args.release, args.school, args.week)
+    print(json.dumps({"component": str(destination), "verifiedWeek": checked_week}))
 
 
 if __name__ == "__main__":

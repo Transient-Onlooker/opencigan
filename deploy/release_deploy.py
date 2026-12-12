@@ -99,9 +99,9 @@ def deploy(tag, sha, root, release, school, week, *, automatic=False):
             if (root / sha).exists() or (root / sha).is_symlink():
                 # Revalidate and retest even when a prior candidate is retained.
                 with tempfile.TemporaryDirectory(prefix=".recheck-", dir=root) as temporary:
-                    prepare(tag, sha, temporary, release, school, week)
+                    _, checked_week = prepare(tag, sha, temporary, release, school, week)
             else:
-                prepare(tag, sha, root, release, school, week)
+                _, checked_week = prepare(tag, sha, root, release, school, week)
         except Exception as error:
             try:
                 active = installed_sha(root, Path.home())
@@ -115,7 +115,7 @@ def deploy(tag, sha, root, release, school, week, *, automatic=False):
             preserve_verified_after_failure(root, status, previous)
             raise
         try:
-            return activate(tag, sha, root, school, week)
+            return activate(tag, sha, root, school, checked_week)
         except Exception:
             preserve_verified_after_failure(root, status, previous)
             raise
