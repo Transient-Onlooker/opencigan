@@ -6,11 +6,13 @@ from unittest.mock import Mock, patch
 
 from backend.app import dispatch_request
 from backend.cache import Cache
+from backend.shutter import Shutter
 
 
 class WeekendTests(unittest.TestCase):
     def setUp(self):
         self.cache = Cache()
+        self.shutter = Shutter(load_fn=lambda: 0)
         self.clock = Mock(wraps=datetime)
         self.clock.now.return_value = datetime(2026, 12, 13, 12)
         for module in ('timetable', 'calendar_routes'):
@@ -25,7 +27,8 @@ class WeekendTests(unittest.TestCase):
     def request(self, options='week=2026-12-07'):
         suffix = '.ics' if options.startswith('weeks=') else ''
         return dispatch_request('GET', '/api/v1/timetable' + suffix,
-                                'school=1:Example&grade=1&class=1&' + options, cache_instance=self.cache)
+                                'school=1:Example&grade=1&class=1&' + options,
+                                cache_instance=self.cache, shutter_instance=self.shutter)
 
     def test_cold_weekend_does_not_relabel_or_repeat_fetch(self):
         for day in (12, 13):
