@@ -42,10 +42,11 @@ jobs:
         working-directory: frontend
       - run: npx playwright test
         working-directory: frontend
-      - run: npx playwright test e2e/suggestions.spec.js
+      - name: Check explicitly disabled suggestions build
+        run: npx playwright test e2e/suggestions-disabled.spec.js --project chromium
         working-directory: frontend
         env:
-          VITE_SUGGESTIONS_ENABLED: '1'
+          VITE_SUGGESTIONS_ENABLED: '0'
       - run: npx playwright test e2e/history-stats.spec.js e2e/admin-shell.spec.js --grep 'history|anomaly'
         working-directory: frontend
         env:
