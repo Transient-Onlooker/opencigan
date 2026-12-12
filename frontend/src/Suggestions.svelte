@@ -125,6 +125,7 @@
         body: JSON.stringify({ title: title.trim(), description: description.trim(), context: context.trim() || null }),
         signal, cache: 'no-store',
       });
+      signal.throwIfAborted();
       if (!active) return;
       if (!response.ok) {
         status = response.status === 409 ? '비슷한 제안이 최근에 접수됐어요.'
@@ -134,6 +135,7 @@
         return;
       }
       const data = await response.json();
+      signal.throwIfAborted();
       if (!active) return;
       if (!isCredential(data)) {
         status = copy('접수는 되었지만 조회 정보가 올바르지 않아요. 서버 응답을 확인해 주세요.', 'Submitted, but the returned lookup details were invalid.');

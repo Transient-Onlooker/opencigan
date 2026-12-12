@@ -46,9 +46,10 @@ test('a timed out submission keeps its draft and saved lookup while search still
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText('Search result', { exact: true })).toBeVisible();
     await page.evaluate(() => window.expireSubmissionDeadline());
+    // WebKit may defer settling an intercepted request until its handler finishes.
+    releaseResponse();
     await expect(page.getByText('Could not confirm receipt. Your draft is still here.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send suggestion' })).toBeEnabled();
-    releaseResponse();
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Draft title');
     await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Draft description');
     await page.getByRole('button', { name: 'Check status' }).click();
