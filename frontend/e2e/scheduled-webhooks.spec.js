@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const id = 'a'.repeat(24);
 const token = 'b'.repeat(43);
 
-async function mockSubscription(page, enabled, calls, schedule = null, rejectPut = null, sharedTemplate = undefined) {
+async function mockSubscription(page, enabled, calls, schedule = null, rejectPut = null, sharedTemplate = undefined, saveDelay = 0) {
   await page.route('**/api/v1/webhooks/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -12,7 +12,10 @@ async function mockSubscription(page, enabled, calls, schedule = null, rejectPut
       if (!enabled) return route.fulfill({ status: 503, json: { code: 'scheduler_disabled' } });
       if (request.method() === 'GET') return route.fulfill({ json: { schedule } });
       if (request.method() === 'PUT' && rejectPut) return route.fulfill({ status: rejectPut.status, json: { error: rejectPut.error } });
-      if (request.method() === 'PUT') return route.fulfill({ json: { schedule: request.postDataJSON() } });
+      if (request.method() === 'PUT') {
+        if (saveDelay) await new Promise(resolve => setTimeout(resolve, saveDelay));
+        return route.fulfill({ json: { schedule: request.postDataJSON() } });
+      }
       return route.fulfill({ json: { deleted: true } });
     }
     if (path.endsWith('/template/preview')) {
@@ -29,6 +32,17 @@ async function mockSubscription(page, enabled, calls, schedule = null, rejectPut
   });
   await page.goto(`/webhooks.html#id=${id}&token=${token}`);
   await expect(page.locator('#manage')).toBeVisible();
+}
+
+async function saveSchedule(page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'PUT'
+      && new URL(response.url()).pathname.endsWith(`/webhooks/${id}/schedule`)),
+    page.getByRole('button', { name: '일정 저장' }).click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  await expect(page.locator('#state')).toContainText('저장했어요');
+  return response.request().postDataJSON();
 }
 
 test('disabled scheduler does not expose a nonworking form', async ({ page }) => {
@@ -112,8 +126,7 @@ test('individual subject times and messages round-trip without losing settings',
   expect(calls.find(call => call.method === 'PUT').body).toEqual({ ...schedule,
     subjectOptions: [schedule.subjectOptions[0], { subject: '수학', time: '08:10', message: '수학 {period}교시' }] });
   await page.getByLabel('과목별 시각과 문구 설정').uncheck();
-  await page.getByRole('button', { name: '일정 저장' }).click();
-  expect(calls.filter(call => call.method === 'PUT')[1].body.subjectOptions).toBeNull();
+  expect((await saveSchedule(page)).subjectOptions).toBeNull();
 });
 
 test('existing plural schedule sends subjects null when changing mode', async ({ page }) => {
@@ -121,22 +134,18 @@ test('existing plural schedule sends subjects null when changing mode', async ({
   await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] });
   await expect(page.locator('#schedule-subjects')).toHaveValue('체육\n수학');
   await page.getByLabel('알림 방식').selectOption('daily_summary');
-  await page.getByRole('button', { name: '일정 저장' }).click();
-  expect(calls.find(call => call.method === 'PUT').body).toEqual({
+  expect(await saveSchedule(page)).toEqual({
     mode: 'daily_summary', time: '07:30', subject: null, subjects: null,
   });
 });
 
 test('saving one subject ends plural-contract mode for later saves', async ({ page }) => {
   const calls = [];
-  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] });
+  await mockSubscription(page, true, calls, { mode: 'subject_prep', time: '07:30', subject: '체육', subjects: ['체육', '수학'] }, null, undefined, 100);
   await page.locator('#schedule-subjects').fill('체육');
-  await page.getByRole('button', { name: '일정 저장' }).click();
-  await expect(page.locator('#state')).toContainText('저장');
-  expect(calls.filter(call => call.method === 'PUT')[0].body.subjects).toEqual(['체육']);
+  expect((await saveSchedule(page)).subjects).toEqual(['체육']);
   await page.getByLabel('알림 방식').selectOption('daily_summary');
-  await page.getByRole('button', { name: '일정 저장' }).click();
-  expect(calls.filter(call => call.method === 'PUT')[1].body).toEqual({
+  expect(await saveSchedule(page)).toEqual({
     mode: 'daily_summary', time: '07:30', subject: null,
   });
 });
