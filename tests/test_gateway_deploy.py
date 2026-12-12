@@ -32,6 +32,41 @@ def candidate():
 
 
 class GatewayDeployTests(unittest.TestCase):
+    def test_each_wrangler_phase_has_a_deadline(self):
+        for phase, seconds in gateway.COMMAND_TIMEOUT.items():
+            with self.subTest(phase=phase), patch.object(
+                gateway.subprocess, 'check_output',
+                side_effect=gateway.subprocess.TimeoutExpired(['wrangler'], seconds),
+            ) as execute:
+                with self.assertRaisesRegex(gateway.PhaseTimeout, phase + ' timed out'):
+                    gateway.run('example', phase=phase)
+                execute.assert_called_once_with(['wrangler', 'example'], text=True, timeout=seconds)
+
+    def test_timed_out_switch_checks_actual_version_before_writing_again(self):
+        unknown = '33333333-3333-3333-3333-333333333333'
+        for active in (OLD, NEW, unknown, None):
+            with self.subTest(active=active), \
+                 patch.object(gateway, 'active_version', side_effect=[OLD, OLD]), \
+                 patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+                 patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+                 patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+                 patch.object(gateway, 'representative_with_retry', return_value=None), \
+                 patch.object(gateway, 'healthy') as health, \
+                 patch.object(gateway, 'wait_active', side_effect=[RuntimeError('not converged'), None]) as observe, \
+                 patch.object(gateway, 'active_with_retry', **(
+                     {'return_value': active} if active else {'side_effect': RuntimeError('cannot safely determine')}
+                 )), \
+                 patch.object(gateway, 'check_http'), \
+                 patch.object(gateway, 'run', side_effect=['Worker Version ID: ' + NEW,
+                     gateway.PhaseTimeout('switch timed out'), gateway.PhaseTimeout('rollback timed out')]) as run:
+                with self.assertRaises(RuntimeError):
+                    gateway.deploy(SHA, TREE, '123-1')
+                self.assertEqual([call.kwargs['phase'] for call in run.call_args_list],
+                                 ['upload', 'switch', 'rollback'] if active == NEW else ['upload', 'switch'])
+                self.assertEqual([call.args[0] for call in observe.call_args_list],
+                                 [NEW, OLD] if active == NEW else [NEW])
+                health.assert_not_called()
+
     def test_representative_checks_only_run_when_configured_and_validate_payloads(self):
         from types import SimpleNamespace
         with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}):
