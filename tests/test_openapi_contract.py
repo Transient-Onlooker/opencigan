@@ -346,7 +346,8 @@ class OpenApiContractTests(unittest.TestCase):
                 check('GET', 400, 'cursor=0')
                 check('POST', 409, body=payload)
                 check('POST', 400, body=b'{}')
-                check('POST', 413, body=b'x' * 4097)
+                check('POST', 400, body=b'x' * 32768)
+                check('POST', 413, body=b'x' * 32769)
 
     def test_suggestion_author_contract_matches_route(self):
         from backend.suggestion_store import SuggestionStore
