@@ -733,7 +733,7 @@
   }
   function viewShowsMeals() { return view === 'meals' || view === 'timetable' && timetableView === 'today'; }
   function refreshVisibleTimetable() {
-    if (view !== 'timetable' || document.visibilityState !== 'visible' || !school || tableLoading) return;
+    if (!school || tableLoading || view !== 'timetable' || document.visibilityState !== 'visible') return;
     if (Date.now() >= timetableRefreshAt) loadTimetable(timetable?.schoolId === school.id && timetable.weekStart === week);
   }
   function refreshCalendar(refreshData = true) {

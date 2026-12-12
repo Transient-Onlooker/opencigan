@@ -18,7 +18,7 @@ const neis = { id: 'B10:1234567', name: school.name, region: '고등학교', add
 async function harness() {
   const source = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
   const script = source.match(/<script lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*;\s*$/gm, '');
-  const body = script + '\nreturn { chooseSchool, changeMealDate, selectMealDate, updateMealDateDraft, todayMeals, state: () => ({ school, neis, neisResults, meals, mealDate, mealDateDraft, hasMeals, mealLoading, mealState, dateError }) };';
+  const body = script + '\nview = "meals"; return { chooseSchool, changeMealDate, selectMealDate, updateMealDateDraft, todayMeals, state: () => ({ school, neis, neisResults, meals, mealDate, mealDateDraft, hasMeals, mealLoading, mealState, dateError }) };';
   const calls = { neis: [], meals: [] };
   const pending = (list, args) => new Promise((resolve, reject) => list.push({ ...args, resolve, reject }));
   const app = runInNewContext(ts.transpile('(function(){' + body + '})()', { target: ts.ScriptTarget.ES2022 }), {
