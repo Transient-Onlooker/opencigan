@@ -40,29 +40,43 @@ jobs:
         working-directory: frontend
       - run: npx playwright install --with-deps chromium webkit
         working-directory: frontend
-      - run: npx playwright test
+      - run: npx playwright test --reporter=line,./scripts/failure-metadata-reporter.mjs
         working-directory: frontend
+        env:
+          OPENCIGAN_BROWSER_REPORT: default
       - name: Check explicitly disabled suggestions build
-        run: npx playwright test e2e/suggestions-disabled.spec.js --project chromium
+        run: npx playwright test e2e/suggestions-disabled.spec.js --project chromium --reporter=line,./scripts/failure-metadata-reporter.mjs
         working-directory: frontend
         env:
           VITE_SUGGESTIONS_ENABLED: '0'
-      - run: npx playwright test e2e/history-stats.spec.js e2e/admin-shell.spec.js --grep 'history|anomaly'
+          OPENCIGAN_BROWSER_REPORT: suggestions-disabled
+      - run: npx playwright test e2e/history-stats.spec.js e2e/admin-shell.spec.js --grep 'history|anomaly' --reporter=line,./scripts/failure-metadata-reporter.mjs
         working-directory: frontend
         env:
           VITE_HISTORY_STATS_ENABLED: '1'
           VITE_ACCESS_ANOMALIES_ENABLED: '1'
-      - run: npx playwright test e2e/access-logs.spec.js --grep 'anomaly review'
+          OPENCIGAN_BROWSER_REPORT: admin-history
+      - run: npx playwright test e2e/access-logs.spec.js --grep 'anomaly review' --reporter=line,./scripts/failure-metadata-reporter.mjs
         working-directory: frontend
         env:
           VITE_ACCESS_ANOMALIES_ENABLED: '1'
+          OPENCIGAN_BROWSER_REPORT: admin-access
       - name: Verify opt-in cloud settings flow
         working-directory: frontend
         env:
           VITE_CLOUD_SETTINGS_ENABLED: '1'
+          OPENCIGAN_BROWSER_REPORT: cloud-settings
         run: |
           npm run build
-          npx playwright test -c playwright.cloud.config.js cloud-settings.spec.js --workers=1
+          npx playwright test -c playwright.cloud.config.js cloud-settings.spec.js --workers=1 --reporter=line,./scripts/failure-metadata-reporter.mjs
+      - name: Retain synthetic browser failure metadata
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-browser-failures
+          path: frontend/test-results-safe/*.json
+          if-no-files-found: ignore
+          retention-days: 3
       - run: npm run build
         working-directory: frontend
         env:
