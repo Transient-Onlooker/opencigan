@@ -2,6 +2,63 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test('a timed out submission keeps its draft and saved lookup while search still works', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  const saved = { id: 'a'.repeat(24), token: 'b'.repeat(43) };
+  await page.addInitScript(({ id, token }) => {
+    sessionStorage.setItem('opencigan:suggestion-author-credential', JSON.stringify([{ id, token }]));
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => {
+      if (!window.captureSubmissionDeadline || ms !== 10_000) return timeout(ms);
+      window.captureSubmissionDeadline = false;
+      const controller = new AbortController();
+      window.expireSubmissionDeadline = () => controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+      return controller.signal;
+    };
+  }, saved);
+  let submissions = 0;
+  let releaseResponse;
+  const delayed = new Promise(resolve => { releaseResponse = resolve; });
+  await page.route('**/api/v1/suggestions**', async (route) => {
+    if (route.request().method() === 'POST') {
+      submissions++;
+      await delayed;
+      return route.fulfill({ status: 201, json: { id: 'c'.repeat(24), token: 'd'.repeat(43) } }).catch(() => {});
+    }
+    if (new URL(route.request().url()).pathname.endsWith(saved.id)) {
+      return route.fulfill({ json: { id: saved.id, status: 'pending', title: 'Saved suggestion', description: 'Original' } });
+    }
+    const q = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json: { suggestions: q === 'result'
+      ? [{ id: 'search', title: 'Search result', description: 'Result' }] : [] } });
+  });
+  try {
+    await page.goto('/?view=settings');
+    await page.getByLabel('Language / 언어').selectOption('en');
+    await page.getByText('Suggest a feature', { exact: true }).click();
+    await page.getByLabel('Title', { exact: true }).fill('Draft title');
+    await page.getByLabel('Description', { exact: true }).fill('Draft description');
+    await page.evaluate(() => { window.captureSubmissionDeadline = true; });
+    await page.getByRole('button', { name: 'Send suggestion' }).click();
+    await expect.poll(() => submissions).toBe(1);
+    await expect(page.getByRole('button', { name: 'Send suggestion' })).toBeDisabled();
+    await page.getByLabel('Search public suggestions').fill('result');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByText('Search result', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.expireSubmissionDeadline());
+    await expect(page.getByText('Could not confirm receipt. Your draft is still here.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send suggestion' })).toBeEnabled();
+    releaseResponse();
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Draft title');
+    await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Draft description');
+    await page.getByRole('button', { name: 'Check status' }).click();
+    await expect(page.getByText('Saved suggestion', { exact: true })).toBeVisible();
+    expect(submissions).toBe(1);
+  } finally {
+    releaseResponse();
+  }
+});
+
 test('suggestions follow the selected language without translating user content', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
   await page.route('**/api/v1/suggestions**', (route) => route.request().method() === 'POST'
