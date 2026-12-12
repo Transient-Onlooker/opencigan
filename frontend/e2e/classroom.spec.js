@@ -274,7 +274,7 @@ test('a late response from a previous school cannot change the active class or l
 });
 });
 
-test('the installed shell reloads offline and only restores the matching week', async ({ context, page, browserName }) => {
+test('the installed shell reloads offline and restores each saved week', async ({ context, page, browserName }) => {
   test.skip(browserName === 'webkit' && process.platform === 'win32', 'Playwright WebKit does not consistently emulate service-worker offline requests on Windows.');
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   const week = '2026-11-09';
@@ -282,20 +282,31 @@ test('the installed shell reloads offline and only restores the matching week', 
     schoolId: school.id, weekStart: week, sourceWeekVerified: true, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
     records: [{ grade: 1, class: 1, date: week, period: 1, subject: '오프라인 수학', teacher: null, isChanged: false }],
   };
+  const nextWeek = '2026-11-16';
+  const nextTimetable = {
+    ...offlineTimetable, weekStart: nextWeek,
+    records: [{ ...offlineTimetable.records[0], date: nextWeek, subject: '오프라인 과학' }],
+  };
   await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
-  if (browserName === 'webkit') await page.addInitScript(({ school, offlineTimetable }) => {
+  if (browserName === 'webkit') await page.addInitScript(({ school, offlineTimetable, nextTimetable }) => {
     localStorage.setItem('opensigan-school', JSON.stringify(school));
-    localStorage.setItem('opensigan-offline-timetable-v2', JSON.stringify(offlineTimetable));
-  }, { school, offlineTimetable });
+    localStorage.setItem('opensigan-offline-timetable-v3', JSON.stringify(
+      [offlineTimetable, nextTimetable].map(data => ({ data, savedAt: Date.parse(data.fetchedAt) })),
+    ));
+  }, { school, offlineTimetable, nextTimetable });
   await page.route('**/api/v1/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    return route.fulfill({ json: path === '/api/v1/timetable' ? offlineTimetable : { schools: path === '/api/v1/schools' ? [school] : [], stale: false } });
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.pathname === '/api/v1/timetable'
+      ? (url.searchParams.get('week') === nextWeek ? nextTimetable : offlineTimetable)
+      : { schools: url.pathname === '/api/v1/schools' ? [school] : [], stale: false } });
   });
   await page.goto('/');
   if (browserName === 'chromium') {
     await page.getByRole('searchbox', { name: '학교 찾기' }).fill('봄빛');
     await page.getByRole('button', { name: /봄빛고등학교/ }).click();
     await expect(page.getByRole('table').getByText('오프라인 수학')).toBeVisible();
+    await page.getByRole('button', { name: '다음 주' }).click();
+    await expect(page.getByRole('table').getByText('오프라인 과학')).toBeVisible();
   }
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await page.unroute('**/api/v1/**');
@@ -313,6 +324,6 @@ test('the installed shell reloads offline and only restores the matching week', 
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   expect(Buffer.concat(chunks).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   await page.getByRole('button', { name: '다음 주' }).click();
-  await expect(page.getByRole('table')).toHaveCount(0);
-  await expect(page.getByText('이 기기에 저장된 시간표 · 최신 정보가 아닐 수 있어요')).toHaveCount(0);
+  await expect(page.getByRole('table').getByText('오프라인 과학')).toBeVisible();
+  await expect(page.getByText('이 기기에 저장된 시간표 · 최신 정보가 아닐 수 있어요')).toBeVisible();
 });
