@@ -48,6 +48,16 @@ class MockServerHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif path == "/api/v1/status" and case == "trickle":
+            chunks = (b'{"', b'status', b'":"', b'ok', b'"}')
+            self.send_response(200)
+            self.send_header("Content-Length", str(sum(map(len, chunks))))
+            self.end_headers()
+            for index, chunk in enumerate(chunks):
+                if index:
+                    time.sleep(0.09)
+                self.wfile.write(chunk)
+                self.wfile.flush()
         elif path == "/api/v1/status" and case:
             bodies = {"invalid": b"<html>bad JSON</html>", "empty": b"", "utf8": b"\xff",
                       "null": b"null", "array": b"[]", "error": b"bad JSON"}
@@ -181,6 +191,13 @@ class TestOpensiganPythonClient(unittest.TestCase):
         with self.assertRaises(OpensiganError) as ctx:
             OpensiganClient(self.base_url + "/case/slow").get_status(timeout=0.03)
         self.assertTrue(ctx.exception.is_timeout)
+        self.assertFalse(ctx.exception.is_network_error)
+        with patch("socket.create_connection", side_effect=TimeoutError("connect timed out")) as connect:
+            with self.assertRaises(OpensiganError) as ctx:
+                self.client.get_status(timeout=0.25)
+            self.assertEqual(connect.call_args.args[1], 0.25)
+            self.assertTrue(ctx.exception.is_timeout)
+            self.assertFalse(ctx.exception.is_network_error)
         raw_error = urllib.error.URLError("GET https://example.com/?token=secret")
         with patch("urllib.request.urlopen", side_effect=raw_error):
             try:
@@ -190,6 +207,12 @@ class TestOpensiganPythonClient(unittest.TestCase):
                 self.assertNotIn("secret", "".join(traceback.format_exception(error)))
             else:
                 self.fail("Expected a structured transport error")
+
+    def test_socket_timeout_is_not_an_elapsed_limit_for_a_streaming_body(self):
+        client = OpensiganClient(self.base_url + "/case/trickle", timeout=0.25)
+        start = time.monotonic()
+        self.assertEqual(client.get_status(), {"status": "ok"})
+        self.assertGreater(time.monotonic() - start, client.timeout)
 
     def test_invalid_configuration(self):
         for base_url in ("/relative", "file:///tmp/feed", "https://user:secret@example.com",

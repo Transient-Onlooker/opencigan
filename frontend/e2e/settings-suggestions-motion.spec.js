@@ -11,7 +11,8 @@ test('settings disclosures keep native toggling and honor reduced and disabled m
   });
   await page.goto('/?view=settings');
 
-  const generalSettings = page.locator('#settings-panel .settings-cards > details').nth(1);
+  const generalSettings = page.locator('#settings-panel .settings-cards > details')
+    .filter({ has: page.getByText('일반 설정', { exact: true }) });
   const summary = generalSettings.locator(':scope > summary');
   const animationsToggle = generalSettings.locator('input[type="checkbox"]');
   await summary.click();

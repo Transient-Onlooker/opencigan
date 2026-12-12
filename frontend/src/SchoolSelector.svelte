@@ -19,17 +19,41 @@
   export let selectGrade: (event: Event) => void;
   export let updateClass: (event: Event) => void;
   export let saveClass: (event: Event) => void;
+  let activeSchool = -1;
+  let composing = false;
+  $: resetHighlight(schoolResults);
+
+  function resetHighlight(_results: School[]) { activeSchool = -1; }
+
+  function searchKey(event: KeyboardEvent) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      activeSchool = -1;
+      cancelSearch();
+    } else if (schoolResults.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const count = schoolResults.length;
+      activeSchool = activeSchool < 0 ? (event.key === 'ArrowDown' ? 0 : count - 1)
+        : (activeSchool + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+      document.getElementById(`school-option-${activeSchool}`)?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && schoolResults[activeSchool]) {
+      event.preventDefault();
+      chooseSchool(schoolResults[activeSchool]);
+      activeSchool = -1;
+    } else if (event.key === 'Tab') activeSchool = -1;
+  }
 </script>
 
 <section id="school-settings" class="school-panel" aria-label={$mainLocale === 'en' ? 'School and class selection' : '학교 및 학급 선택'}>
   <div class="search-field">
     <label for="school">{$mainLocale === 'en' ? 'Find a school' : '학교 찾기'}</label>
-    <div class="search-wrap"><Icon name="search" /><input id="school" type="search" maxlength="50" aria-describedby="school-search-help" bind:value={schoolQuery} oninput={findSchool} onkeydown={(event) => { if (event.key === 'Escape') cancelSearch(); }} placeholder={$mainLocale === 'en' ? 'Enter at least two letters' : '학교 이름 두 글자 이상'} autocomplete="off" /></div>
+    <div class="search-wrap"><Icon name="search" /><input id="school" type="search" maxlength="50" aria-describedby="school-search-help" bind:value={schoolQuery} oninput={(event) => { activeSchool = -1; findSchool(event); }} onkeydown={searchKey} oncompositionstart={() => { composing = true; }} oncompositionend={() => { composing = false; }} onblur={() => { activeSchool = -1; }} placeholder={$mainLocale === 'en' ? 'Enter at least two letters' : '학교 이름 두 글자 이상'} autocomplete="off" /></div>
     <p id="school-search-help" class="quick-class-hint">{$mainLocale === 'en' ? 'Enter 2–50 characters. Up to 10 results are shown. Search schools registered with Comsigan.' : '2~50자 · 결과는 최대 10개예요. 컴시간에 등록된 학교만 검색할 수 있어요.'}</p>
     <span class="sr-only" aria-live="polite">{localizeStatus(schoolSearchState, $mainLocale) || (schoolResults.length ? ($mainLocale === 'en' ? `${schoolResults.length} school search results` : schoolResults.length + '개 학교 검색 결과') : '')}</span>
+    <span id="school-keyboard-option" class="sr-only" aria-live="polite" aria-atomic="true">{#if schoolResults[activeSchool]}{schoolResults[activeSchool].name}, {schoolResults[activeSchool].region} ({activeSchool + 1}/{schoolResults.length}){/if}</span>
     {#if schoolResults.length || schoolSearchState}
       <div class="search-results">
-        {#each schoolResults as item (item.id)}<button class="school-option" onclick={() => chooseSchool(item)}><strong><Icon name="school" /> {item.name}</strong><span>{item.region}</span></button>{/each}
+        {#each schoolResults as item, index (item.id)}<button id={`school-option-${index}`} class="school-option" class:keyboard-active={index === activeSchool} onclick={() => chooseSchool(item)}><strong><Icon name="school" /> {item.name}</strong><span>{item.region}</span></button>{/each}
         {#if schoolSearchState}<p>{localizeStatus(schoolSearchState, $mainLocale)}</p>{/if}
         {#if schoolSearchRetryable}<button type="button" class="text-button" onclick={findSchool}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Retry school search' : '학교 검색 다시 시도'}</button>{/if}
       </div>
@@ -56,5 +80,6 @@
 .school-panel>.quick-class-hint{grid-column:1/-1;margin:0}
 .search-field>.quick-class-hint{margin:6px 0 0}
 .search-results{position:absolute;top:100%;left:0;width:100%;z-index:5;border:1px solid var(--ink);background:var(--surface);max-height:320px;overflow-y:auto}
+.school-option.keyboard-active{outline:2px solid var(--ink);outline-offset:-2px}
 @media(max-width:700px){.school-panel{grid-template-columns:1fr;padding:12px 14px;gap:10px}.selectors{grid-template-columns:1fr 1fr}}
 </style>
