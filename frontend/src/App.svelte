@@ -8,6 +8,7 @@
   import SchoolSelector from './SchoolSelector.svelte';
   import ShareTools from './ShareTools.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
+  import { summarizeCloudRestore } from './cloud-restore-summary';
   import TimetablePanel from './TimetablePanel.svelte';
   import { readAllergies, readMealPreferences, saveMealPreferences as persistMealPreferences, saveAllergies, readMealAllergyFilter, saveMealAllergyFilter, readSchoolPreference, readTheme, writeTheme, readAnimations, writeAnimations, readMealSchool, writeMealSchool } from './preferences';
   import type { MealAllergyFilter } from './meal-filter';
@@ -378,7 +379,16 @@
     if (classBackup && (!classBackup.scoped || classError)) throw new Error('저장된 학급을 먼저 선택해 주세요.');
     return { school: schoolBackup, classBackup, restoreClass: bundle.version === 2 || classBackup !== null };
   }
-  function validateCloudSettingsBackup(text: string) { parseCloudSettingsBackup(text); }
+  function validateCloudSettingsBackup(text: string) {
+    const { school: backup, classBackup, restoreClass } = parseCloudSettingsBackup(text);
+    const currentClass = useClassDisplay ? displaySettings : null;
+    const weekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? {}, backup.lessonTimes);
+    if (!weekdays) throw new Error('교시 시각이 올바르지 않아요.');
+    return summarizeCloudRestore(
+      { display: schoolDisplaySettings, times: lessonTimes, weekdays: weekdayLessonTimes, classDisplay: currentClass },
+      { display: backup.displaySettings, times: backup.lessonTimes, weekdays, classDisplay: restoreClass ? classBackup?.displaySettings ?? null : currentClass },
+    );
+  }
   function applyCloudSettingsBackup(text: string) {
     if (!school) throw new Error('학교를 먼저 선택해 주세요.');
     const schoolId = school.id;

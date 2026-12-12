@@ -2,17 +2,21 @@
   import { newRecoveryCode, readCloudSettings, saveCloudSettings, deleteCloudSettings } from './cloud-settings';
   export let schoolName: string;
   export let schoolId: string;
+  export let scope: string;
   export let getBackup: () => string;
-  export let validateBackup: (text: string) => void;
+  type Summary = ReturnType<typeof import('./cloud-restore-summary').summarizeCloudRestore>;
+  export let validateBackup: (text: string) => Summary;
   export let applyBackup: (text: string) => void;
 
   let code = '';
   let message = '';
   let busy = false;
-  let preview: { text: string; revision: number; updatedAt: number } | null = null;
+  let preview: { text: string; revision: number; updatedAt: number; summary: Summary; local: string } | null = null;
   let previewCode = '';
   let previewSchool = '';
   let showCode = false;
+  $: invalidateOnSelection(schoolId, scope);
+  function invalidateOnSelection(_school: string, _scope: string) { resetPreview(); }
   function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; }
   function createCode() {
     if (code && !confirm('입력된 복구 코드를 새 코드로 바꿀까요? 기존 코드는 별도로 보관해 주세요.')) return;
@@ -21,13 +25,12 @@
   async function inspect() {
     busy = true; message = ''; resetPreview();
     try {
-      const selected = schoolId, currentCode = code.trim();
+      const selected = schoolId, currentCode = code.trim(), selectedScope = scope;
       const result = await readCloudSettings(currentCode);
-      if (schoolId !== selected || code.trim() !== currentCode) throw new Error('학교 또는 복구 코드가 변경됐어요. 다시 확인해 주세요.');
+      if (schoolId !== selected || scope !== selectedScope || code.trim() !== currentCode) throw new Error('학교, 학급 또는 복구 코드가 변경됐어요. 다시 확인해 주세요.');
       if (!result) { message = '저장된 설정이 없어요. 현재 설정을 저장할 수 있어요.'; return; }
-      validateBackup(result.text);
-      preview = result; previewCode = currentCode; previewSchool = selected;
-      message = '저장된 설정을 확인했어요. 불러오면 이 기기의 현재 학교 설정이 바뀝니다.';
+      preview = { ...result, summary: validateBackup(result.text), local: getBackup() };
+      previewCode = currentCode; previewSchool = selected;
     } catch (error) { message = error instanceof Error ? error.message : '설정을 확인하지 못했어요.'; }
     finally { busy = false; }
   }
@@ -57,8 +60,16 @@
   }
   function restore() {
     if (!preview || previewCode !== code.trim() || previewSchool !== schoolId) return;
-    if (!confirm(`${schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?`)) return;
-    try { applyBackup(preview.text); message = '저장된 설정을 이 기기에 적용했어요.'; resetPreview(); }
+    try {
+      const local = getBackup();
+      if (local !== preview.local) {
+        preview = { ...preview, local, summary: validateBackup(preview.text) };
+        message = '이 기기의 설정이 바뀌었어요. 변경 사항을 다시 확인해 주세요.';
+        return;
+      }
+      if (!confirm(`${schoolName}의 이 기기 설정을 저장된 설정으로 바꿀까요?`)) return;
+      applyBackup(preview.text); message = '저장된 설정을 이 기기에 적용했어요.'; resetPreview();
+    }
     catch (error) { message = error instanceof Error ? error.message : '설정을 적용하지 못했어요.'; }
   }
 </script>
@@ -76,7 +87,13 @@
   </div>
   {#if preview && previewCode === code.trim() && previewSchool === schoolId}
     <p>학교: {schoolName} · 저장 시각: {new Date(preview.updatedAt * 1000).toLocaleString()}</p>
-    <details><summary>현재 설정과 저장된 설정 비교</summary><div class="comparison"><div><strong>이 기기</strong><pre>{getBackup()}</pre></div><div><strong>클라우드</strong><pre>{preview.text}</pre></div></div></details>
+    {#if preview.summary.length}
+      {#each preview.summary as group (group.name)}
+        <details open><summary>{group.name} · {group.changes.length}개 변경</summary>
+          <ul>{#each group.changes as change}<li>{change.name} · {change.action}</li>{/each}</ul>
+        </details>
+      {/each}
+    {:else}<p>변경 사항이 없어요.</p>{/if}
     <div class="actions"><button type="button" class="secondary-button" disabled={busy} onclick={restore}>이 기기에 불러오기</button><button type="button" class="secondary-button" disabled={busy} onclick={remove}>서버 설정 삭제</button></div>
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
@@ -87,6 +104,5 @@
   label { display: grid; gap: .4rem; }
   input:not([type=checkbox]) { min-width: 0; width: 100%; }
   .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
-  .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .5rem; }
-  pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  li { overflow-wrap: anywhere; }
 </style>
