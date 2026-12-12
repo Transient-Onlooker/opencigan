@@ -14,6 +14,11 @@ _verified_schools = OrderedDict()
 logger = logging.getLogger("opensigan.timetable")
 
 
+class WeekRolledOver(RuntimeError):
+    def __init__(self):
+        super().__init__("선택한 주의 시간표를 제공하지 않습니다")
+
+
 def _source_lesson_starts(day_time):
     if not isinstance(day_time, (list, tuple)):
         return {}
@@ -188,6 +193,9 @@ def fetch_timetable(school_id, week, *, include_original=False):
             timetable = fetch_slot(alternate)
             actual = source_start(timetable)
         if actual != start:
+            today = datetime.now(timezone(timedelta(hours=9))).date()
+            if offset == 0 and (today - start).days in (5, 6) and (actual - start).days == 7:
+                raise WeekRolledOver()
             raise RuntimeError("선택한 주의 시간표를 제공하지 않습니다")
     except ValueError as exc:
         raise RuntimeError("시간표 제공자의 응답이 올바르지 않습니다") from exc

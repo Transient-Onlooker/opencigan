@@ -1414,7 +1414,11 @@ paths:
     get:
       tags: [Timetable]
       summary: Get a school's timetable for a week
-      description: Optional filters apply to records after the shared school/week cache lookup; filters do not trigger extra upstream requests.
+      description: |-
+        Optional filters apply to records after the shared school/week cache lookup; filters do not trigger extra upstream requests.
+        When the provider advances to next week on a Korean weekend, a verified copy
+        for the requested school and week up to 72 hours old may be returned as stale.
+        Without a copy, HTTP 404 (week_unavailable) lets clients offer next week.
       parameters: &timetableParameters
         - name: school
           in: query
@@ -1477,6 +1481,9 @@ paths:
       summary: Subscribe to a rolling classroom timetable as iCalendar
       description: |-
         Returns the current week (and optionally the next week) in Asia/Seoul.
+        If the provider has advanced on a weekend and no verified current copy
+        remains, both subscription lengths return the upcoming week once.
+        X-OpenCigan-Skipped-Week identifies the omitted Monday (YYYY-MM-DD).
         Calendar subscribers may use the same URL across weeks. The feed uses
         the same school/week cache as the JSON timetable endpoint. Individual
         lessons default to all-day events. In timed mode, user-provided bell times

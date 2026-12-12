@@ -1,6 +1,7 @@
 type Locale = 'ko' | 'en';
 
 const fixedMessages: Record<string, string> = {
+  '이번 주 시간표 제공이 종료됐어요.': 'This week’s timetable is no longer available.',
   '기존 개인 데이터 다운로드를 시작했어요.': 'Download of existing personal data started.',
   '개인 데이터를 읽거나 저장하지 못했어요. 브라우저 저장소를 확인해 주세요.': 'Could not read or save personal data. Check your browser storage.',
   '학교 이름을 두 글자 이상 입력해 주세요.': 'Enter at least two characters of the school name.',

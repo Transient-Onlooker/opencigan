@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from backend.comcigan_proxy import comcigan_budget
+from backend.timetable import WeekRolledOver
 
 
 def timetable_calendar(query, current_cache, request_headers, headers, query_param, timetable_filters, cached_timetable, render_ics):
@@ -60,9 +61,18 @@ def timetable_calendar(query, current_cache, request_headers, headers, query_par
     timetables = []
     cache_statuses = []
     with comcigan_budget():
-        for offset in range(int(weeks)):
+        for offset in range(2):
+            if offset >= int(weeks) and timetables:
+                break
             week = (monday + timedelta(days=offset * 7)).isoformat()
-            timetable, cache_status = cached_timetable(school, week, current_cache)
+            try:
+                timetable, cache_status = cached_timetable(school, week, current_cache)
+            except WeekRolledOver:
+                if offset or now.weekday() < 5:
+                    raise
+                # A rolling subscription can still publish the upcoming school week.
+                headers["X-OpenCigan-Skipped-Week"] = week
+                continue
             cache_statuses.append(cache_status)
             if teacher_filter is not None:
                 timetable = {**timetable, "records": [r for r in timetable["records"]

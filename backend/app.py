@@ -37,7 +37,7 @@ from backend.history_stats_routes import history_stats
 from backend.analytics_routes import record_pageview, analytics_summary
 from backend.admin_routes import access_log_admin, school_usage_admin
 from backend.admin_routes import access_anomaly_review
-from backend.timetable import fetch_timetable, search_schools, validate_timetable_week
+from backend.timetable import WeekRolledOver, fetch_timetable, search_schools, validate_timetable_week
 
 cache = Cache()
 shutter = Shutter.from_environment()
@@ -550,6 +550,8 @@ def _dispatch_request(method, path, query_string, cache_instance=None, client=No
             return json_response(404, headers, {"error": "요청한 경로가 없습니다", "code": "not_found"})
 
         return json_response(200, headers, result)
+    except WeekRolledOver:
+        return json_response(404, headers, {"code": "week_unavailable", "error": "이번 주 시간표 제공이 종료됐어요."})
     except CacheBackoffError as exc:
         if exc.__cause__ is not None:
             _log_request_failure(path, exc.__cause__)
