@@ -16,6 +16,7 @@
   const credentialLimit = 20;
   let available = false, busy = false, open = false;
   let query = '', title = '', description = '', context = '', status = '';
+  let appliedQuery = '';
   let suggestions: Suggestion[] = [];
   let cursor: string | null = null;
   let listLoaded = false;
@@ -78,11 +79,18 @@
   }
 
   async function search(append = false) {
-    if (busy) return;
+    const previousCursor = cursor;
+    if (busy || (append && !previousCursor)) return;
     busy = true; status = ''; listLoadFailed = false;
+    const searchQuery = append ? appliedQuery : query.trim();
+    if (!append) {
+      suggestions = [];
+      cursor = null;
+      listLoaded = false;
+    }
     const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
-    if (append && cursor) params.set('cursor', cursor);
+    if (searchQuery) params.set('q', searchQuery);
+    if (append && previousCursor) params.set('cursor', previousCursor);
     try {
       const response = await fetch(`${base}/api/v1/suggestions?${params}`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) {
@@ -93,6 +101,7 @@
       const data = await response.json();
       if (!active) return;
       if (!Array.isArray(data?.suggestions)) throw new Error('Invalid suggestion list');
+      appliedQuery = searchQuery;
       suggestions = append ? [...suggestions, ...data.suggestions] : data.suggestions;
       cursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
       listLoaded = true;
