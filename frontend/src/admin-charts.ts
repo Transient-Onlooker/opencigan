@@ -226,6 +226,7 @@ function makeChart(doc: Document, title: string, description: string, allData: D
     const label = svgElement(doc, 'text', { x: String(left - 10), y: String(y + rowHeight / 2 + 4), 'text-anchor': 'end', class: 'admin-chart__label' });
     const maxLabelCharacters = Math.max(8, Math.floor((left - 20) / 7));
     label.textContent = row.label.length > maxLabelCharacters ? `${row.label.slice(0, maxLabelCharacters - 1)}…` : row.label;
+    if (label.textContent !== row.label) addDetail(label, row.label);
     chart.append(label);
 
     series.forEach((item, seriesIndex) => {
@@ -233,7 +234,8 @@ function makeChart(doc: Document, title: string, description: string, allData: D
       const barY = y + seriesIndex * groupHeight + 1;
       const detail = `${row.detail ?? row.label} · ${row.seriesDetails?.[seriesIndex] ?? `${item.label} · ${value === null || !Number.isFinite(value) ? row.missingLabel ?? '자료 없음' : `${numberFormat.format(value)}${title.includes('(%)') ? '%' : title.includes('(ms)') ? ' ms' : ''}`}`}`;
       if (value === null || !Number.isFinite(value)) {
-        const missing = svgElement(doc, 'line', { x1: String(left), x2: String(left + Math.max(12, plotWidth * 0.025)), y1: String(barY + groupHeight / 2), y2: String(barY + groupHeight / 2), stroke: item.color, 'stroke-width': '8', class: 'admin-chart__missing-hit' });
+        const missing = svgElement(doc, 'text', { x: String(left + 6), y: String(barY + groupHeight / 2 + 4), class: 'admin-chart__missing' });
+        missing.textContent = row.missingLabel ?? '자료 없음';
         addDetail(missing, detail);
         chart.append(missing);
         return;
@@ -241,7 +243,8 @@ function makeChart(doc: Document, title: string, description: string, allData: D
 
       const barWidth = Math.max(0, value / tickMaximum * plotWidth);
       if (value === 0) {
-        const zero = svgElement(doc, 'circle', { cx: String(left), cy: String(barY + groupHeight / 2), r: '6', fill: item.color });
+        const zero = svgElement(doc, 'text', { x: String(left + 6), y: String(barY + groupHeight / 2 + 4), class: 'admin-chart__zero', fill: item.color, 'font-size': '12' });
+        zero.textContent = '0';
         addDetail(zero, detail);
         chart.append(zero);
       } else {

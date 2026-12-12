@@ -39,6 +39,12 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await first.getByRole('button', {name:'새 코드 만들기'}).click();
     const code = await first.getByLabel('복구 코드', {exact:true}).inputValue();
     expect(code).toHaveLength(43);
+    const input = first.getByLabel('복구 코드', { exact: true });
+    await expect(input).toHaveAttribute('type', 'password');
+    await first.getByRole('button', { name: '복구 코드 보기' }).press('Enter');
+    await expect(input).toHaveAttribute('type', 'text');
+    await first.getByRole('button', { name: '복구 코드 숨기기' }).press('Space');
+    await expect(input).toHaveAttribute('type', 'password');
     await first.getByRole('button', {name:'현재 설정 저장'}).click();
     await expect(first.getByRole('status').filter({hasText:'클라우드에 저장'})).toBeVisible();
     expect(Buffer.from(document.ciphertext, 'base64').includes(Buffer.from(school.name))).toBe(false);

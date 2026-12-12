@@ -256,7 +256,7 @@
 
       <section class="author-lookup" aria-labelledby="author-lookup-heading">
         <h3 id="author-lookup-heading">{copy('내 제보 현황 확인', 'Check your submission')}</h3>
-        <p>{copy('접수 후 받은 제보 ID와 조회 토큰으로 본인 제보의 상태와 공개 답변을 확인할 수 있어요. 이 탭의 세션에 임시 저장되며 탭이나 브라우저를 닫으면 사라져요. 토큰 표시를 켜서 복사해 안전한 곳에 따로 보관할 수 있어요. 토큰은 주소나 분석 정보에 포함되지 않아요.', 'Use the suggestion ID and lookup token from submission to view its status and public response. They are kept in this tab session and are cleared when the tab or browser session ends. Turn on Show token to copy it and keep a separate safe copy. The token is never added to the URL or analytics.')}</p>
+        <p>{copy('접수 후 받은 제보 ID와 조회 토큰으로 본인 제보의 상태와 공개 답변을 확인할 수 있어요. 이 탭의 세션에 임시 저장되며 탭이나 브라우저를 닫으면 사라져요. 토큰 보기를 눌러 복사해 안전한 곳에 따로 보관할 수 있어요. 토큰은 주소나 분석 정보에 포함되지 않아요.', 'Use the suggestion ID and lookup token from submission to view its status and public response. They are kept in this tab session and are cleared when the tab or browser session ends. Turn on Show token to copy it and keep a separate safe copy. The token is never added to the URL or analytics.')}</p>
         {#if savedCredentials.length}
           <label>{copy('이 탭에 보관한 제보', 'Suggestions saved in this tab')}
             <select value={authorId} onchange={(event) => selectCredential(event.currentTarget.value)}>
@@ -267,7 +267,7 @@
         {/if}
         <label>{copy('제보 ID', 'Suggestion ID')}<input autocomplete="off" spellcheck="false" bind:value={authorId} /></label>
         <label>{copy('조회 토큰', 'Lookup token')}<input type={showAuthorToken ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={authorToken} /></label>
-        <label class="reveal-token"><input type="checkbox" bind:checked={showAuthorToken} />{copy('토큰 표시', 'Show token')}</label>
+        <button type="button" class="secondary-button" onclick={() => showAuthorToken = !showAuthorToken}>{showAuthorToken ? copy('토큰 숨기기', 'Hide token') : copy('토큰 보기', 'Show token')}</button>
         <div class="lookup-actions">
           <button type="button" disabled={lookupBusy} onclick={() => lookup()}>{copy('현황 조회', 'Check status')}</button>
           <button type="button" onclick={forgetCredential}>{copy('저장 정보 지우기', 'Forget saved details')}</button>

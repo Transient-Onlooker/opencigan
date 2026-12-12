@@ -318,4 +318,9 @@ test('preserves the previous lookup after a second submission and forgets only t
   await expect(saved.locator('option')).toHaveCount(2);
   await saved.selectOption(first.id);
   await expect(page.getByLabel('조회 토큰')).toHaveValue(first.token);
+  await expect(page.getByLabel('조회 토큰')).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: '토큰 보기', exact: true }).press('Enter');
+  await expect(page.getByLabel('조회 토큰')).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: '토큰 숨기기', exact: true }).press('Space');
+  await expect(page.getByLabel('조회 토큰')).toHaveAttribute('type', 'password');
 });
