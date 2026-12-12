@@ -99,6 +99,18 @@ Linux/macOS라면 Python 실행 경로를 `.venv/bin/python`으로 바꾸세요.
 
 **실서비스를 호출하는 테스트는 별도:** `python -m tests.neis_sample_probe`와 `python -m tests.neis_local_probe`는 외부 요청을 보냅니다. `python -m backend.parser_health_probe`도 실제 컴시간 학교 검색을 수행합니다. 일상적인 변경·리뷰에서는 실행하지 않고 명시적인 확인이 필요할 때만 한 번 실행하세요.
 
+### CI Python 의존성 갱신
+
+CI는 Python 3.13에서 `tests/ci-python-constraints.txt`로 백엔드·테스트 의존성의 설치 버전을 고정합니다. 재현하려면 새 가상환경에서 다음 명령을 실행하세요.
+
+```sh
+python -m pip install -c tests/ci-python-constraints.txt -r backend/requirements.txt -r tests/requirements.txt
+python -m pip check
+python -m pip freeze
+```
+
+의존성 갱신 PR에서는 깨끗한 환경에서 새 버전을 해석하고, 필요한 직접·전이 의존성의 버전을 제약 파일에 반영한 뒤 설치 목록과 전체 CI 결과를 비교합니다. `pycomcigan` SHA는 배포기가 갱신하는 `backend/requirements.txt` 한 곳에만 둡니다.
+
 ## 개발 시 지켜야 할 계약
 
 - `docs/openapi.yaml`을 API의 공개 계약 기준으로 유지합니다. 새/변경 엔드포인트는 `backend/app.py`, `frontend/src/api.ts`, OpenAPI 및 테스트를 함께 수정합니다.
