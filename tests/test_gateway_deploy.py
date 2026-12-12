@@ -32,10 +32,19 @@ def candidate():
 
 
 class GatewayDeployTests(unittest.TestCase):
-    def test_representative_checks_only_run_when_configured_and_validate_payloads(self):
+    def setUp(self):
+        probe_env = patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example'})
+        probe_env.start()
+        self.addCleanup(probe_env.stop)
+        probe_request = patch.object(gateway, 'representative_with_retry', return_value=True)
+        probe_request.start()
+        self.addCleanup(probe_request.stop)
+
+    def test_representative_checks_require_configuration_and_validate_payloads(self):
         from types import SimpleNamespace
         with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}):
-            self.assertIsNone(gateway.representative_health())
+            with self.assertRaisesRegex(ValueError, 'required'):
+                gateway.representative_health()
         responses = [SimpleNamespace(returncode=0, stdout='{"schools":[{"id":"1:Example","name":"Example","region":"Region"}]}\n200'),
                      SimpleNamespace(returncode=0, stdout='{"schoolId":"1:Example","records":[]}\n200'),
                      SimpleNamespace(returncode=0, stdout='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n\n200')]
@@ -44,6 +53,29 @@ class GatewayDeployTests(unittest.TestCase):
             self.assertTrue(gateway.representative_health())
             self.assertIn('week=', run.call_args_list[1].args[0][-1])
             self.assertIn('/api/v1/timetable.ics?', run.call_args_list[2].args[0][-1])
+
+    def test_missing_probe_fails_before_any_deployment_operation(self):
+        with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}), \
+                patch.object(gateway, 'active_version') as active, \
+                patch.object(gateway, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'required'):
+                gateway.deploy(SHA, TREE, '123-1')
+            active.assert_not_called()
+            run.assert_not_called()
+
+    def test_representative_subprocess_errors_hide_url_and_school(self):
+        from subprocess import TimeoutExpired
+        url = 'https://opencigan.mcv.kr/api/v1/schools?q=Sensitive%20School'
+        cases = [TimeoutExpired(['curl', url], 20), OSError('failed', url)]
+        for error in cases:
+            with self.subTest(error=type(error).__name__), \
+                    patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Sensitive School'}), \
+                    patch.object(gateway.subprocess, 'run', side_effect=error):
+                with self.assertRaisesRegex(ValueError, 'request failed') as caught:
+                    gateway.representative_health()
+                self.assertNotIn('Sensitive School', str(caught.exception))
+                self.assertNotIn('Sensitive%20School', str(caught.exception))
+                self.assertTrue(caught.exception.__suppress_context__)
 
     def test_representative_checks_reject_mismatched_school_ids(self):
         from types import SimpleNamespace
@@ -94,6 +126,8 @@ class GatewayDeployTests(unittest.TestCase):
         self.assertIn("vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'", job['if'])
         self.assertEqual(job['concurrency']['group'], 'opencigan-production-gateway')
         self.assertFalse(job['concurrency']['cancel-in-progress'])
+        deploy_step = next(step for step in job['steps'] if step.get('name') == 'Deploy tested gateway')
+        self.assertEqual(deploy_step['env']['OPENCIGAN_DEPLOY_PROBE_SCHOOL'], '${{ secrets.OPENCIGAN_DEPLOY_PROBE_SCHOOL }}')
 
     def test_live_config_fails_closed_for_unknown_or_missing_bindings(self):
         old = snapshot()
@@ -142,6 +176,7 @@ class GatewayDeployTests(unittest.TestCase):
              patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
              patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
              patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'representative_with_retry', return_value=True), \
              patch.object(gateway, 'healthy', side_effect=ValueError('health failed')), \
              patch.object(gateway, 'check_http'):
             with self.assertRaises(ValueError):
@@ -174,6 +209,7 @@ class GatewayDeployTests(unittest.TestCase):
              patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW) as run, \
              patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
              patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+             patch.object(gateway, 'representative_with_retry', return_value=True), \
              patch.object(gateway, 'healthy') as health:
             gateway.deploy(SHA, TREE, '123-1')
             health.assert_called_once()
