@@ -5,6 +5,8 @@
   import { localizeStatus } from './main-messages';
   import { credentialKey, credentialLimit, isCredential, migrateCredentials, readCredentials, writeCredentials, type SavedCredential } from './suggestion-credentials';
 
+  export let standalone = false;
+
   type Suggestion = { id: string; title: string; description: string; context: string | null; public_response?: string | null; issue_url?: string | null };
   type OwnSuggestion = {
     id: string; title: string; description: string; context: string | null;
@@ -13,7 +15,9 @@
   };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
   const requestTimeoutMs = 10_000;
-  let available = false, searchBusy = false, submitBusy = false, lookupBusy = false, open = false;
+  let available = false, searchBusy = false, submitBusy = false, lookupBusy = false, open = standalone;
+  let serviceDisabled = false;
+  let standaloneSection: 'public' | 'mine' = 'public';
   let query = '', title = '', description = '', context = '', status = '';
   let appliedQuery = '';
   let suggestions: Suggestion[] = [];
@@ -145,7 +149,7 @@
       const response = await fetch(`${base}/api/v1/suggestions?${params}`, { signal: requestSignal(), cache: 'no-store' });
       if (!response.ok) {
         const error = response.status === 503 ? await response.json().catch(() => null) : null;
-        if (!available && error?.code === 'suggestions_disabled') return;
+        if (!available && error?.code === 'suggestions_disabled') { serviceDisabled = true; return; }
         throw new Error('Suggestion list unavailable');
       }
       const data = await response.json();
@@ -199,7 +203,7 @@
         title = ''; description = ''; context = '';
       }
       status = copy('제안을 접수했어요. 내 제보에서 확인할 수 있어요.', 'Suggestion received. You can find it under My submissions.');
-      if (stored) void refreshOwn();
+      if (stored) { if (!standalone || standaloneSection === 'mine') void refreshOwn(); }
       else {
         advancedOpen = true;
         status = copy('제안은 접수됐어요. 저장 공간이 없거나 브라우저가 저장을 막았어요. 아래에서 ID와 토큰을 복사해 주세요.', 'Suggestion received. Storage is full or unavailable. Copy the ID and token below.');
@@ -274,7 +278,7 @@
       confirmForgetAll = false;
     }
   }
-  $: togglePanel(open);
+  $: togglePanel(open && (!standalone || standaloneSection === 'mine'));
 
   onMount(() => {
     restoreCredentials();
@@ -285,7 +289,7 @@
         savedCredentials = readCredentials(localStorage);
       } catch { return; }
       if (authorId && !savedCredentials.some(entry => entry.id === authorId)) selectCredential('');
-      if (open) void refreshOwn();
+      if (open && (!standalone || standaloneSection === 'mine')) void refreshOwn();
     }
     window.addEventListener('storage', storageChanged);
     void search();
@@ -293,10 +297,15 @@
   });
 </script>
 
+{#if standalone && !available}
+  <p role="status">{serviceDisabled ? copy('제안 기능을 현재 이용할 수 없어요.', 'Suggestions are currently unavailable.') : copy('제안 기능을 불러오는 중이에요.', 'Loading suggestions.')}</p>
+{/if}
 {#if available}
   <details class="suggestions" bind:open>
     <summary>{copy('만들어주세요', 'Suggest a feature')}</summary>
     <div inert={!open}>
+      {#if standalone}<nav class="suggestion-sections" aria-label={copy('제보 메뉴', 'Suggestions menu')}><button type="button" aria-pressed={standaloneSection === 'public'} onclick={() => standaloneSection = 'public'}>{copy('공개 제안', 'Public suggestions')}</button><button type="button" aria-pressed={standaloneSection === 'mine'} onclick={() => standaloneSection = 'mine'}>{copy('내 제보', 'My submissions')}</button></nav>{/if}
+      <div hidden={standalone && standaloneSection !== 'public'}>
       <form class="search" onsubmit={(event) => { event.preventDefault(); void search(); }}>
         <label>{copy('공개 제안 검색', 'Search public suggestions')}<input type="search" maxlength="100" bind:value={query} /></label>
         <button type="submit" disabled={searchBusy}><Icon name="search" /> {copy('검색', 'Search')}</button>
@@ -318,7 +327,9 @@
         <button type="submit" disabled={submitBusy}>{copy('제안 보내기', 'Send suggestion')}</button>
       </form>
 
-      <section class="author-lookup" aria-labelledby="author-lookup-heading">
+      </div>
+
+      <section class="author-lookup" aria-labelledby="author-lookup-heading" hidden={standalone && standaloneSection !== 'mine'}>
         <h3 id="author-lookup-heading">{copy('내 제보', 'My submissions')}</h3>
         <p>{copy('조회 정보는 이 브라우저에 저장돼요. 공용 기기에서는 사용 후 지워 주세요. 브라우저 데이터를 지우면 조회 정보도 사라져요.', 'Lookup details stay in this browser. Remove them after using a shared device. Clearing browser data also removes them.')}</p>
         {#if ownBusy}<p role="status">{copy('제보 현황을 불러오는 중이에요.', 'Loading submissions.')}</p>{/if}
@@ -418,6 +429,10 @@
   .submit h3,.author-lookup h3{font-size:16px}
   .submit p,.author-lookup>p{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0 12px}
   .search button,.submit button,.lookup-actions{justify-self:start}
+  .suggestion-sections{display:flex;border:1px solid var(--line);margin:8px 0 16px}
+  .suggestion-sections button{flex:1;border:0}
+  .suggestion-sections button+button{border-left:1px solid var(--line)}
+  .suggestion-sections button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
   .lookup-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
   .notice{padding:8px;border:1px solid var(--line)}
   .own-status{margin-top:14px;padding:12px;border:1px solid var(--line);overflow-wrap:anywhere}
