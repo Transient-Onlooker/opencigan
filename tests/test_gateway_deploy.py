@@ -95,6 +95,20 @@ class GatewayDeployTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'representative'):
                     gateway.representative_health()
 
+    def test_representative_transport_error_does_not_expose_request_url(self):
+        import traceback
+        url = 'https://opencigan.mcv.kr/api/v1/schools?q=Example%20School'
+        failures = [gateway.subprocess.TimeoutExpired(['curl', url], 20), OSError('failed', url)]
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example School'}), \
+                    patch.object(gateway.subprocess, 'run', side_effect=failure):
+                with self.assertRaisesRegex(ValueError, 'representative lookup request failed') as caught:
+                    gateway.representative_health()
+                rendered = ''.join(traceback.format_exception(caught.exception))
+                self.assertNotIn(url, rendered)
+                self.assertNotIn('Example School', rendered)
+
     def test_unhealthy_baseline_does_not_cause_candidate_rollback(self):
         with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
              patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
