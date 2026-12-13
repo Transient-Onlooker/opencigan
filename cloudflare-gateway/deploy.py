@@ -125,9 +125,13 @@ def representative_health():
              '/api/v1/timetable?' + urlencode({'school': school, 'week': week}),
              '/api/v1/timetable.ics?' + urlencode({'school': school, 'grade': 1, 'class': 1}))
     for index, path in enumerate(paths):
-        result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
-                                 'https://opencigan.mcv.kr' + path],
-                                capture_output=True, text=True, timeout=20)
+        try:
+            result = subprocess.run(['curl', '-sS', '--max-time', '15', '-w', '\n%{http_code}',
+                                     'https://opencigan.mcv.kr' + path],
+                                    capture_output=True, text=True, timeout=20)
+        except (subprocess.SubprocessError, OSError):
+            # TimeoutExpired and OS errors can embed the request URL in their traceback.
+            raise ValueError('representative lookup request failed') from None
         if result.returncode:
             raise ValueError('representative lookup failed')
         body, _, code = result.stdout.rpartition('\n')
