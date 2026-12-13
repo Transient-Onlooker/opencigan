@@ -2,6 +2,36 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test('settings search opens the suggestion panel without changing the URL', async ({ page }) => {
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/suggestions') return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?view=settings');
+  const panel = page.locator('details.suggestions');
+  await expect(panel).toBeVisible();
+  const originalUrl = page.url();
+  await page.getByRole('searchbox', { name: '설정 검색' }).fill('제보');
+  await page.getByRole('list', { name: '설정 검색 결과' }).getByRole('button', { name: /만들어주세요/ }).click();
+  await expect(panel).toHaveAttribute('open', '');
+  await expect(panel.locator(':scope > summary')).toBeFocused();
+  expect(page.url()).toBe(originalUrl);
+});
+
+test('settings search explains when the suggestion panel is unavailable', async ({ page }) => {
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/suggestions') return route.fulfill({ status: 503, json: { code: 'suggestions_disabled' } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?view=settings');
+  await page.getByRole('searchbox', { name: '설정 검색' }).fill('제보');
+  await page.getByRole('list', { name: '설정 검색 결과' }).getByRole('button', { name: /만들어주세요/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: '제안 기능을 불러오지 못했어요.' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: '설정 검색' })).toHaveValue('제보');
+});
+
 test('suggestion form actions keep visible keyboard focus and consistent sizing', async ({ page }) => {
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url());
