@@ -52,8 +52,7 @@ test('a timed out submission keeps its draft and saved lookup while search still
     await expect(page.getByRole('button', { name: 'Send suggestion' })).toBeEnabled();
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Draft title');
     await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Draft description');
-    await page.getByRole('button', { name: 'Check status' }).click();
-    await expect(page.getByText('Saved suggestion', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', {name: 'Saved suggestion', exact: true })).toBeVisible();
     expect(submissions).toBe(1);
   } finally {
     releaseResponse();
@@ -172,7 +171,7 @@ for (const initialFailure of ['503', 'network']) {
     await page.goto('/?view=settings');
     await page.getByText('만들어주세요', { exact: true }).click();
     await expect(page.getByRole('alert', { name: '' }).filter({ hasText: '공개 제안 목록을 불러오지 못했어요.' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '내 제보 현황 확인' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '내 제보', exact: true })).toBeVisible();
     await expect(page.getByText('공개된 제안이 없어요.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '목록 다시 불러오기' }).click();
     await expect(page.getByText('복구 후 제안', { exact: true })).toBeVisible();
@@ -225,29 +224,33 @@ test('submitter can retain credentials and privately retrieve public status and 
   await page.getByLabel('Description', { exact: true }).fill('Please review');
   await page.getByRole('button', { name: 'Send suggestion' }).click();
   await expect(page.locator('.suggestions > div > [role="status"]')).toContainText('Suggestion received');
-  await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(key), 'opencigan:suggestion-author-credential')).toContain(id);
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), 'opencigan:suggestion-author-credential')).toContain(id);
   expect(await page.evaluate(() => location.href)).not.toContain(token);
   expect(await page.evaluate(() => JSON.stringify(performance.getEntriesByType('resource').map((entry) => entry.name)))).not.toContain(token);
 
   await page.reload();
   await page.getByText('Suggest a feature', { exact: true }).click();
+  await expect(page.locator('.own-status')).toContainText('Approved');
+  await page.getByText('Copy or restore lookup details', { exact: true }).click();
+  await page.getByLabel('Suggestions saved in this browser').selectOption(id);
   await expect(page.getByLabel('Suggestion ID')).toHaveValue(id);
   await expect(page.getByLabel('Lookup token')).toHaveValue(token);
   await page.getByLabel('Lookup token').fill('wrong-token');
   await page.getByRole('button', { name: 'Check status' }).click();
   await expect(page.locator('.author-lookup [role="status"]')).toContainText('Check the ID and token');
-  await expect(page.locator('.own-status')).toHaveCount(0);
+  await expect(page.locator('details details .own-status')).toHaveCount(0);
   await page.getByLabel('Lookup token').fill(token);
   await page.getByRole('button', { name: 'Check status' }).click();
-  await expect(page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' }).first()).toBeVisible();
   await expect(page.locator('.author-lookup img, .author-lookup script')).toHaveCount(0);
-  await expect(page.locator('.own-status')).toContainText('Approved');
-  await expect(page.locator('.own-status')).toContainText('<script>unsafe()</script> Public answer');
-  await expect(page.getByRole('link', { name: 'View related issue' })).toHaveAttribute('href', 'https://github.com/example/project/issues/12');
-  expect(authorRequests).toHaveLength(2);
-  expect(authorRequests[1].authorization).toBe(`Bearer ${token}`);
-  expect(new URL(authorRequests[1].url).search).toBe('');
-  expect(authorRequests[1].url).not.toContain(token);
+  await expect(page.locator('.own-status').first()).toContainText('Approved');
+  await expect(page.locator('.own-status').first()).toContainText('<script>unsafe()</script> Public answer');
+  await expect(page.getByRole('link', { name: 'View related issue' }).first()).toHaveAttribute('href', 'https://github.com/example/project/issues/12');
+  expect(authorRequests.at(-1).authorization).toBe(`Bearer ${token}`);
+  for (const request of authorRequests) {
+    expect(new URL(request.url).search).toBe('');
+    expect(request.url).not.toContain(token);
+  }
 });
 
 test('storage failure leaves credentials manually recoverable and rejects unsafe issue links', async ({ page }) => {
@@ -281,15 +284,16 @@ test('storage failure leaves credentials manually recoverable and rejects unsafe
   await expect(page.getByRole('link', { name: 'View related issue' })).toHaveCount(0);
 });
 
-test('preserves the previous lookup after a second submission and forgets only the selected entry', async ({ page }) => {
+test('keeps both migrated and newly submitted lookups in a new tab and supports forgetting them', async ({ page: initialPage, context }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
+  let page = initialPage;
   const first = { id: 'a'.repeat(24), token: 'b'.repeat(43) };
   const second = { id: 'c'.repeat(24), token: 'd'.repeat(43) };
   const key = 'opencigan:suggestion-author-credential';
   await page.addInitScript(({ key, first }) => {
-    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, JSON.stringify(first));
+    if (localStorage.getItem(key) === null) sessionStorage.setItem(key, JSON.stringify(first));
   }, { key, first });
-  await page.route('**/api/v1/suggestions**', async (route) => {
+  await context.route('**/api/v1/suggestions**', async (route) => {
     const request = route.request();
     if (request.method() === 'POST') return route.fulfill({ status: 201, json: second });
     const id = new URL(request.url()).pathname.split('/').at(-1);
@@ -300,21 +304,22 @@ test('preserves the previous lookup after a second submission and forgets only t
   });
   await page.goto('/?view=settings');
   await page.getByText('만들어주세요', { exact: true }).click();
-  await expect(page.getByLabel('제보 ID')).toHaveValue(first.id);
+  await expect(page.getByRole('heading', { name: '첫 제안' })).toBeVisible();
+  expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
   await page.getByLabel('제목', { exact: true }).fill('다음 개선');
   await page.getByLabel('내용', { exact: true }).fill('두 번째 제안 접수');
   await page.getByRole('button', { name: '제안 보내기' }).click();
-  await expect(page.getByLabel('제보 ID')).toHaveValue(second.id);
-  await page.reload();
+  await expect(page.getByRole('heading', { name: '두 번째 제안' })).toBeVisible();
+  await page.close();
+  page = await context.newPage();
+  await page.goto('/?view=settings');
+  expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
   await page.getByText('만들어주세요', { exact: true }).click();
-  const saved = page.getByLabel('이 탭에 보관한 제보');
-  await expect(saved.locator('option')).toHaveCount(3);
-  for (const [entry, title] of [[first, '첫 제안'], [second, '두 번째 제안']]) {
-    await saved.selectOption(entry.id);
-    await page.getByRole('button', { name: '현황 조회' }).click();
-    await expect(page.getByRole('heading', { name: title })).toBeVisible();
-  }
-  await page.getByRole('button', { name: '저장 정보 지우기' }).click();
+  await expect(page.getByRole('heading', { name: '첫 제안' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '두 번째 제안' })).toBeVisible();
+  await page.getByRole('button', { name: '두 번째 제안 조회 정보 지우기' }).click();
+  await page.getByText('조회 정보 복사·불러오기', { exact: true }).click();
+  const saved = page.getByLabel('이 브라우저에 보관한 제보');
   await expect(saved.locator('option')).toHaveCount(2);
   await saved.selectOption(first.id);
   await expect(page.getByLabel('조회 토큰')).toHaveValue(first.token);
@@ -323,4 +328,8 @@ test('preserves the previous lookup after a second submission and forgets only t
   await expect(page.getByLabel('조회 토큰')).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: '토큰 숨기기', exact: true }).press('Space');
   await expect(page.getByLabel('조회 토큰')).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: '조회 정보 모두 지우기' }).click();
+  await page.getByRole('button', { name: '모두 지우기', exact: true }).click();
+  await expect(page.getByText('이 브라우저에 저장된 제보가 없어요.')).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
 });

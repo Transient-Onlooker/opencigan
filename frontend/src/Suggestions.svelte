@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { mainLocale } from './main-locale';
   import { localizeStatus } from './main-messages';
+  import { credentialKey, credentialLimit, isCredential, migrateCredentials, readCredentials, writeCredentials, type SavedCredential } from './suggestion-credentials';
 
   type Suggestion = { id: string; title: string; description: string; context: string | null };
   type OwnSuggestion = {
@@ -10,10 +11,7 @@
     status: 'pending' | 'approved' | 'rejected' | 'merged' | string;
     public_response?: string | null; issue_url?: string | null;
   };
-  type SavedCredential = { id: string; token: string };
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
-  const credentialKey = 'opencigan:suggestion-author-credential';
-  const credentialLimit = 20;
   const requestTimeoutMs = 10_000;
   let available = false, searchBusy = false, submitBusy = false, lookupBusy = false, open = false;
   let query = '', title = '', description = '', context = '', status = '';
@@ -30,22 +28,25 @@
   let lookupMessage = '';
   let credentialSaveFailed = false;
   let savedCredentials: SavedCredential[] = [];
+  let legacyCredentials: SavedCredential[] = [];
+  let ownRows: Record<string, OwnSuggestion | 'error'> = {};
+  let ownBusy = false;
+  let ownController: AbortController | null = null;
+  let advancedOpen = false;
+  let confirmForgetAll = false;
 
-  const english = () => $mainLocale === 'en';
-  const copy = (ko: string, en: string) => english() ? en : ko;
+  let copy: (ko: string, en: string) => string;
+  function translator(locale: string) {
+    return (ko: string, en: string) => locale === 'en' ? en : ko;
+  }
+  $: copy = translator($mainLocale);
   const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)]);
 
-  function isCredential(value: unknown): value is SavedCredential {
-    if (!value || typeof value !== 'object') return false;
-    const { id, token } = value as Partial<SavedCredential>;
-    return typeof id === 'string' && /^[A-Za-z0-9_-]{24}$/.test(id)
-      && typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
-  }
-
-  function saveCredentials(next: SavedCredential[]) {
+  function saveCredentials(change: (entries: SavedCredential[]) => SavedCredential[] | null) {
     try {
-      if (next.length) sessionStorage.setItem(credentialKey, JSON.stringify(next));
-      else sessionStorage.removeItem(credentialKey);
+      const next = change(readCredentials(localStorage));
+      if (next === null) return false;
+      writeCredentials(localStorage, next);
       savedCredentials = next;
       credentialSaveFailed = false;
       return true;
@@ -56,9 +57,10 @@
   }
 
   function storeCredential(credential: SavedCredential) {
-    const other = savedCredentials.filter(({ id }) => id !== credential.id);
-    if (other.length >= credentialLimit) return false;
-    return saveCredentials([credential, ...other]);
+    return saveCredentials(entries => {
+      const other = entries.filter(({ id }) => id !== credential.id);
+      return other.length >= credentialLimit ? null : [credential, ...other];
+    });
   }
 
   function selectCredential(id: string) {
@@ -70,14 +72,60 @@
     lookupMessage = '';
   }
 
-  function forgetCredential() {
-    const id = authorId.trim();
-    if (savedCredentials.some((credential) => credential.id === id)
-      && !saveCredentials(savedCredentials.filter((credential) => credential.id !== id))) {
+  function forgetCredential(id = authorId.trim()) {
+    if (legacyCredentials.some(entry => entry.id === id)) {
+      const remaining = legacyCredentials.filter(entry => entry.id !== id);
+      try { writeCredentials(sessionStorage, remaining); legacyCredentials = remaining; }
+      catch { credentialSaveFailed = true; return; }
+    }
+    if (!saveCredentials(entries => entries.filter(credential => credential.id !== id))) {
       lookupMessage = copy('저장 정보를 지우지 못했어요.', 'Could not forget the saved details.');
       return;
     }
+    if (authorId === id) selectCredential('');
+    void refreshOwn();
+  }
+
+  function forgetAll() {
+    try { writeCredentials(sessionStorage, []); }
+    catch {
+      if (legacyCredentials.length) { credentialSaveFailed = true; return; }
+    }
+    legacyCredentials = [];
+    if (!saveCredentials(() => [])) return;
+    confirmForgetAll = false;
     selectCredential('');
+    void refreshOwn();
+  }
+
+  async function readOwn(id: string, token: string, signal: AbortSignal) {
+    const response = await fetch(`${base}/api/v1/suggestions/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store',
+    });
+    if (!response.ok) return { status: response.status };
+    const data = await response.json();
+    if (data?.id !== id || typeof data.title !== 'string' || typeof data.status !== 'string') return { status: 502 };
+    return { status: 200, data: data as OwnSuggestion };
+  }
+
+  async function refreshOwn() {
+    ownController?.abort();
+    const run = new AbortController();
+    ownController = run;
+    ownRows = {};
+    ownBusy = savedCredentials.length > 0;
+    try {
+      for (const { id, token } of savedCredentials) {
+        if (run.signal.aborted) break;
+        let result: Awaited<ReturnType<typeof readOwn>> | undefined;
+        try {
+          result = await readOwn(id, token, AbortSignal.any([run.signal, requestSignal()]));
+        } catch { /* Show an inline retry for this entry. */ }
+        if (run.signal.aborted || !active) return;
+        ownRows = { ...ownRows, [id]: result?.data ?? 'error' };
+        if (result?.status === 429) break;
+      }
+    } finally { if (!run.signal.aborted && active) ownBusy = false; }
   }
 
   async function search(append = false) {
@@ -150,8 +198,12 @@
       if (title === draft.title && description === draft.description && context === draft.context) {
         title = ''; description = ''; context = '';
       }
-      status = copy('제안을 접수했어요. 아래 조회 정보를 안전한 곳에 보관해 주세요.', 'Suggestion received. Keep the lookup details below somewhere safe.');
-      if (!stored) status = copy('제안은 접수됐지만 조회 정보를 이 탭에 추가하지 못했어요. ID와 토큰을 따로 보관해 주세요.', 'Suggestion received, but the lookup details could not be saved in this tab. Keep a separate copy of the ID and token.');
+      status = copy('제안을 접수했어요. 내 제보에서 확인할 수 있어요.', 'Suggestion received. You can find it under My submissions.');
+      if (stored) void refreshOwn();
+      else {
+        advancedOpen = true;
+        status = copy('제안은 접수됐어요. 저장 공간이 없거나 브라우저가 저장을 막았어요. 아래에서 ID와 토큰을 복사해 주세요.', 'Suggestion received. Storage is full or unavailable. Copy the ID and token below.');
+      }
     } catch {
       if (active) status = copy('제안 접수 여부를 확인하지 못했어요. 작성한 내용은 그대로 남아 있어요.',
         'Could not confirm receipt. Your draft is still here.');
@@ -165,24 +217,18 @@
     lookupBusy = true; lookupMessage = ''; ownSuggestion = null;
     const current = () => active && id === authorId.trim() && token === authorToken.trim();
     try {
-      const response = await fetch(`${base}/api/v1/suggestions/${encodeURIComponent(id)}`, {
-        headers: { Authorization: `Bearer ${token}` }, signal: requestSignal(), cache: 'no-store',
-      });
+      const response = await readOwn(id, token, requestSignal());
       if (!current()) return;
-      if (!response.ok) {
+      if (!response.data) {
         lookupMessage = response.status === 401
           ? copy('ID와 토큰을 확인해 주세요. 둘 다 있어야 본인 제보를 조회할 수 있어요.', 'Check the ID and token. Both are required to view your submission.')
           : copy('제보 현황을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', 'Could not load your submission. Please try again shortly.');
         return;
       }
-      const data = await response.json();
-      if (!current()) return;
-      if (typeof data?.id !== 'string' || typeof data.status !== 'string') {
-        lookupMessage = copy('제보 현황 응답을 확인할 수 없어요.', 'The submission status response was invalid.');
-        return;
-      }
-      ownSuggestion = data as OwnSuggestion;
-      lookupMessage = storeCredential({ id, token })
+      ownSuggestion = response.data;
+      const stored = isCredential({ id, token }) && storeCredential({ id, token });
+      if (stored) ownRows = { ...ownRows, [id]: response.data };
+      lookupMessage = stored
         ? copy('제보 현황을 불러왔어요.', 'Submission status loaded.')
         : copy('제보 현황을 불러왔어요. 조회 정보는 따로 보관해 주세요.', 'Submission status loaded. Keep a separate copy of the lookup details.');
     } catch {
@@ -208,24 +254,42 @@
     return labels[value] ? copy(...labels[value]) : value;
   }
 
-  onMount(() => {
+  function restoreCredentials() {
     try {
-      const saved = sessionStorage.getItem(credentialKey);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        const entries = (Array.isArray(parsed) ? parsed : [parsed]).filter(isCredential);
-        const ids = new Set<string>();
-        savedCredentials = entries.filter(({ id }) => {
-          if (ids.has(id)) return false;
-          ids.add(id);
-          return true;
-        }).slice(0, credentialLimit);
-        if (savedCredentials.length) selectCredential(savedCredentials[0].id);
-        else sessionStorage.removeItem(credentialKey);
-      }
-    } catch { credentialSaveFailed = true; }
+      savedCredentials = readCredentials(localStorage);
+      legacyCredentials = readCredentials(sessionStorage);
+      const { entries, remaining } = migrateCredentials(localStorage, sessionStorage);
+      savedCredentials = entries; legacyCredentials = remaining;
+    } catch {
+      credentialSaveFailed = true;
+      try { legacyCredentials = readCredentials(sessionStorage); } catch { /* Storage is blocked. */ }
+    }
+  }
+
+  function togglePanel(isOpen: boolean) {
+    if (isOpen) void refreshOwn();
+    else {
+      ownController?.abort();
+      showAuthorToken = false;
+      confirmForgetAll = false;
+    }
+  }
+  $: togglePanel(open);
+
+  onMount(() => {
+    restoreCredentials();
+    function storageChanged(event: StorageEvent) {
+      if (event.key !== credentialKey && event.key !== null) return;
+      try {
+        if (event.storageArea !== localStorage) return;
+        savedCredentials = readCredentials(localStorage);
+      } catch { return; }
+      if (authorId && !savedCredentials.some(entry => entry.id === authorId)) selectCredential('');
+      if (open) void refreshOwn();
+    }
+    window.addEventListener('storage', storageChanged);
     void search();
-    return () => { active = false; controller.abort(); };
+    return () => { active = false; controller.abort(); ownController?.abort(); window.removeEventListener('storage', storageChanged); };
   });
 </script>
 
@@ -255,10 +319,53 @@
       </form>
 
       <section class="author-lookup" aria-labelledby="author-lookup-heading">
-        <h3 id="author-lookup-heading">{copy('내 제보 현황 확인', 'Check your submission')}</h3>
-        <p>{copy('접수 후 받은 제보 ID와 조회 토큰으로 본인 제보의 상태와 공개 답변을 확인할 수 있어요. 이 탭의 세션에 임시 저장되며 탭이나 브라우저를 닫으면 사라져요. 토큰 보기를 눌러 복사해 안전한 곳에 따로 보관할 수 있어요. 토큰은 주소나 분석 정보에 포함되지 않아요.', 'Use the suggestion ID and lookup token from submission to view its status and public response. They are kept in this tab session and are cleared when the tab or browser session ends. Turn on Show token to copy it and keep a separate safe copy. The token is never added to the URL or analytics.')}</p>
+        <h3 id="author-lookup-heading">{copy('내 제보', 'My submissions')}</h3>
+        <p>{copy('조회 정보는 이 브라우저에 저장돼요. 공용 기기에서는 사용 후 지워 주세요. 브라우저 데이터를 지우면 조회 정보도 사라져요.', 'Lookup details stay in this browser. Remove them after using a shared device. Clearing browser data also removes them.')}</p>
+        {#if ownBusy}<p role="status">{copy('제보 현황을 불러오는 중이에요.', 'Loading submissions.')}</p>{/if}
+        {#each savedCredentials as credential (credential.id)}
+          {@const item = ownRows[credential.id]}
+          {#if item && item !== 'error'}
+            <article class="own-status">
+              <h4>{item.title}</h4>
+              <p class="status-chip">{statusLabel(item.status)}</p>
+              {#if item.public_response}<section aria-label={copy('공개 답변', 'Public response')}><h5>{copy('공개 답변', 'Public response')}</h5><p>{item.public_response}</p></section>{/if}
+              {#if validIssueUrl(item.issue_url)}<p><a href={validIssueUrl(item.issue_url) ?? ''} target="_blank" rel="noopener noreferrer">{copy('관련 이슈 보기', 'View related issue')}</a></p>{/if}
+              <button type="button" aria-label={copy(`${item.title} 조회 정보 지우기`, `Forget lookup for ${item.title}`)} onclick={() => forgetCredential(credential.id)}>{copy('조회 정보 지우기', 'Forget lookup')}</button>
+            </article>
+          {:else if !ownBusy}
+            <p>{copy('저장된 제보의 현황을 불러오지 못했어요.', 'Could not load a saved submission.')}</p>
+          {/if}
+        {:else}
+          <p>{copy('이 브라우저에 저장된 제보가 없어요.', 'No submissions are saved in this browser.')}</p>
+        {/each}
+        {#if savedCredentials.length || legacyCredentials.length}
+          <div class="lookup-actions">
+            {#if savedCredentials.length}<button type="button" disabled={ownBusy} onclick={() => refreshOwn()}>{copy('현황 새로고침', 'Refresh status')}</button>{/if}
+            <button type="button" onclick={() => confirmForgetAll = !confirmForgetAll}>{copy('조회 정보 모두 지우기', 'Forget all lookups')}</button>
+          </div>
+        {/if}
+        {#if confirmForgetAll}
+          <p>{copy('이 브라우저의 조회 정보를 모두 지울까요?', 'Remove all lookup details from this browser?')}</p>
+          <div class="lookup-actions">
+            <button type="button" onclick={forgetAll}>{copy('모두 지우기', 'Forget all')}</button>
+            <button type="button" onclick={() => confirmForgetAll = false}>{copy('취소', 'Cancel')}</button>
+          </div>
+        {/if}
+        {#if credentialSaveFailed}<p class="notice" role="status">{copy('브라우저 저장을 사용할 수 없어요. ID와 토큰을 따로 보관해 주세요.', 'Browser storage is unavailable. Save the ID and token somewhere safe.')}</p>{/if}
+        <details bind:open={advancedOpen}>
+          <summary>{copy('조회 정보 복사·불러오기', 'Copy or restore lookup details')}</summary>
+          {#if legacyCredentials.length}
+            <p>{copy('옮기지 못한 이전 탭의 조회 정보가 있어요. 아래에서 선택해 복사하거나 확인할 수 있어요.', 'Some lookup details could not be moved from this tab. Select an entry to copy or check it.')}</p>
+            <label>{copy('이전 탭에 남은 제보', 'Previous tab lookups')}<select onchange={(event) => {
+              const entry = legacyCredentials[Number(event.currentTarget.value) - 1];
+              selectCredential('');
+              if (entry) { authorId = entry.id; authorToken = entry.token; }
+            }}><option value="">{copy('선택', 'Select')}</option>
+              {#each legacyCredentials as entry, i}<option value={i + 1}>{entry.id}</option>{/each}
+            </select></label>
+          {/if}
         {#if savedCredentials.length}
-          <label>{copy('이 탭에 보관한 제보', 'Suggestions saved in this tab')}
+          <label>{copy('이 브라우저에 보관한 제보', 'Suggestions saved in this browser')}
             <select value={authorId} onchange={(event) => selectCredential(event.currentTarget.value)}>
               <option value="">{copy('직접 입력', 'Enter manually')}</option>
               {#each savedCredentials as credential (credential.id)}<option value={credential.id}>{credential.id}</option>{/each}
@@ -270,9 +377,16 @@
         <button type="button" class="secondary-button" onclick={() => showAuthorToken = !showAuthorToken}>{showAuthorToken ? copy('토큰 숨기기', 'Hide token') : copy('토큰 보기', 'Show token')}</button>
         <div class="lookup-actions">
           <button type="button" disabled={lookupBusy} onclick={() => lookup()}>{copy('현황 조회', 'Check status')}</button>
-          <button type="button" onclick={forgetCredential}>{copy('저장 정보 지우기', 'Forget saved details')}</button>
+          <button type="button" disabled={!authorId || !authorToken} onclick={async () => {
+            try {
+              await navigator.clipboard.writeText(`${authorId.trim()}\n${authorToken.trim()}`);
+              lookupMessage = copy('ID와 토큰을 복사했어요.', 'Lookup details copied.');
+            } catch { lookupMessage = copy('복사하지 못했어요. ID와 토큰을 직접 복사해 주세요.', 'Could not copy. Copy the ID and token manually.'); }
+          }}>{copy('ID와 토큰 복사', 'Copy ID and token')}</button>
+          {#if savedCredentials.some(entry => entry.id === authorId) || legacyCredentials.some(entry => entry.id === authorId)}
+            <button type="button" onclick={() => forgetCredential()}>{copy('이 조회 정보 지우기', 'Forget these lookup details')}</button>
+          {/if}
         </div>
-        {#if credentialSaveFailed}<p class="notice">{copy('브라우저 저장을 사용할 수 없어요. ID와 토큰을 직접 안전한 곳에 보관해 주세요.', 'Browser storage is unavailable. Save the ID and token somewhere safe.')}</p>{/if}
         <p role="status" aria-live="polite">{lookupMessage}</p>
         {#if ownSuggestion}
           <article class="own-status">
@@ -282,6 +396,7 @@
             {#if validIssueUrl(ownSuggestion.issue_url)}<p><a href={validIssueUrl(ownSuggestion.issue_url) ?? ''} target="_blank" rel="noopener noreferrer">{copy('관련 이슈 보기', 'View related issue')}</a></p>{/if}
           </article>
         {/if}
+        </details>
       </section>
       <p role="status" aria-live="polite">{localizeStatus(status, $mainLocale)}</p>
     </div>
