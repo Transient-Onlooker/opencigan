@@ -193,6 +193,7 @@ def deploy(sha, tree, run_id):
     old = version(previous)
     if old.get('annotations', {}).get('workers/tag') == tree:
         print('gateway source unchanged; active version', previous)
+        print('representative_probe baseline=skipped_source_unchanged candidate=skipped_source_unchanged')
         return
     config = binding_config(old)
     with tempfile.TemporaryDirectory(prefix='gateway-deploy-') as tmp:
@@ -222,6 +223,9 @@ def deploy(sha, tree, run_id):
         baseline = representative_with_retry()
     except (ValueError, subprocess.SubprocessError, OSError):
         baseline = False
+    baseline_state = 'passed' if baseline else 'not_configured' if baseline is None else 'failed'
+    print('representative_probe baseline=' + baseline_state)
+    candidate_reported = False
     try:
         try:
             run('versions', 'deploy', candidate + '@100', '--name', WORKER, '--yes', '--message', 'git=' + sha, phase='switch')
@@ -231,10 +235,22 @@ def deploy(sha, tree, run_id):
         wait_active(candidate)
         healthy()
         if baseline:
-            representative_with_retry()
+            try:
+                representative_with_retry()
+            except (ValueError, subprocess.SubprocessError, OSError):
+                print('representative_probe candidate=failed')
+                candidate_reported = True
+                raise
+            print('representative_probe candidate=passed')
+            candidate_reported = True
+        else:
+            print('representative_probe candidate=skipped_' + baseline_state)
+            candidate_reported = True
         if active_version() != candidate:
             raise ValueError('active deployment changed during verification')
     except Exception:
+        if not candidate_reported:
+            print('representative_probe candidate=skipped_precheck_failed')
         observed = active_with_retry()
         if observed == candidate:
             try:

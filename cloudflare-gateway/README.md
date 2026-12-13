@@ -42,6 +42,8 @@ Rate Limit binding은 PoP별로 제한을 근사하므로 전 세계 단일 IP�
 
 배포는 현재 단일 활성 버전의 VPC와 Rate Limit 설정을 읽어 후보 버전을 만들고 비밀 이름, 변수 값, 바인딩과 런타임을 대조합니다. 지원하지 않는 바인딩이나 변경된 설정이 있으면 전환하지 않습니다. 게이트웨이 소스가 마지막 배포와 같으면 건너뜁니다. 배포 중에는 이전 실행을 취소하지 않으며, 소스 트리와 Git SHA를 Cloudflare 버전 메타데이터 및 Actions 로그에서 확인할 수 있습니다. 전환 후 공개 상태와 관리자 경로의 인증 요구를 확인하고 실패하면 직전 버전으로 복구합니다. 인증된 관리자 조회와 실제 배포·복구는 운영 검증이 별도로 필요합니다.
 
+Actions 로그의 `representative_probe`는 선택적 대표 조회의 실행 결과를 구분합니다. `baseline=passed`는 전환 전 조회 성공, `not_configured`는 표본 미설정, `failed`는 기존 경로 조회 실패입니다. `candidate=passed` 또는 `failed`는 전환 후 검증 결과이며, `skipped_not_configured`·`skipped_failed`는 전환 전 검증이 없거나 실패해 후보 조회를 생략했음을 뜻합니다. 전환 또는 기본 상태 확인이 실패해 대표 조회까지 도달하지 못하면 `skipped_precheck_failed`를 기록합니다. 소스가 같아 전환 자체를 생략하면 양쪽에 `skipped_source_unchanged`를 기록합니다. 기존 경로 실패만으로 후보를 롤백하지 않으며, 기존 경로가 정상이고 후보 조회가 실패하면 기존 복구 절차를 따릅니다. 학교 식별자와 요청 주소는 상태에 포함하지 않습니다.
+
 `wrangler versions list --name opensigan-private-api`와 `wrangler deployments list --name opensigan-private-api`에서 버전과 배포 이력을 확인할 수 있습니다. 복구가 자동으로 완료되지 않은 경우, 활성 배포와 설정을 확인한 뒤 직전 버전을 `wrangler versions deploy <version-id>@100 --name opensigan-private-api --yes`로 복구합니다. 동시에 별도 수동 배포를 실행하지 않습니다.
 
 1. Cloudflare Pages 프로젝트의 루트는 `frontend`이며 빌드 명령은 `npm ci && npm run build`, 결과는 `dist`입니다. 같은 출처의 Pages Functions를 사용하도록 `VITE_API_BASE_URL`을 비웁니다.

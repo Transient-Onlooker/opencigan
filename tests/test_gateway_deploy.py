@@ -116,10 +116,14 @@ class GatewayDeployTests(unittest.TestCase):
              patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
              patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
              patch.object(gateway, 'healthy'), \
-             patch.object(gateway, 'representative_with_retry', side_effect=ValueError('upstream down')) as sample:
+             patch.object(gateway, 'representative_with_retry', side_effect=ValueError('private sample')) as sample, \
+             patch('builtins.print') as output:
             gateway.deploy(SHA, TREE, '123-1')
             sample.assert_called_once()
             self.assertFalse(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+            output.assert_any_call('representative_probe baseline=failed')
+            output.assert_any_call('representative_probe candidate=skipped_failed')
+            self.assertNotIn('private sample', str(output.call_args_list))
 
     def test_healthy_baseline_with_failed_candidate_rolls_back(self):
         with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW, OLD]), \
@@ -128,10 +132,29 @@ class GatewayDeployTests(unittest.TestCase):
              patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
              patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
              patch.object(gateway, 'healthy'), patch.object(gateway, 'check_http'), \
-             patch.object(gateway, 'representative_with_retry', side_effect=[True, ValueError('candidate failed')]):
+             patch.object(gateway, 'representative_with_retry', side_effect=[True, ValueError('candidate failed')]), \
+             patch('builtins.print') as output:
             with self.assertRaises(ValueError):
                 gateway.deploy(SHA, TREE, '123-1')
             self.assertTrue(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+            output.assert_any_call('representative_probe baseline=passed')
+            output.assert_any_call('representative_probe candidate=failed')
+
+    def test_representative_results_distinguish_unconfigured_and_passed(self):
+        for baseline, expected in ((None, 'not_configured'), (True, 'passed')):
+            with self.subTest(baseline=baseline), \
+                 patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
+                 patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+                 patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW), \
+                 patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+                 patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+                 patch.object(gateway, 'healthy'), \
+                 patch.object(gateway, 'representative_with_retry', return_value=baseline) as sample, \
+                 patch('builtins.print') as output:
+                gateway.deploy(SHA, TREE, '123-1')
+                output.assert_any_call('representative_probe baseline=' + expected)
+                output.assert_any_call('representative_probe candidate=' + ('passed' if baseline else 'skipped_not_configured'))
+                self.assertEqual(sample.call_count, 2 if baseline else 1)
 
     def test_workflow_requires_successful_main_check_and_serializes_deploys(self):
         workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
@@ -192,10 +215,11 @@ class GatewayDeployTests(unittest.TestCase):
              patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
              patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
              patch.object(gateway, 'healthy', side_effect=ValueError('health failed')), \
-             patch.object(gateway, 'check_http'):
+             patch.object(gateway, 'check_http'), patch('builtins.print') as output:
             with self.assertRaises(ValueError):
                 gateway.deploy(SHA, TREE, '123-1')
             self.assertTrue(any(call.args[:3] == ('versions', 'deploy', OLD + '@100') for call in run.call_args_list))
+            output.assert_any_call('representative_probe candidate=skipped_precheck_failed')
 
     def test_split_traffic_is_not_replaced(self):
         with patch.object(gateway, 'deployments', return_value=[{'created_on': '2026-01-01', 'versions': [
@@ -242,9 +266,10 @@ class GatewayDeployTests(unittest.TestCase):
         old['annotations'] = {'workers/tag': TREE}
         with patch.object(gateway, 'active_version', return_value=OLD), \
              patch.object(gateway, 'version', return_value=old), \
-             patch.object(gateway, 'run') as run:
+             patch.object(gateway, 'run') as run, patch('builtins.print') as output:
             gateway.deploy(SHA, TREE, '123-1')
             run.assert_not_called()
+            output.assert_any_call('representative_probe baseline=skipped_source_unchanged candidate=skipped_source_unchanged')
 
 
 if __name__ == '__main__':
