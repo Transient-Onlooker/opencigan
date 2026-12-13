@@ -205,6 +205,7 @@
       status = copy('제안을 접수했어요. 내 제보에서 확인할 수 있어요.', 'Suggestion received. You can find it under My submissions.');
       if (stored) { if (!standalone || standaloneSection === 'mine') void refreshOwn(); }
       else {
+        if (standalone) standaloneSection = 'mine';
         advancedOpen = true;
         status = copy('제안은 접수됐어요. 저장 공간이 없거나 브라우저가 저장을 막았어요. 아래에서 ID와 토큰을 복사해 주세요.', 'Suggestion received. Storage is full or unavailable. Copy the ID and token below.');
       }
