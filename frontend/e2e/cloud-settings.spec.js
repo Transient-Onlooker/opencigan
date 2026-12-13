@@ -5,6 +5,7 @@ test.skip(process.env.VITE_CLOUD_SETTINGS_ENABLED !== '1', '클라우드 설정�
 test('encrypted settings can be restored on a second browser and deleted', async ({ browser }) => {
   const school = { id: '1:테스트학교', name: '테스트학교', region: '서울' };
   let document = null;
+  let waitForRead = null, markReadStarted = null;
   const contexts = [];
   async function setup() {
     const context = await browser.newContext({ serviceWorkers: 'block' }); contexts.push(context);
@@ -13,7 +14,10 @@ test('encrypted settings can be restored on a second browser and deleted', async
       const request = route.request();
       const url = new URL(request.url());
       if (url.pathname === '/api/v1/cloud-settings') {
-        if (request.method() === 'GET') return route.fulfill(document ? { json: document } : { status: 404, json: {code:'not_found'} });
+        if (request.method() === 'GET') {
+          if (waitForRead) { markReadStarted(); await waitForRead; }
+          return route.fulfill(document ? { json: document } : { status: 404, json: {code:'not_found'} });
+        }
         if (request.method() === 'PUT') {
           const data = request.postDataJSON();
           if (data.revision !== (document?.revision ?? 0)) return route.fulfill({status:409, json:{code:'conflict'}});
@@ -61,6 +65,20 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
     await expect(second.getByRole('status').filter({hasText:'다른 기기에서 변경'})).toBeVisible();
     await expect(teachers(second)).toBeChecked();
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    let resumeRead;
+    const readStarted = new Promise(resolve => { markReadStarted = resolve; });
+    waitForRead = new Promise(resolve => { resumeRead = resolve; });
+    await second.getByRole('button', {name:'저장된 설정 적용'}).click();
+    await readStarted;
+    await second.getByText('시간표 표시 설정', {exact:true}).click();
+    await teachers(second).uncheck();
+    resumeRead();
+    waitForRead = null;
+    await expect(second.getByRole('status').filter({hasText:'이 기기의 설정이 바뀌었어요'})).toBeVisible();
+    await expect(teachers(second)).not.toBeChecked();
+    await teachers(second).check();
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
