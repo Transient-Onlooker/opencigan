@@ -9,6 +9,7 @@
 
 - [x] **QA8-001 · P1 · 주말 시간표·ICS 복구**: [#506](https://github.com/Transient-Onlooker/opencigan/pull/506)을 배포했다. 주말에 원본이 다음 주로 넘어가면 같은 학교·주차의 검증된 저장본만 최대 72시간 제공한다. 저장본이 없으면 `week_unavailable`과 다음 주 이동을 제공하고, 구독에는 실제 날짜의 다음 주 일정만 한 번 싣는다. 토·일과 월요일 전환을 합성 검사하고 일요일 운영 웹에서 다음 주 이동 및 구독 1·2주 × 교시·요약 날짜 일치를 확인했다. 토요일·자정 실측과 장기 오류 추이는 위 운영 QA에서 계속 확인한다.
 - [x] **QA8-002 · P2 · 클라우드 설정 복원**: [#507](https://github.com/Transient-Onlooker/opencigan/pull/507)에서 같은 학교·학년·반 선택 안내, 화면 내 확인·취소, 적용 전 기기 설정과 서버 리비전 재검사, 성공·실패 안내를 반영했다. Chromium·WebKit에서 합성 자료로 복원과 취소, 변경 충돌, 새로고침 후 유지, 삭제를 검사했다. 배포된 웹앱도 모의 API로 확인했다. 실제 기기 간 동기화와 운영 저장소 충돌 검증은 별도다.
+  - [#519](https://github.com/Transient-Onlooker/opencigan/pull/519): 서버 재확인 중 기기 설정이 바뀌면 복원을 중단하고 양쪽 설정을 덮어쓰지 않는 경로를 Chromium·WebKit에서 합성 데이터로 검증했다. 실제 기기 간 동기화 검증은 별도다.
 - [x] **QA8-003 · P2 · 배포 버전 비교**: [#508](https://github.com/Transient-Onlooker/opencigan/pull/508)의 [운영자용 점검 절차](../operations/version-check.md)로 배포 커밋·시각을 비교하고 소스 일치, 차이, 미확인을 구분한다. 기준 커밋 `0bba437`에서 Pages·Worker·Pi 소스 일치를 확인했다. 공개 상태 API는 변경하지 않았다.
 
 - [ ] **Python 기본 클라이언트의 Cloudflare 403 조사**: 2026-11-18 단일 네트워크에서 공식 도메인과 Pages 기본 도메인의 상태 API가 Python 기본 `urllib` 사용자 에이전트에 HTTP 403 `error code: 1010`을 반환했다. 같은 환경에서 curl 기본 사용자 에이전트와 `python-requests/2.34.2`는 200이었다. 제공 Python 클라이언트가 자체 User-Agent로 식별하도록 수정했다. 일반 `urllib` 호출의 차단 원인과 영향, 여러 외부 네트워크에서의 동작은 추가 확인이 필요하다. Cloudflare 정책 변경 필요성은 아직 확정하지 않았다.
