@@ -158,7 +158,9 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       listingInput.type = 'checkbox';
       listingInput.checked = item.public_listing_enabled === 1;
       listingInput.disabled = item.public_listing_enabled === undefined;
-      listingLabel.append(listingInput, doc.createTextNode(' 승인된 제안 목록에 답변과 이슈 표시'));
+      const listingText = doc.createElement('span');
+      listingText.textContent = '승인된 제안 목록에 답변과 이슈 표시';
+      listingLabel.append(listingInput, listingText);
       article.append(replyLabel, issueLabel, listingLabel, makeButton('공개 답변 저장', () => {
         void mutate(item, 'PATCH', {
           public_response: replyInput.value.trim() || null,
