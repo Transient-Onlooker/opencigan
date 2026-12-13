@@ -327,3 +327,49 @@ test('the installed shell reloads offline and restores each saved week', async (
   await expect(page.getByRole('table').getByText('오프라인 과학')).toBeVisible();
   await expect(page.getByText('이 기기에 저장된 시간표 · 최신 정보가 아닐 수 있어요')).toBeVisible();
 });
+
+test.describe('offline storage migration without a service worker', () => {
+test.use({ serviceWorkers: 'block' });
+  test('fresh next week migrates a verified legacy timetable and wrong-week rows are rejected', async ({ page }) => {
+    const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+    const current = '2026-11-09', next = '2026-11-16';
+    const legacy = {
+      schoolId: school.id, weekStart: current, sourceWeekVerified: true, fetchedAt: '2026-11-09T01:00:00Z',
+      sourceUpdatedAt: null, stale: false,
+      records: [{ grade: 1, class: 1, date: current, period: 1, subject: '이전 저장본 수학', teacher: null, isChanged: false }],
+    };
+    await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
+    await page.addInitScript(({ school, legacy }) => {
+      localStorage.setItem('opensigan-school', JSON.stringify(school));
+      if (!localStorage.getItem('opensigan-offline-timetable-v3')) {
+        localStorage.setItem('opensigan-offline-timetable-v2', JSON.stringify(legacy));
+      }
+    }, { school, legacy });
+    let online = true;
+    await page.route('**/api/v1/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== '/api/v1/timetable') return route.fulfill({ json: { schools: [], meals: [], changes: [] } });
+      if (!online || url.searchParams.get('week') !== next) return route.abort('internetdisconnected');
+      return route.fulfill({ json: { ...legacy, weekStart: next, records: [{ ...legacy.records[0], date: next, subject: '새 저장본 과학' }] } });
+    });
+    const panel = page.locator('#timetable-panel');
+    await page.goto('/');
+    await expect(panel.getByRole('table')).toContainText('이전 저장본 수학');
+    await panel.getByRole('button', { name: '다음 주', exact: true }).click();
+    await expect(panel.getByRole('table')).toContainText('새 저장본 과학');
+    expect(await page.evaluate(() => localStorage.getItem('opensigan-offline-timetable-v2'))).toBeNull();
+    online = false;
+    await panel.getByRole('button', { name: '이번 주로', exact: true }).click();
+    await page.reload();
+    await expect(panel.getByRole('table')).toContainText('이전 저장본 수학');
+    await page.evaluate(() => {
+      const key = 'opensigan-offline-timetable-v3';
+      const entries = JSON.parse(localStorage.getItem(key));
+      entries.find(entry => entry.data.weekStart === '2026-11-09').data.records[0].date = '2026-11-16';
+      localStorage.setItem(key, JSON.stringify(entries));
+    });
+    await page.reload();
+    await expect(panel.getByText('이 학교와 주에 저장된 시간표가 없어요.', { exact: false }).first()).toBeVisible();
+    await expect(panel.getByText('이전 저장본 수학')).toHaveCount(0);
+  });
+});
