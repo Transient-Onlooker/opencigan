@@ -1068,6 +1068,28 @@ test('grade comparison accepts a pasted date in the selected week', async ({ pag
   await expect(page.getByText('비교할 시간표가 없어요')).toBeVisible();
 });
 
+test('today and grade date inputs accept compact pasted dates at mobile width', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit does not complete this native date interaction.');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await mockApi(page);
+  await page.goto('/' + sharedHash(1));
+  const paste = async (input, value) => input.evaluate((element, text) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', text);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  }, value);
+  const panel = page.locator('#timetable-panel');
+  await panel.getByRole('button', { name: '오늘', exact: true }).click();
+  const today = panel.locator('#today-date');
+  await paste(today, '20261110');
+  await expect(today).toHaveValue('2026-11-10');
+  await panel.getByRole('button', { name: '1학년', exact: true }).click();
+  const grade = panel.getByLabel('비교 날짜');
+  await paste(grade, '20261111');
+  await expect(grade).toHaveValue('2026-11-11');
+  await expect(grade).toHaveAttribute('aria-invalid', 'false');
+});
+
 test('meal date validation follows selected language', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(1));
