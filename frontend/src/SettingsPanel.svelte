@@ -13,6 +13,7 @@
   import type { MealAllergyFilter } from './meal-filter';
   import { createPersonalDataBackup, hasPersonalData as hasSavedPersonalData } from './personal-data-backup';
   import { mainLocale } from './main-locale';
+  import { suggestionsEnabled } from './suggestions-config';
   export let view: 'timetable' | 'meals' | 'settings';
   export let school: School | null;
   export let useClassDisplay: boolean;
@@ -64,7 +65,9 @@
   export let toggleMealType: (type: string, checked: boolean) => void;
   export let setAllergenNumbersVisible: (value: boolean) => void;
   export let toggleAllergy: (id: number, checked: boolean) => void;
+  export let openSuggestions: () => boolean;
   let settingsQuery = '';
+  let suggestionSearchError = false;
   let subjectQuery = '';
   let subjectSchool = '';
   $: if ((school?.id ?? '') !== subjectSchool) { subjectSchool = school?.id ?? ''; subjectQuery = ''; }
@@ -160,6 +163,7 @@
   }
   function updateSettingsSearch(query: string) {
     settingsQuery = query;
+    suggestionSearchError = false;
     searchResults = [];
     if (!query.trim()) return;
     for (const panel of settingsContent.querySelectorAll<HTMLDetailsElement>(':scope > details, :scope > details > details')) {
@@ -177,6 +181,13 @@
         if (name && settingsMatch(name, query)) searchResults.push({ name, category, target, panel });
       }
     }
+  }
+  $: suggestionResult = !!settingsQuery.trim() && suggestionsEnabled && settingsMatch('제보 제안 기능 요청 만들어주세요 suggestion feedback', settingsQuery);
+  function openSuggestionResult() {
+    if (!openSuggestions()) { suggestionSearchError = true; return; }
+    settingsQuery = '';
+    searchResults = [];
+    suggestionSearchError = false;
   }
   async function openSearchResult(result: typeof searchResults[number]) {
     settingsQuery = '';
@@ -196,8 +207,9 @@
           <h2 id="settings-title">{$mainLocale === 'en' ? 'Settings' : '설정'}</h2>
           <label class="settings-search">{$mainLocale === 'en' ? 'Search settings' : '설정 검색'}<input type="search" aria-label={$mainLocale === 'en' ? 'Search settings' : '설정 검색'} value={settingsQuery} oninput={(event) => updateSettingsSearch(event.currentTarget.value)} maxlength="60" placeholder={$mainLocale === 'en' ? 'e.g. periods, allergies, backup' : '예: 교시, 알레르기, 백업'} /></label>
           {#if settingsQuery.trim()}
-            {#if searchResults.length}
-              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}</ul>
+            {#if searchResults.length || suggestionResult}
+              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}{#if suggestionResult}<li><button type="button" onclick={openSuggestionResult}><span>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</span><small>{$mainLocale === 'en' ? 'Suggestions' : '제보'}</small></button></li>{/if}</ul>
+              {#if suggestionSearchError}<p role="status">{$mainLocale === 'en' ? 'Suggestions are unavailable. Please try again shortly.' : '제안 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'}</p>{/if}
             {:else}<p role="status">{$mainLocale === 'en' ? 'No matching settings.' : '일치하는 설정이 없어요.'}</p>{/if}
           {/if}
           <div class="settings-cards" bind:this={settingsContent} hidden={!!settingsQuery.trim()}>
