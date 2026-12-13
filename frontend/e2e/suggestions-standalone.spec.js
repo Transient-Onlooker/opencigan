@@ -115,3 +115,69 @@ test('a new suggestion remains available under My submissions after returning', 
   await expect(page.getByText('Synthetic new suggestion', { exact: true })).toBeVisible();
   expect(page.url()).not.toContain(lookupToken);
 });
+
+async function expectUnstoredSubmissionToBeShown(page) {
+  await page.goto('/suggestions.html');
+  await page.locator('.submit input').fill('Synthetic unsaved suggestion');
+  await page.locator('.submit textarea').first().fill('Synthetic lookup details stay visible');
+  await page.locator('.submit button[type="submit"]').click();
+
+  await expect(page.locator('.suggestion-sections button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.author-lookup')).toBeVisible();
+  await expect(page.locator('.author-lookup input').nth(0)).toHaveValue(suggestionId);
+  await expect(page.locator('.author-lookup input[type="password"]')).toHaveValue(lookupToken);
+  await expect(page.locator('.submit input')).toHaveValue('');
+}
+
+test('a successful submission opens My submissions when localStorage rejects credential writes', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
+  await page.addInitScript((key) => {
+    const originalSetItem = Storage.prototype.setItem;
+    Object.defineProperty(Storage.prototype, 'setItem', {
+      configurable: true,
+      value(name, value) {
+        if (name === key) throw new DOMException('Synthetic storage quota failure', 'QuotaExceededError');
+        return originalSetItem.call(this, name, value);
+      },
+    });
+  }, credentialsKey);
+  let submissions = 0;
+  await page.route('**/api/v1/suggestions**', route => {
+    if (route.request().method() === 'POST') {
+      submissions++;
+      return route.fulfill({ status: 201, json: { id: suggestionId, token: lookupToken } });
+    }
+    return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+  });
+
+  await expectUnstoredSubmissionToBeShown(page);
+  expect(submissions).toBe(1);
+});
+
+test('a successful submission opens My submissions when the browser already holds 20 lookup credentials', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
+  await page.addInitScript(({ key, count }) => {
+    const credentials = Array.from({ length: count }, (_, index) => ({
+      id: String(index).padStart(24, '0'),
+      token: String(index).padStart(43, '0'),
+    }));
+    localStorage.setItem(key, JSON.stringify(credentials));
+  }, { key: credentialsKey, count: 20 });
+  let submissions = 0;
+  await page.route('**/api/v1/suggestions**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'POST') {
+      submissions++;
+      return route.fulfill({ status: 201, json: { id: suggestionId, token: lookupToken } });
+    }
+    if (url.pathname !== '/api/v1/suggestions') {
+      const id = url.pathname.split('/').pop();
+      return route.fulfill({ json: { id, title: 'Synthetic saved suggestion', description: 'Synthetic detail', status: 'pending' } });
+    }
+    return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+  });
+
+  await expectUnstoredSubmissionToBeShown(page);
+  expect(submissions).toBe(1);
+});
