@@ -65,9 +65,7 @@
   export let toggleMealType: (type: string, checked: boolean) => void;
   export let setAllergenNumbersVisible: (value: boolean) => void;
   export let toggleAllergy: (id: number, checked: boolean) => void;
-  export let openSuggestions: () => boolean;
   let settingsQuery = '';
-  let suggestionSearchError = false;
   let subjectQuery = '';
   let subjectSchool = '';
   $: if ((school?.id ?? '') !== subjectSchool) { subjectSchool = school?.id ?? ''; subjectQuery = ''; }
@@ -163,7 +161,6 @@
   }
   function updateSettingsSearch(query: string) {
     settingsQuery = query;
-    suggestionSearchError = false;
     searchResults = [];
     if (!query.trim()) return;
     for (const panel of settingsContent.querySelectorAll<HTMLDetailsElement>(':scope > details, :scope > details > details')) {
@@ -183,12 +180,6 @@
     }
   }
   $: suggestionResult = !!settingsQuery.trim() && suggestionsEnabled && settingsMatch('제보 제안 기능 요청 만들어주세요 suggestion feedback', settingsQuery);
-  function openSuggestionResult() {
-    if (!openSuggestions()) { suggestionSearchError = true; return; }
-    settingsQuery = '';
-    searchResults = [];
-    suggestionSearchError = false;
-  }
   async function openSearchResult(result: typeof searchResults[number]) {
     settingsQuery = '';
     searchResults = [];
@@ -208,8 +199,7 @@
           <label class="settings-search">{$mainLocale === 'en' ? 'Search settings' : '설정 검색'}<input type="search" aria-label={$mainLocale === 'en' ? 'Search settings' : '설정 검색'} value={settingsQuery} oninput={(event) => updateSettingsSearch(event.currentTarget.value)} maxlength="60" placeholder={$mainLocale === 'en' ? 'e.g. periods, allergies, backup' : '예: 교시, 알레르기, 백업'} /></label>
           {#if settingsQuery.trim()}
             {#if searchResults.length || suggestionResult}
-              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}{#if suggestionResult}<li><button type="button" onclick={openSuggestionResult}><span>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</span><small>{$mainLocale === 'en' ? 'Suggestions' : '제보'}</small></button></li>{/if}</ul>
-              {#if suggestionSearchError}<p role="status">{$mainLocale === 'en' ? 'Suggestions are unavailable. Please try again shortly.' : '제안 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'}</p>{/if}
+              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}{#if suggestionResult}<li><a href="/suggestions.html"><span>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</span><small>{$mainLocale === 'en' ? 'Suggestions' : '제보'}</small></a></li>{/if}</ul>
             {:else}<p role="status">{$mainLocale === 'en' ? 'No matching settings.' : '일치하는 설정이 없어요.'}</p>{/if}
           {/if}
           <div class="settings-cards" bind:this={settingsContent} hidden={!!settingsQuery.trim()}>
@@ -409,8 +399,9 @@
 .personal-export{margin:16px 0;color:var(--muted);font-size:12px;line-height:1.6}.personal-export button{min-height:44px}
 .settings-search input{min-height:44px;max-width:100%;width:100%;border:1px solid var(--line);padding:8px;background:var(--surface);color:var(--ink)}
 .settings-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.settings-results button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing)}
-.settings-results button:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right;font-size:12px}
+.settings-results button,.settings-results a{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;text-decoration:none;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing)}
+.settings-results button:hover,.settings-results a:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right;font-size:12px}
+.settings-results a:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 @media(max-width:700px){.settings-search input{font-size:16px}}
 .display-settings{margin:0 0 14px;border:1px solid var(--line);padding:0 14px}
 .display-settings summary{min-height:44px;align-content:center;cursor:pointer;font-size:14px;font-weight:650}
