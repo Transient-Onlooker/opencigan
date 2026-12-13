@@ -21,6 +21,23 @@ class FakeLesson:
 
 
 class TimetableTests(unittest.TestCase):
+    def test_cache_diagnostic_detail_is_fixed_and_does_not_expose_exception_text(self):
+        cases = ((timetable.TimetableSourceDateError, 'source_date'),
+                 (timetable.TimetableWeekMismatchError, 'week_mismatch'),
+                 (timetable.TimetablePayloadError, 'payload'),
+                 (RuntimeError, 'unspecified'))
+        for error_type, detail in cases:
+            with self.subTest(detail=detail):
+                cache = cache_module.Cache(retry_delay=0)
+                def fail():
+                    raise error_type('private school and token')
+                with self.assertLogs('opensigan.cache', level='WARNING') as logs:
+                    with self.assertRaises(RuntimeError):
+                        cache.get(('timetable', 'synthetic', '2026-12-14'), fail)
+                self.assertIn('detail=' + detail, logs.output[0])
+                self.assertNotIn('private school and token', logs.output[0])
+                self.assertEqual(cache.observations()['timetable']['lastFailureKind'], 'provider_response')
+
     def test_internal_original_fields_are_optional_and_do_not_change_public_contract(self):
         from types import SimpleNamespace
         lesson = FakeLesson(1, "Math", "Kim", True)

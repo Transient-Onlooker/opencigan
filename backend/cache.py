@@ -10,7 +10,8 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
 from backend.comcigan_proxy import remaining_comcigan_budget
-from backend.timetable import WeekRolledOver
+from backend.timetable import (WeekRolledOver, TimetableSourceDateError,
+                               TimetableWeekMismatchError, TimetablePayloadError)
 
 logger = logging.getLogger("opensigan.cache")
 RESOURCE_TYPES = frozenset(("timetable", "school_search", "neis_school_search", "meals"))
@@ -203,8 +204,11 @@ class Cache:
                                                                "origin": refresh_origin,
                                                                "durationMs": max(0, round((now - started_at) * 1000)),
                                                                "lastFailureAt": observed_at, "lastFailureKind": failure_kind}
-                logger.warning("cache refresh failed resource=%s fallback=%s error_type=%s upstream_http_status=%s cause_type=%s failure_kind=%s",
-                               resource or "other", "stale" if previous_value is not None else "none", type(exc).__name__, status, cause_type, failure_kind)
+                detail = ("source_date" if isinstance(exc, TimetableSourceDateError) else
+                          "week_mismatch" if isinstance(exc, TimetableWeekMismatchError) else
+                          "payload" if isinstance(exc, TimetablePayloadError) else "unspecified")
+                logger.warning("cache refresh failed resource=%s fallback=%s error_type=%s upstream_http_status=%s cause_type=%s failure_kind=%s detail=%s",
+                               resource or "other", "stale" if previous_value is not None else "none", type(exc).__name__, status, cause_type, failure_kind, detail)
                 if previous_value is not None:
                     return output(self._stale(previous_value), "stale")
                 if self.retry_delay > 0:
