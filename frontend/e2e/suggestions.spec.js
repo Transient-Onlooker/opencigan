@@ -33,9 +33,8 @@ test('a timed out submission keeps its draft and saved lookup while search still
       ? [{ id: 'search', title: 'Search result', description: 'Result' }] : [] } });
   });
   try {
-    await page.goto('/?view=settings');
+    await page.goto('/suggestions.html');
     await page.getByLabel('Language / 언어').selectOption('en');
-    await page.getByText('Suggest a feature', { exact: true }).click();
     await page.getByLabel('Title', { exact: true }).fill('Draft title');
     await page.getByLabel('Description', { exact: true }).fill('Draft description');
     await page.evaluate(() => { window.captureSubmissionDeadline = true; });
@@ -52,6 +51,7 @@ test('a timed out submission keeps its draft and saved lookup while search still
     await expect(page.getByRole('button', { name: 'Send suggestion' })).toBeEnabled();
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Draft title');
     await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Draft description');
+    await page.getByRole('button', { name: /My submissions|내 제보/ }).click();
     await expect(page.getByRole('heading', {name: 'Saved suggestion', exact: true })).toBeVisible();
     expect(submissions).toBe(1);
   } finally {
@@ -64,9 +64,8 @@ test('suggestions follow the selected language without translating user content'
   await page.route('**/api/v1/suggestions**', (route) => route.request().method() === 'POST'
     ? route.fulfill({ status: 409, json: { code: 'duplicate_suggestion' } })
     : route.fulfill({ json: { suggestions: [{ id: '1', title: '급식 개선', description: '원본 내용', context: null }], nextCursor: null } }));
-  await page.goto('/?view=settings');
+  await page.goto('/suggestions.html');
   await page.getByLabel('Language / 언어').selectOption('en');
-  await page.getByText('Suggest a feature', { exact: true }).click();
   await expect(page.getByText('급식 개선')).toBeVisible();
   await page.getByLabel('Title', { exact: true }).fill('Example');
   await page.getByLabel('Description', { exact: true }).fill('Example description');
@@ -83,9 +82,9 @@ test('suggestion UI is hidden when the API is disabled', async ({ page }) => {
     requests++;
     await route.fulfill({ status: 503, json: { code: 'suggestions_disabled' } });
   });
-  await page.goto('/?view=settings');
-  await expect(page.locator('#settings-panel')).toBeVisible();
-  await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
+  await page.goto('/suggestions.html');
+  await expect(page.getByRole('status')).toHaveText('제안 기능을 현재 이용할 수 없어요.');
+  await expect(page.locator('.suggestions')).toHaveCount(0);
   await expect.poll(() => requests).toBeGreaterThan(0);
 });
 
@@ -103,8 +102,7 @@ test('enabled suggestions search and submit safely', async ({ page }) => {
     await route.fulfill({ json: { suggestions: [{ id: '1', title: '<img src=x onerror=alert(1)>', description: '공개 제안', context: null, public_response: '<script>unsafe()</script>', issue_url: 'https://github.com/Transient-Onlooker/opencigan/issues/321' }], nextCursor: null } });
   });
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto('/?view=settings');
-  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.goto('/suggestions.html');
   await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
   await expect(page.locator('.suggestions img')).toHaveCount(0);
   await expect(page.getByText('공개 답변: <script>unsafe()</script>', { exact: true })).toBeVisible();
@@ -123,16 +121,20 @@ test('enabled suggestions search and submit safely', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test('enabled build hides the entry when the API is unavailable', async ({ page }) => {
+test('enabled build keeps the settings entry when the API is unavailable', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
-  await page.route('**/api/v1/suggestions**', (route) => route.fulfill({ status: 503, json: { code: 'suggestions_disabled' } }));
-  const response = page.waitForResponse((res) => res.url().includes('/api/v1/suggestions'));
+  let requests = 0;
+  await page.route('**/api/v1/suggestions**', route => { requests++; return route.fulfill({ status: 503, json: { code: 'suggestions_disabled' } }); });
   await page.goto('/?view=settings');
-  await response;
   await expect(page.locator('#settings-panel')).toBeVisible();
-  await expect(page.getByText('만들어주세요', { exact: true })).toHaveCount(0);
+  const entry = page.locator('a[href="/suggestions.html"]');
+  await expect(entry).toBeVisible();
+  await expect.poll(() => requests).toBe(0);
+  await entry.click();
+  await expect(page).toHaveURL(/\/suggestions\.html$/);
+  await expect(page.getByRole('status')).toBeVisible();
+  await expect.poll(() => requests).toBeGreaterThan(0);
 });
-
 test('more results keep the submitted keyword until a new search is applied', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Explicitly disabled build does not probe');
   const requests = [];
@@ -143,8 +145,7 @@ test('more results keep the submitted keyword until a new search is applied', as
     const suggestions = q ? [{ id: `${q}-${cursor}`, title: `${q} ${cursor ? '다음' : '첫'} 결과`, description: '합성 자료' }] : [];
     return route.fulfill({ json: { suggestions, nextCursor: q === '급식' && !cursor ? '20' : null } });
   });
-  await page.goto('/?view=settings');
-  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.goto('/suggestions.html');
   const query = page.getByLabel('공개 제안 검색');
   const search = page.getByRole('button', { name: '검색', exact: true });
   await query.fill('급식');
@@ -171,10 +172,10 @@ for (const initialFailure of ['503', 'network']) {
       }
       return route.fulfill({ json: { suggestions: [{ id: 'a'.repeat(24), title: '복구 후 제안', description: '합성 자료' }], nextCursor: null } });
     });
-    await page.goto('/?view=settings');
-    await page.getByText('만들어주세요', { exact: true }).click();
+    await page.goto('/suggestions.html');
     await expect(page.getByRole('alert', { name: '' }).filter({ hasText: '공개 제안 목록을 불러오지 못했어요.' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '내 제보', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '공개 제안' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.author-lookup')).toBeHidden();
     await expect(page.getByText('공개된 제안이 없어요.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '목록 다시 불러오기' }).click();
     await expect(page.getByText('복구 후 제안', { exact: true })).toBeVisible();
@@ -192,8 +193,7 @@ test('submits a 2000-character Korean suggestion and preserves the draft after H
     posted = route.request().postDataJSON();
     return route.fulfill({ status: 413, json: { code: 'payload_too_large' } });
   });
-  await page.goto('/?view=settings');
-  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.goto('/suggestions.html');
   await page.getByLabel('제목', { exact: true }).fill('입력 검증');
   const body = page.getByLabel('내용', { exact: true });
   await body.fill(description);
@@ -220,9 +220,8 @@ test('submitter can retain credentials and privately retrieve public status and 
     }
     return route.fulfill({ json: { suggestions: [], nextCursor: null } });
   });
-  await page.goto('/?view=settings');
+  await page.goto('/suggestions.html');
   await page.getByLabel('Language / 언어').selectOption('en');
-  await page.getByText('Suggest a feature', { exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Status request');
   await page.getByLabel('Description', { exact: true }).fill('Please review');
   await page.getByRole('button', { name: 'Send suggestion' }).click();
@@ -232,7 +231,7 @@ test('submitter can retain credentials and privately retrieve public status and 
   expect(await page.evaluate(() => JSON.stringify(performance.getEntriesByType('resource').map((entry) => entry.name)))).not.toContain(token);
 
   await page.reload();
-  await page.getByText('Suggest a feature', { exact: true }).click();
+  await page.getByRole('button', { name: 'My submissions' }).click();
   await expect(page.locator('.own-status')).toContainText('Approved');
   await page.getByText('Copy or restore lookup details', { exact: true }).click();
   await page.getByLabel('Suggestions saved in this browser').selectOption(id);
@@ -273,12 +272,12 @@ test('storage failure leaves credentials manually recoverable and rejects unsafe
     }
     return route.fulfill({ json: { suggestions: [], nextCursor: null } });
   });
-  await page.goto('/?view=settings');
+  await page.goto('/suggestions.html');
   await page.getByLabel('Language / 언어').selectOption('en');
-  await page.getByText('Suggest a feature', { exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Manual lookup');
   await page.getByLabel('Description', { exact: true }).fill('Keep these details');
   await page.getByRole('button', { name: 'Send suggestion' }).click();
+  await page.getByRole('button', { name: /My submissions|내 제보/ }).click();
   await expect(page.locator('.author-lookup')).toContainText('Browser storage is unavailable');
   await expect(page.getByLabel('Suggestion ID')).toHaveValue(id);
   await expect(page.getByLabel('Lookup token')).toHaveValue(token);
@@ -305,19 +304,21 @@ test('keeps both migrated and newly submitted lookups in a new tab and supports 
     if (request.headers().authorization !== `Bearer ${entry.token}`) return route.fulfill({ status: 401 });
     return route.fulfill({ json: { id, status: 'pending', title: entry === first ? '첫 제안' : '두 번째 제안' } });
   });
-  await page.goto('/?view=settings');
-  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.goto('/suggestions.html');
+  await page.getByRole('button', { name: /My submissions|내 제보/ }).click();
   await expect(page.getByRole('heading', { name: '첫 제안' })).toBeVisible();
   expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
+  await page.getByRole('button', { name: '공개 제안' }).click();
   await page.getByLabel('제목', { exact: true }).fill('다음 개선');
   await page.getByLabel('내용', { exact: true }).fill('두 번째 제안 접수');
   await page.getByRole('button', { name: '제안 보내기' }).click();
+  await page.getByRole('button', { name: /My submissions|내 제보/ }).click();
   await expect(page.getByRole('heading', { name: '두 번째 제안' })).toBeVisible();
   await page.close();
   page = await context.newPage();
-  await page.goto('/?view=settings');
+  await page.goto('/suggestions.html');
   expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
-  await page.getByText('만들어주세요', { exact: true }).click();
+  await page.getByRole('button', { name: /My submissions|내 제보/ }).click();
   await expect(page.getByRole('heading', { name: '첫 제안' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '두 번째 제안' })).toBeVisible();
   await page.getByRole('button', { name: '두 번째 제안 조회 정보 지우기' }).click();
