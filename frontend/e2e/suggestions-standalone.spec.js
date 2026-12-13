@@ -132,9 +132,8 @@ async function expectUnstoredSubmissionToBeShown(page) {
 test('a successful submission opens My submissions when localStorage rejects credential writes', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
   await page.addInitScript((key) => {
-    const storage = window.localStorage;
     const originalSetItem = Storage.prototype.setItem;
-    Object.defineProperty(storage, 'setItem', {
+    Object.defineProperty(Storage.prototype, 'setItem', {
       configurable: true,
       value(name, value) {
         if (name === key) throw new DOMException('Synthetic storage quota failure', 'QuotaExceededError');
