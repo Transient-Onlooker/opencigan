@@ -145,8 +145,22 @@ class SuggestionStoreTests(unittest.TestCase):
         self.assertIn("reviewer_note", columns)
         self.assertIn("public_response", columns)
         self.assertIn("issue_url", columns)
+        self.assertIn("public_listing_enabled", columns)
         row = migrated.admin_update_public("legacy", public_response="new public text")
         self.assertEqual(row["public_response"], "new public text")
+        self.assertEqual(row["public_listing_enabled"], 0)
+
+    def test_existing_approved_author_reply_stays_private_after_upgrade(self):
+        created = self.store.create("existing", "report")
+        self.store.admin_transition(created["id"], "approved")
+        self.store.admin_update_public(created["id"], public_response="author-only reply")
+        with closing(sqlite3.connect(self.store.path)) as db:
+            db.execute("ALTER TABLE suggestions DROP COLUMN public_listing_enabled")
+            db.commit()
+        migrated = SuggestionStore(self.store.path)
+        public = migrated.search_approved()["suggestions"][0]
+        self.assertIsNone(public["public_response"])
+        self.assertEqual(migrated.get_own(created["id"], created["token"])["public_response"], "author-only reply")
 
     def test_public_field_length_limits(self):
         created = self.store.create("length limits", "report")
@@ -229,6 +243,14 @@ class SuggestionStoreTests(unittest.TestCase):
 
         self.store.admin_transition(res1["id"], "approved")
         self.store.admin_transition(res3["id"], "rejected")
+        self.store.admin_update_public(res1["id"], public_response="author only", issue_url="https://github.com/Transient-Onlooker/opencigan/issues/321")
+        self.assertIsNone(self.store.search_approved()["suggestions"][0]["public_response"])
+        self.store.admin_update_public(res1["id"], public_listing_enabled=True)
+        public = self.store.search_approved()["suggestions"][0]
+        self.assertEqual(public["public_response"], "author only")
+        self.assertNotIn("reviewer_note", public)
+        self.store.admin_update_public(res1["id"], public_response="edited")
+        self.assertIsNone(self.store.search_approved()["suggestions"][0]["public_response"])
 
         search_all = self.store.search_approved()
         titles = [item["title"] for item in search_all["suggestions"]]

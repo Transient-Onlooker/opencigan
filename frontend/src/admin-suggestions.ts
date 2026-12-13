@@ -15,6 +15,7 @@ interface Suggestion {
   reviewer_note: string | null;
   public_response: string | null;
   issue_url: string | null;
+  public_listing_enabled?: number;
 }
 
 interface SuggestionPage {
@@ -46,6 +47,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   let disposed = false;
   let preservesReviewerNote = false;
   const drafts = new Map<string, Partial<Record<DraftField, string>>>();
+  const listingDrafts = new Map<string, boolean>();
   const controllers = new Set<AbortController>();
   const doc = container.ownerDocument;
 
@@ -152,10 +154,20 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       bindDraft(item, 'issue_url', issueInput);
       issueInput.setAttribute('aria-label', `${item.title} 공개 이슈 주소`);
       issueLabel.append(issueInput);
-      article.append(replyLabel, issueLabel, makeButton('공개 답변 저장', () => {
+      const listingLabel = doc.createElement('label');
+      const listingInput = doc.createElement('input');
+      listingInput.type = 'checkbox';
+      listingInput.checked = listingDrafts.get(item.id) ?? item.public_listing_enabled === 1;
+      listingInput.disabled = item.public_listing_enabled === undefined;
+      listingInput.addEventListener('change', () => listingDrafts.set(item.id, listingInput.checked));
+      const listingText = doc.createElement('span');
+      listingText.textContent = '승인된 제안 목록에 답변과 이슈 표시';
+      listingLabel.append(listingInput, listingText);
+      article.append(replyLabel, issueLabel, listingLabel, makeButton('공개 답변 저장', () => {
         void mutate(item, 'PATCH', {
           public_response: replyInput.value.trim() || null,
           issue_url: issueInput.value.trim() || null,
+          ...(item.public_listing_enabled === undefined ? {} : { public_listing_enabled: listingInput.checked }),
         }, '공개 답변을 저장했습니다.');
       }));
 
@@ -255,7 +267,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     await mutate(item, 'DELETE', undefined, t('제안을 삭제했습니다.', 'Suggestion deleted.'));
   }
 
-  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: (Partial<Record<DraftField, string | null>> & { status?: SuggestionStatus; merged_into?: string }) | undefined, success: string) {
+  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: (Partial<Record<DraftField, string | null>> & { status?: SuggestionStatus; merged_into?: string; public_listing_enabled?: boolean }) | undefined, success: string) {
     if (busy || disposed) return;
     busy = true;
     statusSelect.disabled = true;
@@ -273,8 +285,11 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       });
       if (!response.ok) throw new Error(response.status === 401 ? t('관리자 토큰을 확인해 주세요.', 'Check the administrator token.') : response.status === 404 ? t('제안을 찾을 수 없습니다.', 'Suggestion not found.') : response.status === 400 ? t('상태 변경 조건을 확인해 주세요.', 'Check the requirements for this change.') : t(`변경을 저장하지 못했습니다. (${response.status})`, `Could not save changes. (${response.status})`));
       if (disposed || controller.signal.aborted) return;
-      if (method === 'DELETE') drafts.delete(item.id);
-      else if (payload) clearSavedDrafts(item.id, payload);
+      if (method === 'DELETE') { drafts.delete(item.id); listingDrafts.delete(item.id); }
+      else if (payload) {
+        clearSavedDrafts(item.id, payload);
+        if (payload.public_listing_enabled === listingDrafts.get(item.id)) listingDrafts.delete(item.id);
+      }
       state.textContent = success;
       shouldReload = true;
     } catch (error) {

@@ -156,11 +156,37 @@ test('edits and clears the reporter-visible response without sending the interna
   assert.deepEqual(JSON.parse(patch.options.body), { public_response: '새 답변', issue_url: null });
 });
 
+test('public listing is disabled for old servers and requires an explicit choice on new servers', async () => {
+  for (const available of [false, true]) {
+    const calls = [];
+    const fetchImpl = async (url, options) => {
+      calls.push({ url, options });
+      return options.method === 'PATCH' ? response(200, {}) : response(200, {
+        suggestions: [suggestion(available ? { public_listing_enabled: 0 } : {})], nextCursor: null,
+      });
+    };
+    const mount = await loadModule(fetchImpl);
+    const doc = createDocument();
+    const container = new Element('div', doc);
+    mount(container, 'admin-secret', '');
+    await settle();
+    const toggle = descendants(container, el => el.tagName === 'input' && el.type === 'checkbox')[0];
+    assert.equal(toggle.disabled, !available);
+    assert.equal(toggle.checked, false);
+    if (available) toggle.checked = true;
+    buttonWithText(container, '공개 답변 저장').dispatch('click');
+    await settle();
+    const payload = JSON.parse(calls.find(call => call.options.method === 'PATCH').options.body);
+    if (available) assert.equal(payload.public_listing_enabled, true);
+    else assert.equal('public_listing_enabled' in payload, false);
+  }
+});
+
 test('saving a reply preserves the current page and unsaved edits and only clears an explicitly emptied note', async () => {
   const calls = [];
   const first = suggestion({ title: '첫 제안' });
   const target = suggestion({ id: 'b'.repeat(24), title: '저장할 제안', reviewer_note: '관리자 메모' });
-  const other = suggestion({ id: 'c'.repeat(24), title: '나중에 저장할 제안' });
+  const other = suggestion({ id: 'c'.repeat(24), title: '나중에 저장할 제안', public_listing_enabled: 0 });
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
     if (options.method === 'PATCH') {
@@ -182,10 +208,14 @@ test('saving a reply preserves the current page and unsaved edits and only clear
     field(label).value = value;
     field(label).dispatch('input');
   }
+  const checkbox = () => descendants(container, el => el.tagName === 'input' && el.type === 'checkbox')[1];
+  checkbox().checked = true;
+  checkbox().dispatch('change');
   buttonWithText(container, '공개 답변 저장').dispatch('click');
   await settle();
   assert.match(calls.at(-1).url, /cursor=51/);
   assert.equal(field('나중에 저장할 제안 공개 답변').value, '작성 중');
+  assert.equal(checkbox().checked, true);
   assert.equal(field('저장할 제안 검토 메모').value, '관리자 메모');
   assert.equal(buttonWithText(container, '이전 페이지').hidden, false);
   buttonWithText(container, '승인').dispatch('click');

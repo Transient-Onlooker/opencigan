@@ -5,7 +5,7 @@
   import { localizeStatus } from './main-messages';
   import { credentialKey, credentialLimit, isCredential, migrateCredentials, readCredentials, writeCredentials, type SavedCredential } from './suggestion-credentials';
 
-  type Suggestion = { id: string; title: string; description: string; context: string | null };
+  type Suggestion = { id: string; title: string; description: string; context: string | null; public_response?: string | null; issue_url?: string | null };
   type OwnSuggestion = {
     id: string; title: string; description: string; context: string | null;
     status: 'pending' | 'approved' | 'rejected' | 'merged' | string;
@@ -306,7 +306,7 @@
         <button type="button" onclick={() => search()} disabled={searchBusy}>{copy('목록 다시 불러오기', 'Reload suggestions')}</button>
       {/if}
       {#if suggestions.length}
-        <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}</li>{/each}</ul>
+        <ul>{#each suggestions as item (item.id)}<li><strong>{item.title}</strong><p>{item.description}</p>{#if item.context}<small>{item.context}</small>{/if}{#if item.public_response}<p>{copy('공개 답변', 'Public response')}: {item.public_response}</p>{/if}{#if validIssueUrl(item.issue_url)}<a href={validIssueUrl(item.issue_url) ?? ''} target="_blank" rel="noopener noreferrer">{copy('관련 이슈 보기', 'View related issue')}</a>{/if}</li>{/each}</ul>
         {#if cursor}<button type="button" onclick={() => search(true)} disabled={searchBusy}>{copy('더 보기', 'Load more')}</button>{/if}
       {:else if listLoaded && !listLoadFailed}<p>{copy('공개된 제안이 없어요.', 'No public suggestions.')}</p>{/if}
       <form class="submit" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
