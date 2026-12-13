@@ -115,8 +115,30 @@ test('shared class stays pending when this week is unavailable and is verified a
   await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
   await page.reload();
-  await page.getByRole('button', { name: '다음 주 보기' }).click();
   await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+});
+
+test('saved school is replaced only after a shared class is verified in the next available week', async ({ page }) => {
+  const savedSchool = { id: '3:기존고등학교', name: '기존고등학교', region: '서울' };
+  await page.clock.setFixedTime(new Date('2026-11-15T02:00:00Z'));
+  await page.addInitScript(saved => {
+    localStorage.setItem('opensigan-school', JSON.stringify(saved));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '1');
+  }, savedSchool);
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/schools') return route.fulfill({ json: { schools: [school], stale: false } });
+    if (url.pathname === '/api/v1/timetable') {
+      if (url.searchParams.get('week') === week) return route.fulfill({ status: 404, json: { code: 'week_unavailable' } });
+      return route.fulfill({ json: { ...timetable, weekStart: '2026-11-16', records: timetable.records.map(r => ({ ...r, date: '2026-11-16' })) } });
+    }
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/' + shortSharedHash());
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('opensigan-school')).id)).toBe(school.id);
 });
 
 test('a fresh compact link shows loading before the school lookup finishes', async ({ page }) => {
