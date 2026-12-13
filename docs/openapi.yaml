@@ -1650,7 +1650,8 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503':
-          description: History storage is disabled or temporarily unavailable.
+          description: History storage is disabled or temporarily unavailable. Retry-After is present when the service is overloaded.
+          headers: { Retry-After: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1669,7 +1670,7 @@ paths:
         '304': { description: Feed unchanged; no response body, headers: { ETag: { schema: { type: string } } } }
         '400': { description: Invalid request; no response body. }
         '429': { description: Rate limit exceeded; no response body, headers: { Retry-After: { schema: { type: string } } } }
-        '503': { description: History is unavailable; no response body. }
+        '503': { description: History is unavailable; no response body. Retry-After is present when the service is overloaded., headers: { Retry-After: { schema: { type: string } } } }
   /api/v1/timetable/history:
     get:
       tags: [History]
@@ -1717,7 +1718,8 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503':
-          description: History storage is disabled or temporarily unavailable.
+          description: History storage is disabled or temporarily unavailable. Retry-After is present when the service is overloaded.
+          headers: { Retry-After: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1736,7 +1738,7 @@ paths:
         '400': { description: Invalid request; no response body. }
         '404': { description: Resource not found; no response body. }
         '429': { description: Rate limit exceeded; no response body, headers: { Retry-After: { schema: { type: string } } } }
-        '503': { description: History is unavailable; no response body. }
+        '503': { description: History is unavailable; no response body. Retry-After is present when the service is overloaded., headers: { Retry-After: { schema: { type: string } } } }
 components:
   securitySchemes:
     SuggestionAuthor:

@@ -628,6 +628,27 @@ class OpenApiContractTests(unittest.TestCase):
                 self.assert_json_response(path, status, headers, body)
                 self.assertEqual(json.loads(body), examples[example]["value"])
 
+    def test_history_get_and_head_document_overload_retry(self):
+        from backend.app import make_app
+        from unittest.mock import patch
+        for path in ('/api/v1/timetable/history', '/api/v1/timetable/history.rss'):
+            for method in ('GET', 'HEAD'):
+                with self.subTest(path=path, method=method):
+                    response = self.spec['paths'][path][method.lower()]['responses']['503']
+                    self.assertIn('Retry-After', response['headers'])
+                    captured = []
+                    app = make_app(cache_instance=self.cache)
+                    with patch('backend.app.shutter.check', return_value=(False, 12)):
+                        body = b''.join(app({'REQUEST_METHOD': method, 'PATH_INFO': path,
+                                             'QUERY_STRING': ''},
+                                            lambda status, headers: captured.append((status, dict(headers)))))
+                    self.assertEqual(captured[0][0], '503 Service Unavailable')
+                    self.assertEqual(captured[0][1]['Retry-After'], '12')
+                    if method == 'HEAD':
+                        self.assertEqual(body, b'')
+                    else:
+                        self.assertEqual(json.loads(body)['code'], 'service_overloaded')
+
     def test_webhook_create_unavailable_responses_match_documented_examples(self):
         path = "/api/v1/webhooks"
         examples = self.spec["paths"][path]["post"]["responses"]["503"]["content"]["application/json"]["examples"]
