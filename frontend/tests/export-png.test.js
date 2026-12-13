@@ -242,6 +242,17 @@ test('createTimetablePng handles empty periods and multiple lessons without thro
   assert.ok(filledTexts.includes('인공지능 수학'));
   assert.ok(filledTexts.includes('심화 정보통신'));
   filledTexts.length = 0;
+  const teacher = await sandbox.exports.createTimetablePng({ ...multiOptions, view: 'teacher', teacherName: '이순신', records: [
+    { ...multipleLessons[0], grade: 2, class: 11, subject: '아주 길고 구체적인 교사 담당 과목 이름' },
+    { ...multipleLessons[0], grade: 2, class: 12, subject: '교사 담당 두 번째 학급' },
+    { ...multipleLessons[1], subject: '다른 교사 과목' },
+  ] });
+  assert.match(teacher.filename, /이순신.*teacher/);
+  assert.ok(filledTexts.includes('2학년 11반'));
+  assert.ok(filledTexts.includes('2학년 12반'));
+  assert.ok(filledTexts.join('').replaceAll(/\s/g, '').includes('아주길고구체적인교사담당과목이름'));
+  assert.ok(!filledTexts.includes('다른 교사 과목'));
+  filledTexts.length = 0;
   await sandbox.exports.createTimetablePng({ ...multiOptions, locale: 'en' });
   assert.ok(filledTexts.includes('Period'));
   assert.ok(filledTexts.includes('인공지능 수학'));
