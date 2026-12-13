@@ -99,6 +99,26 @@ test('new profile restores a legacy shared link and keeps it on reload', async (
   await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
 });
 
+test('shared class stays pending when this week is unavailable and is verified against next week', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-15T02:00:00Z'));
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/schools') return route.fulfill({ json: { schools: [school], stale: false } });
+    if (url.pathname === '/api/v1/timetable') {
+      if (url.searchParams.get('week') === week) return route.fulfill({ status: 404, json: { code: 'week_unavailable' } });
+      return route.fulfill({ json: { ...timetable, weekStart: '2026-11-16', records: timetable.records.map(r => ({ ...r, date: '2026-11-16' })) } });
+    }
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/' + shortSharedHash());
+  await page.getByRole('button', { name: '다음 주 보기' }).click();
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
+  await page.reload();
+  await page.getByRole('button', { name: '다음 주 보기' }).click();
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+});
+
 test('a fresh compact link shows loading before the school lookup finishes', async ({ page }) => {
   let releaseSearch;
   await mockApi(page, new Promise((resolve) => { releaseSearch = resolve; }));

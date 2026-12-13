@@ -105,6 +105,7 @@
   let timetableDateError = '';
   let sharedClassState = '';
   let pendingSharedClass: PendingSharedClass | null = null;
+  let pendingSharedUnavailableWeek = false;
   let sharedCandidateRequest: AbortSignal | null = null;
   let sharedSchoolChecking = typeof window !== 'undefined' && inspectSharedClass(window.location?.hash ?? '').status === 'valid';
   const sharedSelection = createSharedSelectionSession((state) => { pendingSharedClass = state.pending; sharedSchoolChecking = state.checking; });
@@ -596,6 +597,7 @@
     schoolSearchSession.find(() => schoolQuery, searchSchools, errorText);
   }
   function cancelSharedSelection() {
+    pendingSharedUnavailableWeek = false;
     sharedCandidateRequest = null;
     sharedSelection.cancel();
     sharedClassState = '';
@@ -711,6 +713,11 @@
       now: () => Date.now(), storage: () => localStorage,
       current: () => ({ schoolId: school?.id, week }), fetch: getTimetable,
       validate: ensureAvailableClass, classError: () => classError, errorText,
+      deferValidation: (error) => {
+        const unavailable = !!pendingSharedClass && !!error && typeof error === 'object' && 'code' in error && error.code === 'week_unavailable';
+        pendingSharedUnavailableWeek = unavailable;
+        return unavailable;
+      },
       onSuccess: (data) => {
         if (tableRefreshState === '갱신 중') {
           timetableCheckedAt = new Date().toISOString();
@@ -765,7 +772,7 @@
     timetableDateError = '';
     refreshCalendar(false); const next = addDays(week, delta * 7);
     if (next < current || next > addDays(current, 7)) return;
-    if (next !== week) cancelSharedSelection();
+    if (next !== week && !(pendingSharedClass && pendingSharedUnavailableWeek && next === addDays(current, 7))) cancelSharedSelection();
     tableRefreshState = ''; exportState = ''; selectionState.update({ week: next }); selectedDay = week === current ? today : week; loadTimetable(false, true);
   }
   function currentWeek() { timetableDateError = ''; refreshCalendar(false); const preserve = week === current; tableRefreshState = ''; if (!preserve) cancelSharedSelection(); selectionState.update({ week: current }); selectedDay = today; loadTimetable(preserve); }
