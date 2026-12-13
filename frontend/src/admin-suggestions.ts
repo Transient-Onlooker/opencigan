@@ -15,6 +15,7 @@ interface Suggestion {
   reviewer_note: string | null;
   public_response: string | null;
   issue_url: string | null;
+  public_listing_enabled?: number;
 }
 
 interface SuggestionPage {
@@ -152,10 +153,17 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       bindDraft(item, 'issue_url', issueInput);
       issueInput.setAttribute('aria-label', `${item.title} 공개 이슈 주소`);
       issueLabel.append(issueInput);
-      article.append(replyLabel, issueLabel, makeButton('공개 답변 저장', () => {
+      const listingLabel = doc.createElement('label');
+      const listingInput = doc.createElement('input');
+      listingInput.type = 'checkbox';
+      listingInput.checked = item.public_listing_enabled === 1;
+      listingInput.disabled = item.public_listing_enabled === undefined;
+      listingLabel.append(listingInput, doc.createTextNode(' 승인된 제안 목록에 답변과 이슈 표시'));
+      article.append(replyLabel, issueLabel, listingLabel, makeButton('공개 답변 저장', () => {
         void mutate(item, 'PATCH', {
           public_response: replyInput.value.trim() || null,
           issue_url: issueInput.value.trim() || null,
+          ...(item.public_listing_enabled === undefined ? {} : { public_listing_enabled: listingInput.checked }),
         }, '공개 답변을 저장했습니다.');
       }));
 
@@ -255,7 +263,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     await mutate(item, 'DELETE', undefined, t('제안을 삭제했습니다.', 'Suggestion deleted.'));
   }
 
-  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: (Partial<Record<DraftField, string | null>> & { status?: SuggestionStatus; merged_into?: string }) | undefined, success: string) {
+  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: (Partial<Record<DraftField, string | null>> & { status?: SuggestionStatus; merged_into?: string; public_listing_enabled?: boolean }) | undefined, success: string) {
     if (busy || disposed) return;
     busy = true;
     statusSelect.disabled = true;

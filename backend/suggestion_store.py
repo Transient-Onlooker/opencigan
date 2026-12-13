@@ -154,6 +154,8 @@ class SuggestionStore:
                 columns.add("public_response")
             if "issue_url" not in columns:
                 db.execute("ALTER TABLE suggestions ADD COLUMN issue_url TEXT")
+            if "public_listing_enabled" not in columns:
+                db.execute("ALTER TABLE suggestions ADD COLUMN public_listing_enabled INTEGER NOT NULL DEFAULT 0")
             db.execute("COMMIT")
         except BaseException:
             db.execute("ROLLBACK")
@@ -274,7 +276,9 @@ class SuggestionStore:
             where = "WHERE " + " AND ".join(conditions)
             params.append(limit + 1)
             rows = db.execute(
-                "SELECT rowid, id, title, description, context, created_at"
+                "SELECT rowid, id, title, description, context, created_at,"
+                " CASE WHEN public_listing_enabled=1 THEN public_response END AS public_response,"
+                " CASE WHEN public_listing_enabled=1 THEN issue_url END AS issue_url"
                 " FROM suggestions " + where
                 + " ORDER BY rowid DESC LIMIT ?",
                 params,
@@ -285,7 +289,8 @@ class SuggestionStore:
         items = [
             {"id": r["id"], "title": r["title"],
              "description": r["description"], "context": r["context"],
-             "createdAt": r["created_at"]}
+             "createdAt": r["created_at"], "public_response": r["public_response"],
+             "issue_url": r["issue_url"]}
             for r in rows
         ]
         next_cursor = str(rows[-1]["rowid"]) if has_more and rows else None
@@ -320,7 +325,7 @@ class SuggestionStore:
             rows = db.execute(
                 "SELECT rowid, id, title, description, context, status,"
                 " created_at, reviewed_at, merged_into, reviewer_note"
-                ", public_response, issue_url"
+                ", public_response, issue_url, public_listing_enabled"
                 " FROM suggestions " + where
                 + " ORDER BY substr(created_at, 1, length(created_at) - 6) DESC, rowid DESC LIMIT ?",
                 params,
@@ -428,7 +433,7 @@ class SuggestionStore:
             result = db.execute(
                 "SELECT id, title, description, context, status,"
                 " created_at, reviewed_at, merged_into, reviewer_note,"
-                " public_response, issue_url"
+                " public_response, issue_url, public_listing_enabled"
                 " FROM suggestions WHERE id=?",
                 (identifier,),
             ).fetchone()
@@ -452,7 +457,7 @@ class SuggestionStore:
         return clean
 
     def admin_update_public(self, identifier, *, public_response=_UNSET,
-                            issue_url=_UNSET):
+                            issue_url=_UNSET, public_listing_enabled=_UNSET):
         """Set or clear public-only fields without changing review status.
 
         Omitted fields are retained; null or an empty string clears a field.
@@ -469,6 +474,14 @@ class SuggestionStore:
         if issue_url is not _UNSET:
             updates.append("issue_url=?")
             values.append(self._clean_issue_url(issue_url))
+        if public_listing_enabled is not _UNSET:
+            if type(public_listing_enabled) is not bool:
+                raise ValueError("public_listing_enabled must be boolean")
+            updates.append("public_listing_enabled=?")
+            values.append(int(public_listing_enabled))
+        elif public_response is not _UNSET or issue_url is not _UNSET:
+            # Content changes require a fresh explicit publication decision.
+            updates.append("public_listing_enabled=0")
         if not updates:
             raise ValueError("at least one public field is required")
 
@@ -491,7 +504,7 @@ class SuggestionStore:
             result = db.execute(
                 "SELECT id, title, description, context, status,"
                 " created_at, reviewed_at, merged_into, reviewer_note,"
-                " public_response, issue_url FROM suggestions WHERE id=?",
+                " public_response, issue_url, public_listing_enabled FROM suggestions WHERE id=?",
                 (identifier,),
             ).fetchone()
         return dict(result) if result else None

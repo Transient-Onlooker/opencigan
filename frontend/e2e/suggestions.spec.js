@@ -100,13 +100,16 @@ test('enabled suggestions search and submit safely', async ({ page }) => {
         : { status: 201, json: { id: 'a'.repeat(24), token: 'b'.repeat(43) } });
     }
     if (new URL(route.request().url()).searchParams.get('q') === '검색어') searched = true;
-    await route.fulfill({ json: { suggestions: [{ id: '1', title: '<img src=x onerror=alert(1)>', description: '공개 제안', context: null }], nextCursor: null } });
+    await route.fulfill({ json: { suggestions: [{ id: '1', title: '<img src=x onerror=alert(1)>', description: '공개 제안', context: null, public_response: '<script>unsafe()</script>', issue_url: 'https://github.com/Transient-Onlooker/opencigan/issues/321' }], nextCursor: null } });
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/?view=settings');
   await page.getByText('만들어주세요', { exact: true }).click();
   await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
   await expect(page.locator('.suggestions img')).toHaveCount(0);
+  await expect(page.getByText('공개 답변: <script>unsafe()</script>', { exact: true })).toBeVisible();
+  await expect(page.locator('.suggestions script')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '관련 이슈 보기' })).toHaveAttribute('href', 'https://github.com/Transient-Onlooker/opencigan/issues/321');
   await page.getByLabel('공개 제안 검색').fill('검색어');
   await expect(page.getByRole('button', { name: '검색', exact: true }).locator('svg')).toHaveAttribute('aria-hidden', 'true');
   await page.getByRole('button', { name: '검색', exact: true }).click();

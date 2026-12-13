@@ -163,6 +163,8 @@ paths:
                         title: { type: string }
                         description: { type: string }
                         context: { type: [string, 'null'] }
+                        public_response: { type: [string, 'null'], description: Present only when an administrator enables public listing. }
+                        issue_url: { type: [string, 'null'], description: Present only when an administrator enables public listing. }
                         createdAt: { type: string, format: date-time }
                   nextCursor: { type: [string, 'null'] }
         '400':
@@ -322,6 +324,7 @@ paths:
                 reviewer_note: { type: [string, 'null'], description: Review note at most 500 characters after trimming. Omit to keep it or send null to clear it. }
                 public_response: { type: [string, 'null'], maxLength: 750, description: Reply visible to the author; null clears it. }
                 issue_url: { type: [string, 'null'], maxLength: 500, description: Public GitHub issue URL; null clears it. }
+                public_listing_enabled: { type: boolean, description: Explicitly permit displaying the reply and issue on approved public suggestions. }
       responses:
         '200':
           description: Updated suggestion.
@@ -1793,6 +1796,7 @@ components:
         reviewed_at: { type: [string, 'null'], format: date-time }
         merged_into: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{24}$' }
         reviewer_note: { type: [string, 'null'] }
+        public_listing_enabled: { type: integer, enum: [0, 1] }
         public_response: { type: [string, 'null'] }
         issue_url: { type: [string, 'null'] }
     AccessAnomalyReview:

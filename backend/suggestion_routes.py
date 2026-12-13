@@ -327,7 +327,7 @@ def suggestion_api(
                         },
                     )
                 if "status" not in payload:
-                    allowed_keys = {"public_response", "issue_url"}
+                    allowed_keys = {"public_response", "issue_url", "public_listing_enabled"}
                     if not payload or not set(payload).issubset(allowed_keys):
                         return respond(
                             400,

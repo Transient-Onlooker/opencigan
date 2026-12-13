@@ -229,6 +229,14 @@ class SuggestionStoreTests(unittest.TestCase):
 
         self.store.admin_transition(res1["id"], "approved")
         self.store.admin_transition(res3["id"], "rejected")
+        self.store.admin_update_public(res1["id"], public_response="author only", issue_url="https://github.com/Transient-Onlooker/opencigan/issues/321")
+        self.assertIsNone(self.store.search_approved()["suggestions"][0]["public_response"])
+        self.store.admin_update_public(res1["id"], public_listing_enabled=True)
+        public = self.store.search_approved()["suggestions"][0]
+        self.assertEqual(public["public_response"], "author only")
+        self.assertNotIn("reviewer_note", public)
+        self.store.admin_update_public(res1["id"], public_response="edited")
+        self.assertIsNone(self.store.search_approved()["suggestions"][0]["public_response"])
 
         search_all = self.store.search_approved()
         titles = [item["title"] for item in search_all["suggestions"]]

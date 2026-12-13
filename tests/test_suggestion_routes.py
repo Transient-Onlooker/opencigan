@@ -182,6 +182,26 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertNotIn("reviewer_note", data)
         self.assertNotIn("token_hash", data)
 
+    def test_public_listing_requires_explicit_opt_in_and_approved_status(self):
+        created = self.store.create("visibility", "report")
+        identifier = created["id"]
+        self.store.admin_transition(identifier, "approved", reviewer_note="internal only")
+        self.store.admin_update_public(identifier, public_response="author reply")
+        status, _, body = self._call("GET", "/api/v1/suggestions")
+        item = json.loads(body)["suggestions"][0]
+        self.assertEqual(status, 200)
+        self.assertIsNone(item["public_response"])
+        self.assertNotIn("reviewer_note", item)
+        self.store.admin_update_public(identifier, public_listing_enabled=True)
+        _, _, body = self._call("GET", "/api/v1/suggestions")
+        self.assertEqual(json.loads(body)["suggestions"][0]["public_response"], "author reply")
+        self.store.admin_transition(identifier, "rejected")
+        _, _, body = self._call("GET", "/api/v1/suggestions")
+        self.assertEqual(json.loads(body)["suggestions"], [])
+        status, _, body = self._call("GET", f"/api/v1/suggestions/{identifier}", token=created["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["public_response"], "author reply")
+
     def test_admin_public_patch_without_status_edit_clear_and_validate(self):
         created = self.store.create("public response", "report")
         path = f"/api/v1/admin/suggestions/{created['id']}"
