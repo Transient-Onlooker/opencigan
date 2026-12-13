@@ -228,6 +228,24 @@ test('server failure restores only the matching saved timetable and recovery rep
   assert.equal(state.error, 'server unavailable');
 });
 
+test('defers class verification only for an explicitly unavailable week with no saved data', async () => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  for (const code of ['week_unavailable', 'upstream_unavailable']) {
+    let validations = 0;
+    const session = exports.createTimetableSession();
+    const error = Object.assign(new Error('unavailable'), { code });
+    session.load({
+      schoolId: 'a', week: '2026-11-09', preserve: false, reuseCachedWeek: false, validateClass: true,
+      refreshInterval: 100, now: () => 0, storage: () => ({ getItem: () => null }),
+      current: () => ({ schoolId: 'a', week: '2026-11-09' }), fetch: async () => { throw error; },
+      validate: () => { validations++; }, classError: () => false, errorText: e => e.message,
+      deferValidation: e => e.code === 'week_unavailable', onSuccess() {}, onFailure() {},
+    });
+    await flush();
+    assert.equal(validations, code === 'week_unavailable' ? 0 : 1);
+  }
+});
+
 test('failed refresh marks the retained timetable as stale', async () => {
   let state;
   const session = exports.createTimetableSession((value) => { state = value; });

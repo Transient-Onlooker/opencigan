@@ -70,6 +70,7 @@ type TimetableLoad = {
   current: () => { schoolId: string | undefined; week: string };
   fetch: (schoolId: string, week: string, signal: AbortSignal) => Promise<TimetableResponse>;
   validate: () => void; classError: () => boolean; errorText: (error: unknown) => string;
+  deferValidation?: (error: unknown) => boolean;
   onSuccess: (data: TimetableResponse) => void; onFailure: () => void;
 };
 
@@ -156,7 +157,7 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
           const saved = selected.schoolId && session.restoreOffline(selected.schoolId, selected.week, options.storage, options.now());
           session.update({ data: saved || null, fromDevice: !!saved });
         }
-        if (options.validateClass) options.validate();
+        if (options.validateClass && !(state.data === null && options.deferValidation?.(error))) options.validate();
         if (controller.signal.aborted) return;
         session.update({ error: options.errorText(error) });
         options.onFailure();

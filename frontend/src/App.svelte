@@ -105,6 +105,7 @@
   let timetableDateError = '';
   let sharedClassState = '';
   let pendingSharedClass: PendingSharedClass | null = null;
+  let pendingSharedUnavailableWeek = false;
   let sharedCandidateRequest: AbortSignal | null = null;
   let sharedSchoolChecking = typeof window !== 'undefined' && inspectSharedClass(window.location?.hash ?? '').status === 'valid';
   const sharedSelection = createSharedSelectionSession((state) => { pendingSharedClass = state.pending; sharedSchoolChecking = state.checking; });
@@ -596,6 +597,7 @@
     schoolSearchSession.find(() => schoolQuery, searchSchools, errorText);
   }
   function cancelSharedSelection() {
+    pendingSharedUnavailableWeek = false;
     sharedCandidateRequest = null;
     sharedSelection.cancel();
     sharedClassState = '';
@@ -711,6 +713,11 @@
       now: () => Date.now(), storage: () => localStorage,
       current: () => ({ schoolId: school?.id, week }), fetch: getTimetable,
       validate: ensureAvailableClass, classError: () => classError, errorText,
+      deferValidation: (error) => {
+        const unavailable = !!pendingSharedClass && !!error && typeof error === 'object' && 'code' in error && error.code === 'week_unavailable';
+        pendingSharedUnavailableWeek = unavailable;
+        return unavailable;
+      },
       onSuccess: (data) => {
         if (tableRefreshState === '갱신 중') {
           timetableCheckedAt = new Date().toISOString();
@@ -765,7 +772,7 @@
     timetableDateError = '';
     refreshCalendar(false); const next = addDays(week, delta * 7);
     if (next < current || next > addDays(current, 7)) return;
-    if (next !== week) cancelSharedSelection();
+    if (next !== week && !(pendingSharedClass && pendingSharedUnavailableWeek && next === addDays(current, 7))) cancelSharedSelection();
     tableRefreshState = ''; exportState = ''; selectionState.update({ week: next }); selectedDay = week === current ? today : week; loadTimetable(false, true);
   }
   function currentWeek() { timetableDateError = ''; refreshCalendar(false); const preserve = week === current; tableRefreshState = ''; if (!preserve) cancelSharedSelection(); selectionState.update({ week: current }); selectedDay = today; loadTimetable(preserve); }
@@ -958,27 +965,38 @@
       classError = false;
       if (fallback.school) {
         const requestedWeek = week;
-        const cacheKey = verified.id + '\u0000' + requestedWeek;
-        const cached = timetableSession.cache.get(cacheKey, Date.now());
+        let candidateWeek = requestedWeek;
+        let cacheKey = verified.id + '\u0000' + candidateWeek;
+        let cached = timetableSession.cache.get(cacheKey, Date.now());
         let candidate: TimetableResponse | null = cached?.data ?? null;
         if (!candidate) {
           sharedCandidateRequest = signal;
-          try { candidate = await getTimetable(verified.id, requestedWeek, signal); } catch { /* The previous selection remains active. */ }
+          try {
+            try { candidate = await getTimetable(verified.id, candidateWeek, signal); }
+            catch (error) {
+              if (signal.aborted || requestedWeek !== current || !error || typeof error !== 'object' || !('code' in error) || error.code !== 'week_unavailable') throw error;
+              candidateWeek = addDays(current, 7);
+              cacheKey = verified.id + '\u0000' + candidateWeek;
+              cached = timetableSession.cache.get(cacheKey, Date.now());
+              candidate = cached?.data ?? await getTimetable(verified.id, candidateWeek, signal);
+            }
+          } catch { /* The previous selection remains active. */ }
           finally { if (sharedCandidateRequest === signal) sharedCandidateRequest = null; }
         }
         if (signal.aborted) return;
         if (school?.id !== fallback.school.id || week !== requestedWeek) { sharedSelection.cancel(); return; }
-        const valid = validateSharedCandidate(candidate, verified, requestedWeek, shared.grade, shared.classroom);
+        const valid = validateSharedCandidate(candidate, verified, candidateWeek, shared.grade, shared.classroom);
         if (!valid || !candidate) {
           sharedSelection.consume();
           replaceInvalidSharedAddress(fallback);
-          const available = candidate?.schoolId === verified.id && candidate.weekStart === requestedWeek && !candidate.stale && candidate.records.length > 0;
+          const available = candidate?.schoolId === verified.id && candidate.weekStart === candidateWeek && !candidate.stale && candidate.records.length > 0;
           const reason = available ? '선택한 주의 시간표에 없어요.' : '시간표 데이터를 확인할 수 없어요.';
           sharedClassState = `공유 링크의 ${shared.grade}학년 ${shared.classroom}반은 ${reason} 기존 ${fallback.school.name} ${fallback.grade}학년 ${fallback.classroom}반을 유지했어요.`;
           return;
         }
         const expires = cached?.expires ?? Date.now() + refreshInterval;
         timetableSession.cache.put(cacheKey, candidate, expires);
+        if (candidateWeek !== requestedWeek) { selectionState.update({ week: candidateWeek }); selectedDay = candidateWeek; }
         chooseSchool(verified, true, true, false);
         if (school?.id === verified.id && !pendingSharedClass && !classError) {
           timetableSession.saveFresh(cacheKey, candidate, expires, () => localStorage);
