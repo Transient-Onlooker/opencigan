@@ -12,5 +12,9 @@ test('the disabled build hides suggestions and does not query the API', async ({
   await page.goto('/?view=settings');
   await expect(page.locator('#settings-panel')).toBeVisible();
   await expect(page.locator('.suggestions')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '제보 화면 열기' })).toHaveCount(0);
+  await page.goto('/suggestions.html');
+  await expect(page.getByRole('status')).toHaveText('제안 기능을 현재 이용할 수 없어요.');
+  await expect(page.locator('.suggestions')).toHaveCount(0);
   expect(requests).toBe(0);
 });
