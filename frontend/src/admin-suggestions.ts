@@ -47,6 +47,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   let disposed = false;
   let preservesReviewerNote = false;
   const drafts = new Map<string, Partial<Record<DraftField, string>>>();
+  const listingDrafts = new Map<string, boolean>();
   const controllers = new Set<AbortController>();
   const doc = container.ownerDocument;
 
@@ -156,8 +157,9 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       const listingLabel = doc.createElement('label');
       const listingInput = doc.createElement('input');
       listingInput.type = 'checkbox';
-      listingInput.checked = item.public_listing_enabled === 1;
+      listingInput.checked = listingDrafts.get(item.id) ?? item.public_listing_enabled === 1;
       listingInput.disabled = item.public_listing_enabled === undefined;
+      listingInput.addEventListener('change', () => listingDrafts.set(item.id, listingInput.checked));
       const listingText = doc.createElement('span');
       listingText.textContent = '승인된 제안 목록에 답변과 이슈 표시';
       listingLabel.append(listingInput, listingText);
@@ -283,8 +285,11 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       });
       if (!response.ok) throw new Error(response.status === 401 ? t('관리자 토큰을 확인해 주세요.', 'Check the administrator token.') : response.status === 404 ? t('제안을 찾을 수 없습니다.', 'Suggestion not found.') : response.status === 400 ? t('상태 변경 조건을 확인해 주세요.', 'Check the requirements for this change.') : t(`변경을 저장하지 못했습니다. (${response.status})`, `Could not save changes. (${response.status})`));
       if (disposed || controller.signal.aborted) return;
-      if (method === 'DELETE') drafts.delete(item.id);
-      else if (payload) clearSavedDrafts(item.id, payload);
+      if (method === 'DELETE') { drafts.delete(item.id); listingDrafts.delete(item.id); }
+      else if (payload) {
+        clearSavedDrafts(item.id, payload);
+        if (payload.public_listing_enabled === listingDrafts.get(item.id)) listingDrafts.delete(item.id);
+      }
       state.textContent = success;
       shouldReload = true;
     } catch (error) {
