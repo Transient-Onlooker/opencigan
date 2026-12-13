@@ -38,6 +38,7 @@ test('encrypted settings can be restored on a second browser and deleted', async
   try {
     const first = await setup();
     const teachers = page => page.getByLabel('시간표에 교사 표시', { exact: true });
+    const dates = page => page.getByLabel('주간 시간표 머리글에 날짜 표시', { exact: true });
     await first.getByText('시간표 표시 설정', {exact:true}).click();
     await teachers(first).uncheck();
     await first.getByRole('button', {name:'새 코드 만들기'}).click();
@@ -73,12 +74,13 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
     await readStarted;
     await second.getByText('시간표 표시 설정', {exact:true}).click();
-    await teachers(second).uncheck();
+    await dates(second).uncheck();
     resumeRead();
     waitForRead = null;
     await expect(second.getByRole('status').filter({hasText:'이 기기의 설정이 바뀌었어요'})).toBeVisible();
-    await expect(teachers(second)).not.toBeChecked();
-    await teachers(second).check();
+    await expect(dates(second)).not.toBeChecked();
+    await expect(teachers(second)).toBeChecked();
+    await dates(second).check();
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
