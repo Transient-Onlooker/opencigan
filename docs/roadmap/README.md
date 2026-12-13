@@ -21,7 +21,7 @@
 
 **이전 운영 QA (2026-12-02):** [7차 QA](qa7-followup-2026-12-02.md) — CONDITIONAL PASS, 웹 표시 `5e6b1fc`(로드맵 전용 변경), 운영 담당 보고 기준 백엔드 `2c9600e`. 관리자 iframe 제거·전체 폭·로그 페이지 탐색·학교명 저장 및 장기 집계 표본 정상. 신규 QA7-001(P2) 단축 공유 링크 신규 프로필 복원 실패 최우선, QA7-002(P3) 학교별 조회 기간 초기화 및 자동 갱신 운영 표시 불일치 조사. 기존 pageview 503과 QA6 표시 표본 잔여 유지. [6차 QA](qa6-followup-2026-12-01.md)와 [5차 QA](qa5-followup-2026-11-28.md)는 당시 기록으로 보존.
 
-**최신 운영 QA (2026-12-13):** [8차 QA](qa8-followup-2026-12-13.md) — FAIL. Muse 보고 기준 Pages `bd604e8`; Worker·Pi 버전은 미확인. QA8-001(P1) 주말 이번 주 시간표·ICS 503, QA8-002(P2) 클라우드 설정 복원 미적용, QA8-003(P2) 배포 버전 가시성 공백을 신규 추적한다. API 오류율은 12/12 53.8%, 12/13 새벽 68.5%로 보고됐다. 제보 흐름은 합성 데이터로 PASS, 오프라인·다기기·자정·반응형은 미검증. QA7-002는 QA8 표본에서 재현되지 않아 종결한다. QA8 합성 제보·클라우드 설정 각 1건은 운영에 남아 있어 별도 정리가 필요하다.
+**최신 운영 QA (2026-12-13):** [8차 QA](qa8-followup-2026-12-13.md)의 최초 판정은 FAIL이다. 이후 주말 시간표와 구독, 클라우드 복원, 배포 버전 확인을 개선했다. QA7-002는 QA8에서 재현되지 않아 종결했다. QA 중 남은 합성 자료는 운영 담당자가 별도로 확인한다.
 
 **QA7 개발 후속:** 분석 SQLite의 짧은 쓰기 경합 대기와 오류 분류([#467](https://github.com/Transient-Onlooker/opencigan/pull/467)·[#471](https://github.com/Transient-Onlooker/opencigan/pull/471)), 학교별 조회 기간·자동 갱신 선택의 인증 세션 유지([#468](https://github.com/Transient-Onlooker/opencigan/pull/468)), 관리자 차트·목록 탐색 개선([#470](https://github.com/Transient-Onlooker/opencigan/pull/470))을 병합했다. 공유 링크의 같은 문서 해시 이동 복원과 실패 경로 검사도 추가했다([#469](https://github.com/Transient-Onlooker/opencigan/pull/469)·[#473](https://github.com/Transient-Onlooker/opencigan/pull/473)). 기존 신규 프로필 제보는 현재 재현되지 않았다. 최초 원인은 미확정이다. 분석 저장 변경의 백엔드 배포와 운영 확인도 별도다.
 
@@ -38,13 +38,13 @@ QA7-001은 운영 빌드 `07db336`의 독립 신규 프로필 두 개에서 재�
 | 순서 | 범위 | 완료 조건 |
 | --- | --- | --- |
 | 1 | **QA8-001 주말 시간표·ICS (P1)** | #506 배포 및 일요일 실조회 완료. 저장본 없는 주차는 미제공을 안내하고 다음 주로 이동한다. 토요일·자정 운영 표본과 오류 추이는 별도 추적한다. |
-| 2 | **QA8-002 클라우드 설정 복원 미적용 (P2)** | 복원 적용·선택 학교/학급 컨텍스트·완료/오류 안내를 수정하고 추가/변경/삭제 및 충돌 회귀를 확인한다. |
-| 3 | **QA8-003 배포 버전 가시성 (P2)** | 비밀·내부 주소를 노출하지 않는 운영자 전용 수단으로 Pages·Worker·Pi의 배포 기준선을 대조하고 문서를 갱신한다. |
-| 4 | 기존 QA 잔여 및 UI 개선 | 오프라인 캐시, 실제 다기기 복원·충돌, 자정 순간, 반응형을 검증한다. 제보 UX·체크박스 및 그래프 표시 문제는 해당 상세 항목에서 처리한다. |
+| 2 | **QA8-002 클라우드 설정 복원 (P2)** | #507 배포. 설정 적용·취소·리비전 충돌·새로고침 후 유지를 합성 자료로 검사했다. 실제 기기 간 검증은 남아 있다. |
+| 3 | **QA8-003 배포 버전 확인 (P2)** | #508 [운영자용 버전 비교](../operations/version-check.md) 도구로 구성 요소별 배포 이력을 확인한다. |
+| 4 | 기존 QA 잔여 및 UI 개선 | #509에서 주말 503을 외부 검사 실패로 처리한다. #510에서 경로 차트의 0·미관측 표기, 잘린 경로의 전체 이름 확인, 토큰·복구 코드 표시를 개선했다. 제보 재방문과 오프라인 캐시, 실제 다기기 복원·충돌, 자정 순간, 반응형 검증은 남아 있다. |
 
 **완료된 P0 작업:** Worker 자동 배포 운영 활성화. [#402](https://github.com/Transient-Onlooker/opencigan/pull/402)·[#412](https://github.com/Transient-Onlooker/opencigan/pull/412) 파이프라인, [최초 성공 CI 46286453757](https://github.com/Transient-Onlooker/opencigan/actions/runs/46286453757), 운영 실패 후 자동 롤백 보고 및 [#413](https://github.com/Transient-Onlooker/opencigan/pull/413) 인증된 학교별 조회 HTTP 200·항목 배열 확인. QA6에서 집계 수치·식별자 구분을 확인했다. 이름 미확인 식별자 표시 정책은 #426에서 수정했다. 학교명 매핑 지속 저장은 #433에서 구현했으며 운영 표본 대조가 남아 있다.
 
-**개발 기준선:** QA6 웹 `2df2029`의 [CI 46432368049](https://github.com/Transient-Onlooker/opencigan/actions/runs/46432368049) 성공. 2026-12-02 최신 확인 main `2c9600e`의 [main CI 46870360642](https://github.com/Transient-Onlooker/opencigan/actions/runs/46870360642) check·deploy-gateway 성공. #459/#460 및 #462~#466 병합, #461 미병합 종료. 운영 담당 보고에서 Pages·Pi `2c9600e` 정렬 및 주요 읽기·인증·자료 보존 확인. Worker SHA는 미확인, 독립 QA7 결과는 위 보고서 참조. QA7 신규 결함 및 미검증 범위는 별도 추적. 기존 Cloudflare Pages + Worker + Pi 구조 유지.
+**배포 기준선:** 2026-12-13 기준 #506 배포 후 Pages·Pi `0bba437`, Worker `94062db`의 구성 요소별 소스 일치를 확인했다. 이후 #507 클라우드 복원은 웹앱에만 반영했다. 최신 상태는 [버전 비교 절차](../operations/version-check.md)를 따른다.
 
 화면 폭별 시각 비교는 기존 사용자 결정대로 보류한다. 신규 설계와 기존 회귀 수정은 충돌 범위를 분리하고 근거 없는 반복 리팩터링은 하지 않는다.
 
