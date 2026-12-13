@@ -2,6 +2,28 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test('suggestion form actions keep visible keyboard focus and consistent sizing', async ({ page }) => {
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/suggestions') return route.fulfill({ json: { suggestions: [], nextCursor: null } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?view=settings');
+  const suggestions = page.locator('details.suggestions');
+  await suggestions.locator(':scope > summary').click();
+  const search = suggestions.getByRole('button', { name: '검색', exact: true });
+  const submit = suggestions.getByRole('button', { name: '제안 보내기' });
+  await suggestions.getByRole('searchbox').focus();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  const searchStyle = await search.evaluate(element => ({ height: element.getBoundingClientRect().height, outline: getComputedStyle(element).outlineStyle }));
+  const submitStyle = await submit.evaluate(element => ({ height: element.getBoundingClientRect().height, justify: getComputedStyle(element).justifySelf }));
+  expect(searchStyle.outline).not.toBe('none');
+  expect(searchStyle.height).toBeGreaterThanOrEqual(44);
+  expect(submitStyle.height).toBeGreaterThanOrEqual(44);
+  expect(submitStyle.justify).toBe('start');
+});
+
 test('settings disclosures keep native toggling and honor reduced and disabled motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/**', (route) => {

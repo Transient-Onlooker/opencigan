@@ -409,7 +409,7 @@
   form,label{display:grid;gap:6px} form{margin:12px 0 20px} label{font-size:13px;font-weight:650;color:var(--muted)}
   input,textarea,select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
   textarea{resize:vertical}
-  input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   button{min-height:44px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:650;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing),color var(--motion-duration) var(--motion-easing),border-color var(--motion-duration) var(--motion-easing)}
   button:hover:not(:disabled){background:var(--soft);border-color:var(--ink)}
   button:active:not(:disabled){background:var(--ink);color:var(--surface)}
@@ -417,12 +417,12 @@
   .submit,.author-lookup{border-top:1px solid var(--line);padding-top:16px}
   .submit h3,.author-lookup h3{font-size:16px}
   .submit p,.author-lookup>p{font-size:12px;line-height:1.5;color:var(--muted);margin:4px 0 12px}
-  .search button,.lookup-actions{justify-self:start}
+  .search button,.submit button,.lookup-actions{justify-self:start}
   .lookup-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
   .notice{padding:8px;border:1px solid var(--line)}
   .own-status{margin-top:14px;padding:12px;border:1px solid var(--line);overflow-wrap:anywhere}
   .own-status h4{margin:0 0 8px}.own-status h5{margin:12px 0 4px}.own-status p{white-space:pre-wrap}
   .status-chip{font-weight:650}
   .own-status a{color:var(--ink);text-underline-offset:3px}
-  @media(max-width:500px){.search button,.lookup-actions button{width:100%}}
+  @media(max-width:500px){.search button,.submit button,.lookup-actions button{width:100%}input,textarea,select{font-size:16px}}
 </style>
