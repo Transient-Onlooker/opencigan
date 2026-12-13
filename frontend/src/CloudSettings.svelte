@@ -100,8 +100,8 @@
   <p>현재 학교의 표시 설정과 교시 시각, 별도로 설정한 현재 학급 표시 설정을 암호화해 저장합니다. 알레르기와 개인 일정은 포함되지 않아요.</p>
   <p>복구 코드를 잃으면 저장된 설정을 복원할 수 없어요. 코드를 가진 사람은 설정을 읽고 변경할 수 있어요.</p>
   <label>복구 코드 <input type={showCode ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={code} oninput={resetPreview} /></label>
-  <label><input type="checkbox" bind:checked={showCode} /> 복구 코드 표시</label>
   <div class="actions">
+    <button type="button" class="secondary-button" onclick={() => showCode = !showCode}>{showCode ? '복구 코드 숨기기' : '복구 코드 보기'}</button>
     <button type="button" class="secondary-button" disabled={busy} onclick={createCode}>새 코드 만들기</button>
     <button type="button" class="secondary-button" disabled={busy || !code} onclick={async () => { try { await navigator.clipboard.writeText(code); message = '복구 코드를 복사했어요.'; } catch { message = '복구 코드를 복사하지 못했어요.'; } }}>코드 복사</button>
     <button type="button" class="secondary-button" disabled={busy || !code} onclick={inspect}>저장된 설정 확인</button>
