@@ -44,6 +44,7 @@
 - [x] **P0 · Cloudflare Tunnel 비공개 백엔드 연결 (기존 연결 기록):** Pi `cloudflared` QUIC → Workers VPC Service (`127.0.0.1:8000`) → API Worker binding의 생성·연결과 상태 응답을 기록했다. 장기 안정성·Beta 변경·복구 검증은 계속 미완료다.
 - [x] **P0 · Pages Functions → Worker → VPC 연결 (기본 경로):** Pages Service Binding과 VPC binding을 구성하고 상태 200·입력 오류 400·HEAD 200·OPTIONS 204를 확인했다. 나머지 JSON API·CORS·ETag/304·ICS·관리자 인증 계약의 운영 QA는 별도 미완료다.
 - [ ] **P0 · 봇/남용 방어:** `mcv.kr` zone WAF는 직접 설정할 수 없으므로 Worker 레벨 경로 검증, 요청량 제한(Rate Limiting binding), 캐시/요청 폭주 방어를 사용. 학교 검색·시간표·급식·ICS·관리/웹훅별 정책 구분, 정상 캘린더/API 사용자를 Challenge로 막지 않기.
+  - [#529](https://github.com/Transient-Onlooker/opencigan/pull/529)에서 필수 Rate Limit 바인딩 각각의 누락과 타입 오류가 배포 전에 거부되는지 합성 검사로 확인했다. 운영 제한 초과 검증은 별도다.
 - [ ] **P0 · IP 신뢰·보안 경계:** Worker→VPC→Pi로 원본 클라이언트 IP가 안전하게 전달되도록 설계·검증. 현재 `resolve_client_ip()`는 `CF-Connecting-IP`를 직접 파싱하지 않음. 외부망 두 곳에서 IP별 제한/접속 로그 검증, 사용자 제공 XFF·Forwarded 신뢰 금지. [#400](https://github.com/Transient-Onlooker/opencigan/pull/400) Worker 실제 서명과 WSGI의 격리 연계 검사 완료; 실운영 제한은 별도.
   - Pi에 관리자 통계·접속 로그 API의 별도 IP별 제한을 배포했다. 서명된 IP와 서명 없는 연결은 별도 버킷이며 Pi의 OPTIONS는 제외한다. 격리 환경에서 서로 다른 두 서명 IP의 제한과 접속 로그가 분리되는지 검사하고, 서로 다른 외부 네트워크 및 독립 GitHub Actions 네트워크의 실제 IP 기록·위조 헤더 무시를 확인했다. 실제 운영 제한 초과와 IP별 제한 분리 검증은 남는다.
   - 격리 연계 테스트에서 실제 Worker가 생성한 서명을 Python 백엔드에 전달해 두 IP의 제한·로그 분리와 서명 및 쿼리 위조 시 미인증 경로 처리를 확인한다. 배포 환경의 실제 제한 검증은 별도다.
