@@ -225,6 +225,10 @@ class NEISTests(unittest.TestCase):
                 self.assertNotIn("secret", str(caught.exception))
                 self.assertTrue(caught.exception.__suppress_context__)
 
+    def test_network_error_preserves_exception_constructor(self):
+        self.assertEqual(NEISNetworkError().args, ())
+        self.assertEqual(NEISNetworkError("one", "two").args, ("one", "two"))
+
     def test_cache_observes_sanitized_network_failure_categories(self):
         from backend.cache import Cache
 

@@ -29,8 +29,8 @@ class NEISError(Exception):
 class NEISNetworkError(NEISError):
     """A connection, timeout, or HTTP error occurred."""
 
-    def __init__(self, message: str, *, failure_kind: str = "network", http_status: int | None = None):
-        super().__init__(message)
+    def __init__(self, *args: object, failure_kind: str = "network", http_status: int | None = None):
+        super().__init__(*args)
         self.failure_kind = failure_kind if failure_kind in ("network", "timeout", "http") else "network"
         self.http_status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
 
