@@ -10,6 +10,7 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
 from backend.comcigan_proxy import remaining_comcigan_budget
+from backend.neis import NEISNetworkError
 from backend.timetable import (WeekRolledOver, TimetableSourceDateError,
                                TimetableWeekMismatchError, TimetablePayloadError)
 
@@ -195,6 +196,9 @@ class Cache:
                                 "network" if isinstance(cause, (URLError, OSError)) else
                                 "http" if isinstance(cause, HTTPException) else
                                 "provider_response" if isinstance(cause, (ValueError, RuntimeError)) else "other")
+                if isinstance(cause, NEISNetworkError):
+                    failure_kind = cause.failure_kind if cause.failure_kind in ("network", "timeout", "http") else "network"
+                    status = cause.http_status if type(cause.http_status) is int and 100 <= cause.http_status <= 599 else None
                 with self.guard:
                     self._store(key, previous_value, previous_fetched_at, now + self.retry_delay)
                     if resource:

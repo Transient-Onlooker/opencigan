@@ -29,6 +29,11 @@ class NEISError(Exception):
 class NEISNetworkError(NEISError):
     """A connection, timeout, or HTTP error occurred."""
 
+    def __init__(self, *args: object, failure_kind: str = "network", http_status: int | None = None):
+        super().__init__(*args)
+        self.failure_kind = failure_kind if failure_kind in ("network", "timeout", "http") else "network"
+        self.http_status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
+
 
 class NEISAPIError(NEISError):
     """NEIS rejected the request."""
@@ -122,9 +127,10 @@ class NEISClient:
         try:
             raw = self._transport(url, self._timeout if timeout is None else timeout)
         except HTTPError as exc:
-            raise NEISNetworkError(f"NEIS HTTP 요청 실패 (상태 {exc.code}).") from None
-        except (URLError, TimeoutError, OSError):
-            raise NEISNetworkError("NEIS 서버에 연결할 수 없습니다.") from None
+            raise NEISNetworkError(f"NEIS HTTP 요청 실패 (상태 {exc.code}).", failure_kind="http", http_status=exc.code) from None
+        except (URLError, TimeoutError, OSError) as exc:
+            kind = "timeout" if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError) else "network"
+            raise NEISNetworkError("NEIS 서버에 연결할 수 없습니다.", failure_kind=kind) from None
         try:
             payload = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
@@ -179,10 +185,10 @@ class NEISClient:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.")
+                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.", failure_kind="timeout")
             rows, count = self._request(endpoint, {**params, "pIndex": str(page), "pSize": "1000"}, min(self._timeout, remaining))
             if time.monotonic() >= deadline:
-                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.")
+                raise NEISNetworkError("NEIS 요청 시간이 초과되었습니다.", failure_kind="timeout")
             if total is not None and count != total:
                 raise NEISResponseError("NEIS 조회 도중 전체 건수가 변경되었습니다.")
             total = count
@@ -202,17 +208,17 @@ class NEISClient:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise NEISNetworkError("NEIS request deadline exceeded")
+                raise NEISNetworkError("NEIS request deadline exceeded", failure_kind="timeout")
             page_params = {**params, "pIndex": str(page), "pSize": "1000"}
             query = urlencode({"KEY": self._api_key, "Type": "json", **page_params})
             url = f"https://open.neis.go.kr/hub/{endpoint}?{query}"
             raw = await fetch_page(url, min(self._timeout, remaining), deadline)
             if time.monotonic() >= deadline:
-                raise NEISNetworkError("NEIS request deadline exceeded")
+                raise NEISNetworkError("NEIS request deadline exceeded", failure_kind="timeout")
             parser = NEISClient(self._api_key, timeout=self._timeout, transport=lambda _url, _timeout: raw)
             rows, count = parser._request(endpoint, page_params)
             if time.monotonic() >= deadline:
-                raise NEISNetworkError("NEIS request deadline exceeded")
+                raise NEISNetworkError("NEIS request deadline exceeded", failure_kind="timeout")
             if total is not None and count != total:
                 raise NEISResponseError("NEIS result count changed during pagination.")
             total = count
