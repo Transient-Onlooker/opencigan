@@ -184,6 +184,22 @@ class GatewayDeployTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gateway.binding_config(old)
 
+    def test_each_required_rate_limiter_is_checked_before_deployment(self):
+        names = ('SEARCH_RATE', 'GENERAL_RATE', 'TIMETABLE_RATE', 'CALENDAR_RATE',
+                 'MEAL_RATE', 'ADMIN_RATE', 'WEBHOOK_RATE', 'SUGGESTION_RATE')
+        for name in names:
+            for invalid in ('missing', 'wrong_type'):
+                with self.subTest(binding=name, invalid=invalid):
+                    old = snapshot()
+                    bindings = old['resources']['bindings']
+                    index = next(i for i, binding in enumerate(bindings) if binding['name'] == name)
+                    if invalid == 'missing':
+                        bindings.pop(index)
+                    else:
+                        bindings[index] = {'name': name, 'type': 'secret_text'}
+                    with self.assertRaises(ValueError):
+                        gateway.binding_config(old)
+
     def test_candidate_detects_binding_or_runtime_drift(self):
         old, new = snapshot(), candidate()
         self.assertTrue(gateway.equivalent_bindings(old, new))
