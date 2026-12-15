@@ -225,6 +225,29 @@ class NEISTests(unittest.TestCase):
                 self.assertNotIn("secret", str(caught.exception))
                 self.assertTrue(caught.exception.__suppress_context__)
 
+    def test_cache_observes_sanitized_network_failure_categories(self):
+        from backend.cache import Cache
+
+        cases = [
+            (HTTPError("https://example.test/?KEY=secret", 429, "private", None, None), "http"),
+            (TimeoutError("private secret"), "timeout"),
+            (URLError(TimeoutError("private secret")), "timeout"),
+            (URLError("private secret"), "network"),
+        ]
+        for error, expected in cases:
+            with self.subTest(expected=expected, error=type(error).__name__):
+                def transport(url, timeout):
+                    raise error
+                client = NEISClient("secret", transport=transport)
+                cache = Cache(retry_delay=0)
+                with self.assertLogs("opensigan.cache", level="WARNING") as logs:
+                    with self.assertRaises(NEISNetworkError):
+                        cache.get(("meals", "school", "date"), lambda: client.search_schools("school"))
+                self.assertIn("failure_kind=" + expected, logs.output[0])
+                self.assertNotIn("secret", logs.output[0])
+                self.assertNotIn("private", logs.output[0])
+                self.assertEqual(cache.observations()["meals"]["lastFailureKind"], expected)
+
     def test_malformed_response_is_not_empty(self):
         payloads = [b"not json", b"[]", b"{}", response("schoolInfo", [{}]),
                     response("schoolInfo", [], count=2)]
