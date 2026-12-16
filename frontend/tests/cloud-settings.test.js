@@ -39,3 +39,26 @@ test('maximum size documents round-trip without exceeding argument limits', asyn
   await exports.saveCloudSettings(code, text, 0);
   assert.equal((await exports.readCloudSettings(code)).text, text);
 });
+
+test('save checks local state after encryption and before sending', async () => {
+  let resume, started;
+  const encryptionStarted = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const subtle = new Proxy(webcrypto.subtle, { get(target, key) {
+    if (key === 'encrypt') return async (...args) => { started(); await gate; return target.encrypt(...args); };
+    const value = Reflect.get(target, key, target);
+    return typeof value === 'function' ? value.bind(target) : value;
+  }});
+  let sent = false, changed = false;
+  const isolated = {};
+  runInNewContext(js, {exports: isolated, crypto: {subtle, getRandomValues: webcrypto.getRandomValues.bind(webcrypto)},
+    TextEncoder, TextDecoder, Uint8Array, AbortSignal, fetch: async () => { sent = true; }, btoa, atob});
+  const saving = isolated.saveCloudSettings(isolated.newRecoveryCode(), '{}', 0, () => {
+    if (changed) throw new Error('changed');
+  });
+  await encryptionStarted;
+  changed = true;
+  resume();
+  await assert.rejects(saving, /changed/);
+  assert.equal(sent, false);
+});
