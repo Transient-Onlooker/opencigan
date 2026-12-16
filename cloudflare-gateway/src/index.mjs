@@ -10,6 +10,7 @@ const READ_PATHS = new Set([
 const SUGGESTION_ITEM = /^\/api\/v1\/suggestions\/[A-Za-z0-9_-]{24}$/;
 const SUGGESTION_ADMIN_ITEM = /^\/api\/v1\/admin\/suggestions\/[A-Za-z0-9_-]{24}$/;
 const MAX_BODY_BYTES = 4096;
+const MAX_SUGGESTION_BODY_BYTES = 32768;
 const FORWARD_HEADERS = [
   'accept', 'accept-language', 'authorization', 'content-type', 'origin',
   'referer', 'if-none-match', 'if-modified-since', 'user-agent',
@@ -71,6 +72,7 @@ export default {
     let methods;
     if (path === '/api/v1/admin/access-anomalies' && env?.ACCESS_ANOMALIES_ENABLED === '1') methods = ['GET', 'HEAD'];
     else if (READ_PATHS.has(path)) methods = ['GET', 'HEAD'];
+    else if (path === '/api/v1/cloud-settings') methods = ['GET', 'HEAD', 'PUT', 'DELETE'];
     else if (path === '/api/v1/suggestions') methods = ['GET', 'HEAD', 'POST'];
     else if (SUGGESTION_ITEM.test(path)) methods = ['GET', 'HEAD'];
     else if (path === '/api/v1/admin/suggestions') methods = ['GET', 'HEAD'];
@@ -137,7 +139,10 @@ export default {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > MAX_BODY_BYTES) {
+          const bodyLimit = path === '/api/v1/cloud-settings' ? 132000
+            : path === '/api/v1/suggestions' && request.method === 'POST' ? MAX_SUGGESTION_BODY_BYTES
+            : MAX_BODY_BYTES;
+          if (size > bodyLimit) {
             reader.cancel().catch(() => {});
             return error('payload_too_large', 413);
           }

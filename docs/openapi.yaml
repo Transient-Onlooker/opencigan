@@ -163,6 +163,8 @@ paths:
                         title: { type: string }
                         description: { type: string }
                         context: { type: [string, 'null'] }
+                        public_response: { type: [string, 'null'], description: Present only when an administrator enables public listing. }
+                        issue_url: { type: [string, 'null'], description: Present only when an administrator enables public listing. }
                         createdAt: { type: string, format: date-time }
                   nextCursor: { type: [string, 'null'] }
         '400':
@@ -179,7 +181,7 @@ paths:
     post:
       tags: [System]
       summary: Submit a feature suggestion
-      description: No login is required. The author token is returned once; retain it to check the submission. The JSON body must not exceed 4096 bytes.
+      description: No login is required. The author token is returned once; retain it to check the submission. The encoded JSON body must not exceed 32768 bytes. The character limits for the individual fields still apply.
       requestBody:
         required: true
         content:
@@ -214,7 +216,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '413':
-          description: Request body exceeds 4096 bytes.
+          description: Request body exceeds 32768 bytes.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -285,6 +287,7 @@ paths:
                 properties:
                   suggestions: { type: array, items: { $ref: '#/components/schemas/AdminSuggestion' } }
                   nextCursor: { type: [string, 'null'] }
+                  preservesReviewerNote: { type: boolean, description: Whether a status update with no review note field preserves the existing note. }
         '400': { $ref: '#/components/responses/SuggestionAdminBadRequest' }
         '401': { $ref: '#/components/responses/SuggestionAdminUnauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -305,7 +308,7 @@ paths:
     patch:
       tags: [System]
       summary: Review a feature suggestion
-      description: Allowed transitions are pending to approved, rejected or merged; approved to rejected; rejected to approved; and merged to pending. Merge requires an eligible distinct target.
+      description: Allowed transitions are pending to approved, rejected or merged; approved to rejected; rejected to approved; and merged to pending. Merge requires an eligible distinct target. Update public_response and issue_url in a separate request without status; null clears the field. Issue URLs must refer to this repository's public GitHub issues.
       security: [{ AnalyticsAdmin: [] }]
       requestBody:
         required: true
@@ -313,12 +316,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [status]
+              minProperties: 1
               additionalProperties: false
               properties:
                 status: { type: string, enum: [pending, approved, rejected, merged] }
                 merged_into: { type: [string, 'null'], description: Target identifier when merging. }
-                reviewer_note: { type: [string, 'null'], description: Optional review note, at most 500 characters after trimming. }
+                reviewer_note: { type: [string, 'null'], description: Review note at most 500 characters after trimming. Omit to keep it or send null to clear it. }
+                public_response: { type: [string, 'null'], maxLength: 750, description: Reply visible to the author; null clears it. }
+                issue_url: { type: [string, 'null'], maxLength: 500, description: Public GitHub issue URL; null clears it. }
+                public_listing_enabled: { type: boolean, description: Explicitly permit displaying the reply and issue on approved public suggestions. }
       responses:
         '200':
           description: Updated suggestion.
@@ -1411,7 +1417,11 @@ paths:
     get:
       tags: [Timetable]
       summary: Get a school's timetable for a week
-      description: Optional filters apply to records after the shared school/week cache lookup; filters do not trigger extra upstream requests.
+      description: |-
+        Optional filters apply to records after the shared school/week cache lookup; filters do not trigger extra upstream requests.
+        When the provider advances to next week on a Korean weekend, a verified copy
+        for the requested school and week up to 72 hours old may be returned as stale.
+        Without a copy, HTTP 404 (week_unavailable) lets clients offer next week.
       parameters: &timetableParameters
         - name: school
           in: query
@@ -1474,6 +1484,9 @@ paths:
       summary: Subscribe to a rolling classroom timetable as iCalendar
       description: |-
         Returns the current week (and optionally the next week) in Asia/Seoul.
+        If the provider has advanced on a weekend and no verified current copy
+        remains, both subscription lengths return the upcoming week once.
+        X-OpenCigan-Skipped-Week identifies the omitted Monday (YYYY-MM-DD).
         Calendar subscribers may use the same URL across weeks. The feed uses
         the same school/week cache as the JSON timetable endpoint. Individual
         lessons default to all-day events. In timed mode, user-provided bell times
@@ -1640,7 +1653,8 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503':
-          description: History storage is disabled or temporarily unavailable.
+          description: History storage is disabled or temporarily unavailable. Retry-After is present when the service is overloaded.
+          headers: { Retry-After: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1659,7 +1673,7 @@ paths:
         '304': { description: Feed unchanged; no response body, headers: { ETag: { schema: { type: string } } } }
         '400': { description: Invalid request; no response body. }
         '429': { description: Rate limit exceeded; no response body, headers: { Retry-After: { schema: { type: string } } } }
-        '503': { description: History is unavailable; no response body. }
+        '503': { description: History is unavailable; no response body. Retry-After is present when the service is overloaded., headers: { Retry-After: { schema: { type: string } } } }
   /api/v1/timetable/history:
     get:
       tags: [History]
@@ -1707,7 +1721,8 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503':
-          description: History storage is disabled or temporarily unavailable.
+          description: History storage is disabled or temporarily unavailable. Retry-After is present when the service is overloaded.
+          headers: { Retry-After: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1726,7 +1741,7 @@ paths:
         '400': { description: Invalid request; no response body. }
         '404': { description: Resource not found; no response body. }
         '429': { description: Rate limit exceeded; no response body, headers: { Retry-After: { schema: { type: string } } } }
-        '503': { description: History is unavailable; no response body. }
+        '503': { description: History is unavailable; no response body. Retry-After is present when the service is overloaded., headers: { Retry-After: { schema: { type: string } } } }
 components:
   securitySchemes:
     SuggestionAuthor:
@@ -1754,7 +1769,7 @@ components:
       example: { error: Invalid query parameter, code: invalid_request }
     AuthorSuggestion:
       type: object
-      required: [id, title, description, context, status, created_at, reviewed_at, merged_into]
+      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, public_response, issue_url]
       additionalProperties: false
       properties:
         id: { type: string, pattern: '^[A-Za-z0-9_-]{24}$' }
@@ -1765,9 +1780,11 @@ components:
         created_at: { type: string, format: date-time }
         reviewed_at: { type: [string, 'null'], format: date-time }
         merged_into: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{24}$' }
+        public_response: { type: [string, 'null'] }
+        issue_url: { type: [string, 'null'] }
     AdminSuggestion:
       type: object
-      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, reviewer_note]
+      required: [id, title, description, context, status, created_at, reviewed_at, merged_into, reviewer_note, public_response, issue_url]
       additionalProperties: false
       properties:
         id: { type: string, pattern: '^[A-Za-z0-9_-]{24}$' }
@@ -1779,6 +1796,9 @@ components:
         reviewed_at: { type: [string, 'null'], format: date-time }
         merged_into: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{24}$' }
         reviewer_note: { type: [string, 'null'] }
+        public_listing_enabled: { type: integer, enum: [0, 1] }
+        public_response: { type: [string, 'null'] }
+        issue_url: { type: [string, 'null'] }
     AccessAnomalyReview:
       type: object
       required: [findings, window_hours, thresholds]
@@ -1884,6 +1904,7 @@ components:
         weekStart: { type: string, format: date }
         records: { type: array, items: { $ref: '#/components/schemas/TimetableRecord' } }
         sourceUpdatedAt: { type: [string, 'null'], format: date-time }
+        sourceWeekVerified: { type: boolean, description: 원본 시작일과 요청 주차의 일치 여부 }
         sourceLessonStarts:
           type: object
           description: 원본에서 명시한 교시별 시작 시각. 종료 시각은 포함하지 않으며 자료가 없으면 생략합니다.

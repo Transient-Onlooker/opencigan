@@ -12,7 +12,7 @@ export function readSourceLessonPreference(storage: () => Storage, schoolId: str
   }
 }
 
-function rollbackWritten(storage: Storage, written: Array<[string, string]>, previous: Map<string, string | null>): boolean {
+function rollbackWritten(storage: Storage, written: Array<[string, string | null]>, previous: Map<string, string | null>): boolean {
   let restored = true;
   for (const [key, value] of written.reverse()) {
     try {
@@ -76,6 +76,25 @@ export function saveSchoolSettingsBackup(storage: Storage, schoolId: string, dis
     throw new Error(restored
       ? '브라우저 저장소에 설정을 저장하지 못했어요.'
       : '설정 저장에 실패했고 일부 이전 값을 복구하지 못했어요. 브라우저 저장소를 확인해 주세요.');
+  }
+}
+
+// Restore the school and optional class as one transaction in localStorage.
+export function saveCloudSettingsBackup(storage: Storage, schoolId: string, display: DisplaySettings, times: LessonTimes, weekdays: WeekdayLessonTimes, preference: unknown, classEntry?: { key: string; display: DisplaySettings | null }) {
+  const entries: Array<[string, string | null]> = [
+    ['opensigan-display:' + schoolId, JSON.stringify(display)],
+    ['opensigan-lesson-times:' + schoolId, JSON.stringify(times)],
+    ['opensigan-weekday-lesson-times:' + schoolId, JSON.stringify(weekdays)],
+    ['opensigan-source-lesson-preference:' + schoolId, JSON.stringify(preference)],
+  ];
+  if (classEntry) entries.push([classEntry.key, classEntry.display === null ? null : JSON.stringify(classEntry.display)]);
+  const previous = new Map(entries.map(([key]): [string, string | null] => [key, storage.getItem(key)]));
+  const written: Array<[string, string | null]> = [];
+  try {
+    for (const [key, value] of entries) { if (value === null) storage.removeItem(key); else storage.setItem(key, value); written.push([key, value]); }
+  } catch {
+    const restored = rollbackWritten(storage, written, previous);
+    throw new Error(restored ? '설정을 저장하지 못했어요. 이전 설정을 유지했어요.' : '설정을 저장하지 못했고 일부 이전 설정을 복구하지 못했어요.');
   }
 }
 

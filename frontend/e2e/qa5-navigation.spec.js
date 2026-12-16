@@ -2,6 +2,45 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test('meal history restores the selected date and view through the last supported week', async ({ page }) => {
+  const errors = [];
+  const ranges = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));
+  await page.addInitScript(() => {
+    const school = { id: '1:가상학교', name: '가상학교', region: '가상지역' };
+    localStorage.setItem('opensigan-school', JSON.stringify(school));
+    localStorage.setItem('opensigan-neis:' + school.id, JSON.stringify({ ...school, id: 'A00:0000001', confirmed: true }));
+  });
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/meals')) ranges.push([url.searchParams.get('from'), url.searchParams.get('to')]);
+    return route.fulfill({ json: { schoolId: '1:가상학교', weekStart: '2026-11-09', fetchedAt: '2026-11-09T01:00:00Z',
+      records: [], meals: [], changes: [], schools: [], stale: false } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '급식', exact: true }).click();
+  const panel = page.locator('#meals-panel');
+  const weekly = panel.getByRole('button', { name: '주간 식단', exact: true });
+  const date = panel.getByLabel('날짜 선택');
+  await weekly.click();
+  await date.fill('9999-12-31');
+  await date.blur();
+  await expect(panel.locator('.meal-day')).toHaveCount(5);
+  expect(ranges.at(-1)).toEqual(['9999-12-27', '9999-12-31']);
+  await page.goBack();
+  await expect(date).toHaveValue('2026-11-09');
+  await expect(weekly).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(weekly).toHaveAttribute('aria-pressed', 'false');
+  await page.goForward();
+  await expect(weekly).toHaveAttribute('aria-pressed', 'true');
+  await page.goForward();
+  await expect(date).toHaveValue('9999-12-31');
+  await expect(panel.locator('.meal-day')).toHaveCount(5);
+  expect(errors).toEqual([]);
+});
+
 test('week and teacher selection survive return and browser history', async ({ page }) => {
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
   await page.clock.setFixedTime(new Date('2026-11-09T02:00:00Z'));

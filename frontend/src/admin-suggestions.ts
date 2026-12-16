@@ -1,6 +1,7 @@
 import { readLocale } from './locale';
 
 type SuggestionStatus = 'pending' | 'approved' | 'rejected' | 'merged';
+type DraftField = 'reviewer_note' | 'public_response' | 'issue_url';
 
 interface Suggestion {
   id: string;
@@ -12,11 +13,15 @@ interface Suggestion {
   reviewed_at: string | null;
   merged_into: string | null;
   reviewer_note: string | null;
+  public_response: string | null;
+  issue_url: string | null;
+  public_listing_enabled?: number;
 }
 
 interface SuggestionPage {
   suggestions: Suggestion[];
   nextCursor: string | null;
+  preservesReviewerNote?: boolean;
 }
 
 export function mountSuggestions(container: HTMLElement, token: string, base: string): () => void {
@@ -40,6 +45,9 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   let selectedStatus: SuggestionStatus | '' = '';
   let busy = false;
   let disposed = false;
+  let preservesReviewerNote = false;
+  const drafts = new Map<string, Partial<Record<DraftField, string>>>();
+  const listingDrafts = new Map<string, boolean>();
   const controllers = new Set<AbortController>();
   const doc = container.ownerDocument;
 
@@ -85,6 +93,23 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     return button;
   }
 
+  function bindDraft(item: Suggestion, field: DraftField, input: HTMLInputElement | HTMLTextAreaElement) {
+    input.value = drafts.get(item.id)?.[field] ?? item[field] ?? '';
+    input.addEventListener('input', () => {
+      drafts.set(item.id, { ...drafts.get(item.id), [field]: input.value });
+    });
+  }
+
+  function clearSavedDrafts(id: string, payload: Partial<Record<DraftField, string | null>>) {
+    const draft = drafts.get(id);
+    if (!draft) return;
+    for (const field of ['reviewer_note', 'public_response', 'issue_url'] as const) {
+      const value = draft[field];
+      if (value !== undefined && (value.trim() || null) === payload[field]) delete draft[field];
+    }
+    if (!Object.keys(draft).length) drafts.delete(id);
+  }
+
   function render(items: Suggestion[], append: boolean) {
     if (!append) list.replaceChildren();
     for (const item of items) {
@@ -110,8 +135,41 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       const noteInput = doc.createElement('input');
       noteInput.type = 'text';
       noteInput.maxLength = 500;
+      bindDraft(item, 'reviewer_note', noteInput);
       noteInput.setAttribute('aria-label', t(`${item.title} 검토 메모`, `Review note for ${item.title}`));
       article.append(noteInput);
+
+      const replyLabel = doc.createElement('label');
+      replyLabel.textContent = '제보자에게 공개할 답변';
+      const replyInput = doc.createElement('textarea');
+      replyInput.maxLength = 750;
+      bindDraft(item, 'public_response', replyInput);
+      replyInput.setAttribute('aria-label', `${item.title} 공개 답변`);
+      replyLabel.append(replyInput);
+      const issueLabel = doc.createElement('label');
+      issueLabel.textContent = '공개 GitHub 이슈 주소';
+      const issueInput = doc.createElement('input');
+      issueInput.type = 'url';
+      issueInput.maxLength = 500;
+      bindDraft(item, 'issue_url', issueInput);
+      issueInput.setAttribute('aria-label', `${item.title} 공개 이슈 주소`);
+      issueLabel.append(issueInput);
+      const listingLabel = doc.createElement('label');
+      const listingInput = doc.createElement('input');
+      listingInput.type = 'checkbox';
+      listingInput.checked = listingDrafts.get(item.id) ?? item.public_listing_enabled === 1;
+      listingInput.disabled = item.public_listing_enabled === undefined;
+      listingInput.addEventListener('change', () => listingDrafts.set(item.id, listingInput.checked));
+      const listingText = doc.createElement('span');
+      listingText.textContent = '승인된 제안 목록에 답변과 이슈 표시';
+      listingLabel.append(listingInput, listingText);
+      article.append(replyLabel, issueLabel, listingLabel, makeButton('공개 답변 저장', () => {
+        void mutate(item, 'PATCH', {
+          public_response: replyInput.value.trim() || null,
+          issue_url: issueInput.value.trim() || null,
+          ...(item.public_listing_enabled === undefined ? {} : { public_listing_enabled: listingInput.checked }),
+        }, '공개 답변을 저장했습니다.');
+      }));
 
       if (item.status === 'pending') {
         article.append(
@@ -152,7 +210,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     return controller;
   }
 
-  async function load(target: string | null = null, direction: 'reset' | 'next' | 'previous' = 'reset') {
+  async function load(target: string | null = null, direction: 'reset' | 'next' | 'previous' | 'same' = 'reset', success?: string) {
     if (busy || disposed) return;
     busy = true;
     statusSelect.disabled = true;
@@ -177,14 +235,15 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       if (disposed || controller.signal.aborted) return;
       if (direction === 'next') previousCursors.push(pageCursor);
       else if (direction === 'previous') previousCursors.pop();
-      else previousCursors = [];
+      else if (direction === 'reset') previousCursors = [];
       pageCursor = target;
       visibleItems = data.suggestions;
+      preservesReviewerNote = data.preservesReviewerNote === true;
       cursor = data.nextCursor;
       render(data.suggestions, false);
       previousButton.hidden = previousCursors.length === 0;
       moreButton.hidden = !cursor;
-      state.textContent = visibleItems.length ? t(`${visibleItems.length}건의 제안을 표시하고 있습니다.`, `Showing ${visibleItems.length} ${visibleItems.length === 1 ? 'suggestion' : 'suggestions'}.`) : t('제안이 없습니다.', 'No suggestions.');
+      state.textContent = success ?? (visibleItems.length ? t(`${visibleItems.length}건의 제안을 표시하고 있습니다.`, `Showing ${visibleItems.length} ${visibleItems.length === 1 ? 'suggestion' : 'suggestions'}.`) : t('제안이 없습니다.', 'No suggestions.'));
     } catch (error) {
       if (!disposed && !controller.signal.aborted) state.textContent = error instanceof Error ? error.message : t('제안을 불러오지 못했습니다.', 'Could not load suggestions.');
     } finally {
@@ -197,7 +256,10 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
   async function transition(item: Suggestion, status: SuggestionStatus, reviewerNote: string, mergedInto?: string) {
     const action = status === 'approved' ? '승인' : status === 'rejected' ? '거절' : '병합';
     if (!window.confirm(t(`이 제안을 ${action}할까요?`, `${status === 'approved' ? 'Approve' : status === 'rejected' ? 'Reject' : 'Merge'} this suggestion?`))) return;
-    await mutate(item, 'PATCH', { status, reviewer_note: reviewerNote.trim() || null, ...(mergedInto ? { merged_into: mergedInto } : {}) }, t(`${action}했습니다.`, status === 'approved' ? 'Suggestion approved.' : status === 'rejected' ? 'Suggestion rejected.' : 'Suggestions merged.'));
+    const note = reviewerNote.trim() || null;
+    // During rollout an older API clears the note when the field is omitted.
+    const sendNote = note !== item.reviewer_note || (!preservesReviewerNote && note !== null);
+    await mutate(item, 'PATCH', { status, ...(sendNote ? { reviewer_note: note } : {}), ...(mergedInto ? { merged_into: mergedInto } : {}) }, t(`${action}했습니다.`, status === 'approved' ? 'Suggestion approved.' : status === 'rejected' ? 'Suggestion rejected.' : 'Suggestions merged.'));
   }
 
   async function remove(item: Suggestion) {
@@ -205,7 +267,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     await mutate(item, 'DELETE', undefined, t('제안을 삭제했습니다.', 'Suggestion deleted.'));
   }
 
-  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: unknown, success: string) {
+  async function mutate(item: Suggestion, method: 'PATCH' | 'DELETE', payload: (Partial<Record<DraftField, string | null>> & { status?: SuggestionStatus; merged_into?: string; public_listing_enabled?: boolean }) | undefined, success: string) {
     if (busy || disposed) return;
     busy = true;
     statusSelect.disabled = true;
@@ -223,6 +285,11 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       });
       if (!response.ok) throw new Error(response.status === 401 ? t('관리자 토큰을 확인해 주세요.', 'Check the administrator token.') : response.status === 404 ? t('제안을 찾을 수 없습니다.', 'Suggestion not found.') : response.status === 400 ? t('상태 변경 조건을 확인해 주세요.', 'Check the requirements for this change.') : t(`변경을 저장하지 못했습니다. (${response.status})`, `Could not save changes. (${response.status})`));
       if (disposed || controller.signal.aborted) return;
+      if (method === 'DELETE') { drafts.delete(item.id); listingDrafts.delete(item.id); }
+      else if (payload) {
+        clearSavedDrafts(item.id, payload);
+        if (payload.public_listing_enabled === listingDrafts.get(item.id)) listingDrafts.delete(item.id);
+      }
       state.textContent = success;
       shouldReload = true;
     } catch (error) {
@@ -232,7 +299,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       busy = false;
       if (!disposed) { refreshButton.disabled = false; moreButton.disabled = false; statusSelect.disabled = false; }
     }
-    if (shouldReload && !disposed) await load();
+    if (shouldReload && !disposed) await load(pageCursor, 'same', success);
   }
 
   form.addEventListener('submit', (event) => {
@@ -252,6 +319,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
     for (const controller of controllers) controller.abort();
     controllers.clear();
     adminToken = '';
+    drafts.clear();
     visibleItems = [];
     cursor = null;
     container.replaceChildren();

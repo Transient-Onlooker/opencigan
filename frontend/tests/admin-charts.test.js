@@ -58,7 +58,7 @@ test('builds labelled, colored SVG charts with Korea-local date and hour labels'
   assert.match(descendants(svgs[1], 'text').map((node) => node.textContent).join(' '), /11\. 18\..*11시/);
   assert.equal(descendants(svgs[4], 'text').some((node) => node.textContent === '/api/v1/<img>'), true);
   assert.equal(descendants(svgs[4], 'rect').length, 1);
-  assert.equal(descendants(svgs[4], 'circle').length, 1);
+  assert.equal(descendants(svgs[4], 'text').filter(node => node.className === 'admin-chart__zero').length, 1);
 });
 
 test('cache percentages use only responses with recorded cache status', async () => {
@@ -68,7 +68,7 @@ test('cache percentages use only responses with recorded cache status', async ()
   assert.ok(details.some((value) => value.includes('60')));
   assert.ok(details.some((value) => value.includes('30')));
   assert.ok(details.some((value) => value.includes('10')));
-  assert.ok(details.some((value) => value?.includes('미제공')) || descendants(charts[2], 'line').some((node) => node.attributes['aria-label']?.includes('미제공')));
+  assert.ok(descendants(charts[2], 'text').some(node => node.textContent === '미제공' && node.attributes['aria-label']?.includes('미제공')));
 });
 
 test('shows missing values separately from zero and handles empty/zero denominators safely', async () => {
@@ -83,7 +83,7 @@ test('shows missing values separately from zero and handles empty/zero denominat
 
   assert.ok(descendants(hourlySvg, 'circle').length >= 1, 'zero has a visible baseline marker');
   assert.ok([...descendants(hourlySvg, 'rect'), ...descendants(hourlySvg, 'circle'), ...descendants(hourlySvg, 'line')].some((node) => node.attributes['aria-label']?.includes('자료 없음')), [...descendants(hourlySvg, 'rect'), ...descendants(hourlySvg, 'circle'), ...descendants(hourlySvg, 'line')].map((node) => node.attributes['aria-label']).join(' | '));
-  assert.ok(descendants(routesSvg, 'circle').length >= 1);
+  assert.ok(descendants(routesSvg, 'text').some(node => node.className === 'admin-chart__zero' && node.textContent === '0'));
   assert.ok(descendants(routesSvg, 'rect').length === 0, 'zero denominator does not create invalid-width bars');
   assert.ok(descendants(routesSvg, 'text').some((node) => node.textContent === '0'));
 });
@@ -164,6 +164,11 @@ test('uses readable integer count ticks and focusable details for dense route ch
   const tooltip = descendants(rates, 'div').find((node) => node.attributes.role === 'tooltip');
   const mark = interactiveMarks[0];
   assert.ok(tooltip?.hidden);
+  const truncated = descendants(rateSvg, 'text').find(node => node.textContent.endsWith('…'));
+  truncated.dispatch('focus');
+  assert.equal(tooltip.textContent, '/api/v1/a-very-long-route-name');
+  truncated.dispatch('blur');
+  assert.ok(descendants(rateSvg, 'text').some(node => node.textContent === '미관측'));
   mark.dispatch('pointerenter', { pointerType: 'mouse', clientX: 380, clientY: 830 });
   assert.equal(tooltip.hidden, false);
   assert.match(tooltip.textContent, /적중 10건.*관측 10건.*100%/);

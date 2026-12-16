@@ -72,7 +72,7 @@ class ReleaseDeployTests(unittest.TestCase):
             self.assertEqual(state["lastAttempt"]["phase"], "prepare_failed")
 
     @patch("deploy.release_deploy.activate", return_value={"success": True})
-    @patch("deploy.release_deploy.prepare")
+    @patch("deploy.release_deploy.prepare", return_value=(Path("/candidate"), "2026-11-23"))
     @patch("deploy.release_deploy.load_release")
     @patch("deploy.release_deploy.installed_sha", return_value="a" * 40)
     def test_automatic_version_policy(self, installed, load, prepare, activate):
@@ -105,7 +105,7 @@ class ReleaseDeployTests(unittest.TestCase):
                     activate.assert_not_called()
 
     @patch("deploy.release_deploy.activate", return_value={"success": True})
-    @patch("deploy.release_deploy.prepare")
+    @patch("deploy.release_deploy.prepare", return_value=(Path("/candidate"), "2026-11-23"))
     def test_explicit_rollback_does_not_apply_automatic_guard(self, prepare, activate):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -136,7 +136,7 @@ class ReleaseDeployTests(unittest.TestCase):
             self.assertEqual(result["pinSync"], "failed")
             self.assertEqual(result["lastAttempt"]["phase"], "prepare_failed")
     @patch("deploy.release_deploy.activate", return_value={"success": True})
-    @patch("deploy.release_deploy.prepare")
+    @patch("deploy.release_deploy.prepare", return_value=(Path("/candidate"), "2026-11-30"))
     def test_existing_inactive_candidate_is_retested_before_activation(self, prepare, activate):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -144,7 +144,7 @@ class ReleaseDeployTests(unittest.TestCase):
             result = deploy("1.4.6", "a" * 40, root, "/release", "1:A", "2026-11-23")
             self.assertTrue(result["success"])
             self.assertNotEqual(Path(prepare.call_args.args[2]), root)
-            activate.assert_called_once()
+            activate.assert_called_once_with("1.4.6", "a" * 40, root.resolve(), "1:A", "2026-11-30")
 
     @patch("deploy.release_deploy.activate")
     @patch("deploy.release_deploy.prepare")

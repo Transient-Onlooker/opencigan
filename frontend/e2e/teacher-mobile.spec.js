@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Keep synthetic API routes in-page; service-worker coverage lives in classroom.spec.js.
+test.use({ serviceWorkers: 'block' });
+
 test('teacher and grade views keep class labels legible on narrow screens', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
@@ -90,7 +93,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 375, height: 812 }
           await expect(element).toBeVisible();
           expect((await element.boundingBox()).height).toBeGreaterThanOrEqual(44);
         }
-        await page.getByRole('searchbox', { name: '학교 찾기' }).focus();
+        await page.getByRole('combobox', { name: '학교 찾기' }).focus();
         await expect(page.getByRole('navigation', { name: '캘린더 메뉴', includeHidden: true })).toBeHidden();
       }
     });

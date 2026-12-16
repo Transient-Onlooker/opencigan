@@ -10,7 +10,7 @@ test('학교 선택 시 저장이 실패해도 이전 학교 데이터가 남지
   const component = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
   const script = component.match(/<script lang="ts">([\s\S]*?)<\/script>/)[1]
     .replace(/^\s*import .*;\s*$/gm, '');
-  const harness = `${script}\nreturn { chooseSchool, chooseNeis, state: () => ({ school, neis, timetable, meals }) };`;
+  const harness = `${script}\ntimetableView = 'today'; return { chooseSchool, chooseNeis, state: () => ({ school, neis, timetable, meals }) };`;
   const javascript = ts.transpile(`(function () { ${harness} })()`, { target: ts.ScriptTarget.ES2022 });
   const storage = new Map();
   let failWrites = false;

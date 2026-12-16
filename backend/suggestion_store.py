@@ -15,12 +15,15 @@ import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 TITLE_MAX_LENGTH = 100
 DESCRIPTION_MAX_LENGTH = 2000
 CONTEXT_MAX_LENGTH = 500
 GLOBAL_LIMIT = 2000
-SUBMIT_BODY_MAX_BYTES = 4096
+SUBMIT_BODY_MAX_BYTES = 32768
+PUBLIC_RESPONSE_MAX_LENGTH = 750
+ISSUE_URL_MAX_LENGTH = 500
 
 VALID_STATUSES = ("pending", "approved", "rejected", "merged")
 ADMIN_TRANSITIONS = {
@@ -30,7 +33,13 @@ ADMIN_TRANSITIONS = {
     "merged":   ("pending",),
 }
 
+_REVIEWER_NOTE_UNSET = object()
+
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_ISSUE_URL_PATTERN = re.compile(
+    r"https://github\.com/Transient-Onlooker/opencigan/issues/[1-9][0-9]*"
+)
+_UNSET = object()
 
 KST = timezone(timedelta(hours=9))
 
@@ -131,6 +140,26 @@ class SuggestionStore:
             "CREATE INDEX IF NOT EXISTS idx_suggestions_merged_into"
             "  ON suggestions(merged_into);"
         )
+        # Serialize the inspection and additive ALTERs so simultaneous app
+        # starts cannot both observe a missing column and race to add it.
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            columns = {
+                row[1] for row in db.execute("PRAGMA table_info(suggestions)")
+            }
+            if "public_response" not in columns:
+                db.execute(
+                    "ALTER TABLE suggestions ADD COLUMN public_response TEXT"
+                )
+                columns.add("public_response")
+            if "issue_url" not in columns:
+                db.execute("ALTER TABLE suggestions ADD COLUMN issue_url TEXT")
+            if "public_listing_enabled" not in columns:
+                db.execute("ALTER TABLE suggestions ADD COLUMN public_listing_enabled INTEGER NOT NULL DEFAULT 0")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -216,7 +245,7 @@ class SuggestionStore:
         with closing(self._connect()) as db:
             row = db.execute(
                 "SELECT id, title, description, context, status,"
-                " created_at, reviewed_at, merged_into"
+                " created_at, reviewed_at, merged_into, public_response, issue_url"
                 " FROM suggestions WHERE id=? AND token_hash=?",
                 (identifier, self._token_hash(token)),
             ).fetchone()
@@ -247,7 +276,9 @@ class SuggestionStore:
             where = "WHERE " + " AND ".join(conditions)
             params.append(limit + 1)
             rows = db.execute(
-                "SELECT rowid, id, title, description, context, created_at"
+                "SELECT rowid, id, title, description, context, created_at,"
+                " CASE WHEN public_listing_enabled=1 THEN public_response END AS public_response,"
+                " CASE WHEN public_listing_enabled=1 THEN issue_url END AS issue_url"
                 " FROM suggestions " + where
                 + " ORDER BY rowid DESC LIMIT ?",
                 params,
@@ -258,7 +289,8 @@ class SuggestionStore:
         items = [
             {"id": r["id"], "title": r["title"],
              "description": r["description"], "context": r["context"],
-             "createdAt": r["created_at"]}
+             "createdAt": r["created_at"], "public_response": r["public_response"],
+             "issue_url": r["issue_url"]}
             for r in rows
         ]
         next_cursor = str(rows[-1]["rowid"]) if has_more and rows else None
@@ -293,6 +325,7 @@ class SuggestionStore:
             rows = db.execute(
                 "SELECT rowid, id, title, description, context, status,"
                 " created_at, reviewed_at, merged_into, reviewer_note"
+                ", public_response, issue_url, public_listing_enabled"
                 " FROM suggestions " + where
                 + " ORDER BY substr(created_at, 1, length(created_at) - 6) DESC, rowid DESC LIMIT ?",
                 params,
@@ -309,7 +342,8 @@ class SuggestionStore:
         return {"suggestions": items, "nextCursor": next_cursor}
 
     def admin_transition(self, identifier, new_status, *,
-                         merged_into=None, reviewer_note=None, now=None):
+                         merged_into=None,
+                         reviewer_note=_REVIEWER_NOTE_UNSET, now=None):
         """Move a suggestion to new_status following the allowed graph.
 
         Returns the updated row dict on success, None if not found,
@@ -326,7 +360,7 @@ class SuggestionStore:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute(
-                    "SELECT id, status FROM suggestions WHERE id=?",
+                    "SELECT id, status, reviewer_note FROM suggestions WHERE id=?",
                     (identifier,),
                 ).fetchone()
                 if not row:
@@ -377,9 +411,11 @@ class SuggestionStore:
                         ).fetchone()
                         curr = curr_row["merged_into"] if curr_row else None
 
-                clean_note = _sanitize_optional_text(
-                    reviewer_note, CONTEXT_MAX_LENGTH, "reviewer_note"
-                )
+                clean_note = row["reviewer_note"]
+                if reviewer_note is not _REVIEWER_NOTE_UNSET:
+                    clean_note = _sanitize_optional_text(
+                        reviewer_note, CONTEXT_MAX_LENGTH, "reviewer_note"
+                    )
 
                 db.execute(
                     "UPDATE suggestions SET status=?, reviewed_at=?,"
@@ -396,8 +432,79 @@ class SuggestionStore:
         with closing(self._connect()) as db:
             result = db.execute(
                 "SELECT id, title, description, context, status,"
-                " created_at, reviewed_at, merged_into, reviewer_note"
+                " created_at, reviewed_at, merged_into, reviewer_note,"
+                " public_response, issue_url, public_listing_enabled"
                 " FROM suggestions WHERE id=?",
+                (identifier,),
+            ).fetchone()
+        return dict(result) if result else None
+
+    @staticmethod
+    def _clean_issue_url(value):
+        """Accept only canonical links to an issue in this public repository."""
+        clean = _sanitize_optional_text(value, ISSUE_URL_MAX_LENGTH, "issue_url")
+        if clean is None:
+            return None
+        try:
+            parts = urlsplit(clean)
+        except ValueError as exc:
+            raise ValueError("issue_url must link to a GitHub issue") from exc
+        if (not _ISSUE_URL_PATTERN.fullmatch(clean)
+                or parts.scheme != "https"
+                or parts.netloc != "github.com"
+                or parts.query or parts.fragment):
+            raise ValueError("issue_url must link to a GitHub issue")
+        return clean
+
+    def admin_update_public(self, identifier, *, public_response=_UNSET,
+                            issue_url=_UNSET, public_listing_enabled=_UNSET):
+        """Set or clear public-only fields without changing review status.
+
+        Omitted fields are retained; null or an empty string clears a field.
+        Returns the admin row, or None when the identifier does not exist.
+        """
+        updates = []
+        values = []
+        if public_response is not _UNSET:
+            clean_response = _sanitize_optional_text(
+                public_response, PUBLIC_RESPONSE_MAX_LENGTH, "public_response"
+            )
+            updates.append("public_response=?")
+            values.append(clean_response)
+        if issue_url is not _UNSET:
+            updates.append("issue_url=?")
+            values.append(self._clean_issue_url(issue_url))
+        if public_listing_enabled is not _UNSET:
+            if type(public_listing_enabled) is not bool:
+                raise ValueError("public_listing_enabled must be boolean")
+            updates.append("public_listing_enabled=?")
+            values.append(int(public_listing_enabled))
+        elif public_response is not _UNSET or issue_url is not _UNSET:
+            # Content changes require a fresh explicit publication decision.
+            updates.append("public_listing_enabled=0")
+        if not updates:
+            raise ValueError("at least one public field is required")
+
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                values.append(identifier)
+                cursor = db.execute(
+                    "UPDATE suggestions SET " + ", ".join(updates)
+                    + " WHERE id=?", values,
+                )
+                if cursor.rowcount == 0:
+                    db.execute("COMMIT")
+                    return None
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+            result = db.execute(
+                "SELECT id, title, description, context, status,"
+                " created_at, reviewed_at, merged_into, reviewer_note,"
+                " public_response, issue_url, public_listing_enabled FROM suggestions WHERE id=?",
                 (identifier,),
             ).fetchone()
         return dict(result) if result else None

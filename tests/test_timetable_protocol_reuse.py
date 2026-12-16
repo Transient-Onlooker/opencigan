@@ -65,6 +65,7 @@ class ProtocolReuseTests(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 events.append("fallback")
                 self._initialize_from_data({}, 3, "School", 42, ())
+                self.start_date = "2026-11-23"
 
             @staticmethod
             def _get_comcigan_codes(content):
@@ -79,6 +80,7 @@ class ProtocolReuseTests(unittest.TestCase):
             def _initialize_from_data(self, data, local_code, school_name, school_code, codes):
                 self.timetable = [[], [[], [[], [lesson]]]]
                 self.update_date = None
+                self.start_date = "2026-11-23"
 
         with patch.object(timetable.time, "monotonic", return_value=100), \
              patch.object(timetable, "configure_comcigan_proxy"), \
@@ -93,6 +95,38 @@ class ProtocolReuseTests(unittest.TestCase):
         self.assertNotIn("originalSubject", public["records"][0])
         self.assertEqual(internal["records"][0]["originalSubject"], "Before")
         self.assertEqual(internal["records"][0]["originalTeacher"], "Teacher A")
+
+    def test_protocol_reuse_retries_the_slot_matching_source_start_date(self):
+        calls = []
+
+        class FakeTimeTable:
+            def __init__(self, *args, **kwargs):
+                raise AssertionError("verified school should use protocol slots")
+
+            @staticmethod
+            def _get_comcigan_codes(content):
+                return ()
+
+            @staticmethod
+            def _fetch_timetable_data(code, slot, codes, protocol):
+                calls.append((code, slot))
+                return {"start_date": "2026-12-14" if slot == 1 else "2026-12-07"}
+
+            def _initialize_from_data(self, data, local_code, school_name, school_code, codes):
+                self.start_date = data["start_date"]
+                self.timetable = []
+                self.update_date = None
+
+        timetable._verified_schools["42:School"] = (3, 1000)
+        with patch.object(timetable.time, "monotonic", return_value=100), \
+             patch.object(timetable, "configure_comcigan_proxy"), \
+             patch.object(timetable, "validate_timetable_week", return_value=1), \
+             patch("pycomcigan.TimeTable", FakeTimeTable):
+            result = timetable.fetch_timetable("42:School", "2026-12-07")
+
+        self.assertEqual(calls, [(42, 1), (42, 0)])
+        self.assertEqual(result["weekStart"], "2026-12-07")
+        self.assertEqual(result["records"], [])
 
     def test_ambiguous_search_does_not_cache_school_identity(self):
         for second_name in ("School", "School Annex"):
@@ -124,6 +158,7 @@ class ProtocolReuseTests(unittest.TestCase):
                 lesson = SimpleNamespace(subject=f"Subject {data}", teacher="Teacher", period=1, replaced=False)
                 self.timetable = [[], [[], [[], [lesson]]]]
                 self.update_date = None
+                self.start_date = "2026-11-23"
 
         def search(query, **kwargs):
             rows = {"A": [[3, "Region A", "School A", 42]],
@@ -151,6 +186,7 @@ class ProtocolReuseTests(unittest.TestCase):
                 calls.append("fallback")
                 self.timetable = []
                 self.update_date = None
+                self.start_date = "2026-11-23"
 
             @staticmethod
             def _get_comcigan_codes(content):
@@ -212,6 +248,7 @@ class ProtocolReuseTests(unittest.TestCase):
                 calls.append((args, kwargs))
                 self.timetable = []
                 self.update_date = None
+                self.start_date = "2026-11-23"
 
         with patch.object(timetable.time, "monotonic", return_value=100), \
              patch.object(timetable, "configure_comcigan_proxy"), \

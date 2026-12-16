@@ -18,6 +18,37 @@ from backend.cache import Cache
 
 
 class AnalyticsTests(unittest.TestCase):
+    def test_aggregate_failure_rolls_back_raw_event_and_allows_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)
+            self.addCleanup(store.close)
+            visitor = '11111111-1111-4111-8111-111111111111'
+            session = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+            for table, write in (
+                ('page_views', lambda: store.record_pageview(visitor, session, '/')),
+                ('api_requests', lambda: store.record_api('/api/v1/timetable', 'GET', 200, 20, 'hit')),
+            ):
+                with self.subTest(table=table):
+                    with closing(store._connect()) as db:
+                        db.execute("CREATE TRIGGER reject_aggregate BEFORE INSERT ON daily_aggregate "
+                                   "BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END")
+                        db.commit()
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        write()
+                    with closing(store._connect()) as db:
+                        self.assertEqual(db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0], 0)
+                        self.assertEqual(db.execute('SELECT COUNT(*) FROM daily_aggregate').fetchone()[0], 0)
+                        db.execute('DROP TRIGGER reject_aggregate')
+                        db.commit()
+                    write()
+                    with closing(store._connect()) as db:
+                        self.assertEqual(db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0], 1)
+                        column = 'page_views' if table == 'page_views' else 'api_requests'
+                        self.assertEqual(db.execute('SELECT ' + column + ' FROM daily_aggregate').fetchone()[0], 1)
+                        db.execute('DELETE FROM ' + table)
+                        db.execute('DELETE FROM daily_aggregate')
+                        db.commit()
+
     def test_pageview_lock_timeout_is_bounded_and_does_not_partially_count(self):
         with tempfile.TemporaryDirectory() as directory:
             store = AnalyticsStore(Path(directory) / 'analytics.sqlite', 'x' * 40)

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { clearOfflineTimetables } from './timetable-cache';
   import { localizeStatus } from './main-messages';
   import { mealTypeLabel } from './main-locale';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import BuildInfo from './BuildInfo.svelte';
+  import CloudSettings from './CloudSettings.svelte';
   import { allergens, allergensEn } from './allergens';
   import { calculateLessonTimes, validateLessonTimeDrafts, type LessonTimes, type WeekdayLessonTimes } from './lesson-times';
   import type { School } from './api';
@@ -11,6 +13,7 @@
   import type { MealAllergyFilter } from './meal-filter';
   import { createPersonalDataBackup, hasPersonalData as hasSavedPersonalData } from './personal-data-backup';
   import { mainLocale } from './main-locale';
+  import { suggestionsEnabled } from './suggestions-config';
   export let view: 'timetable' | 'meals' | 'settings';
   export let school: School | null;
   export let useClassDisplay: boolean;
@@ -55,6 +58,9 @@
   export let clearLessonTimes: () => void;
   export let downloadSettingsBackup: (classOnly?: boolean) => void;
   export let importSettingsFile: (event: Event) => Promise<void>;
+  export let cloudSettingsBackup: () => string;
+  export let validateCloudSettingsBackup: (text: string) => ReturnType<typeof import('./cloud-restore-summary').summarizeCloudRestore>;
+  export let applyCloudSettingsBackup: (text: string) => void;
   export let resetDisplaySettings: () => void;
   export let toggleMealType: (type: string, checked: boolean) => void;
   export let setAllergenNumbersVisible: (value: boolean) => void;
@@ -73,6 +79,14 @@
   let settingsOpen = { general: false, display: false, advanced: false, times: false, backup: false, meals: false, allergies: false };
   let hasPersonalData = false;
   let personalExportState = '';
+  let offlineClearState: 'idle' | 'cleared' | 'failed' = 'idle';
+
+  function clearOffline() {
+    try {
+      clearOfflineTimetables(localStorage);
+      offlineClearState = 'cleared';
+    } catch { offlineClearState = 'failed'; }
+  }
   onMount(() => {
     try { hasPersonalData = hasSavedPersonalData(localStorage); }
     catch { hasPersonalData = false; }
@@ -165,6 +179,7 @@
       }
     }
   }
+  $: suggestionResult = !!settingsQuery.trim() && suggestionsEnabled && settingsMatch('제보 제안 기능 요청 만들어주세요 suggestion feedback', settingsQuery);
   async function openSearchResult(result: typeof searchResults[number]) {
     settingsQuery = '';
     searchResults = [];
@@ -183,11 +198,22 @@
           <h2 id="settings-title">{$mainLocale === 'en' ? 'Settings' : '설정'}</h2>
           <label class="settings-search">{$mainLocale === 'en' ? 'Search settings' : '설정 검색'}<input type="search" aria-label={$mainLocale === 'en' ? 'Search settings' : '설정 검색'} value={settingsQuery} oninput={(event) => updateSettingsSearch(event.currentTarget.value)} maxlength="60" placeholder={$mainLocale === 'en' ? 'e.g. periods, allergies, backup' : '예: 교시, 알레르기, 백업'} /></label>
           {#if settingsQuery.trim()}
-            {#if searchResults.length}
-              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}</ul>
+            {#if searchResults.length || suggestionResult}
+              <ul class="settings-results" aria-label={$mainLocale === 'en' ? 'Settings search results' : '설정 검색 결과'}>{#each searchResults as result}<li><button type="button" onclick={() => openSearchResult(result)}><span>{result.name}</span><small>{result.category}</small></button></li>{/each}{#if suggestionResult}<li><a href="/suggestions.html"><span>{$mainLocale === 'en' ? 'Suggest a feature' : '만들어주세요'}</span><small>{$mainLocale === 'en' ? 'Suggestions' : '제보'}</small></a></li>{/if}</ul>
             {:else}<p role="status">{$mainLocale === 'en' ? 'No matching settings.' : '일치하는 설정이 없어요.'}</p>{/if}
           {/if}
           <div class="settings-cards" bind:this={settingsContent} hidden={!!settingsQuery.trim()}>
+            <details>
+              <summary>{$mainLocale === 'en' ? 'Offline timetables' : '오프라인 시간표'}</summary>
+              <button class="secondary-button" type="button" onclick={clearOffline}>
+                {$mainLocale === 'en' ? 'Clear offline timetables' : '오프라인 시간표 지우기'}
+              </button>
+              {#if offlineClearState !== 'idle'}
+                <p role="status">{offlineClearState === 'cleared'
+                  ? ($mainLocale === 'en' ? 'Offline timetables cleared.' : '오프라인 시간표를 지웠어요.')
+                  : ($mainLocale === 'en' ? 'Could not clear offline timetables.' : '오프라인 시간표를 지우지 못했어요.')}</p>
+              {/if}
+            </details>
           <details class="display-settings" hidden={!settingsMatch('개발자 연동 알림 API 위젯 developer integration notifications', settingsQuery)}>
             <summary><Icon name="link" /> {$mainLocale === 'en' ? 'Developer tools · Integrations' : '개발자용 · 연동'}</summary>
             <div class="display-settings-grid">
@@ -349,6 +375,7 @@
                  <button class="secondary-button" type="button" aria-label={$mainLocale === 'en' ? (useClassDisplay ? 'Apply school defaults to this class' : 'Reset school display settings') : (useClassDisplay ? '이 학급에 학교 기본 설정 적용' : '학교 표시 설정 초기화')} onclick={resetDisplaySettings}><Icon name="refresh" /> {useClassDisplay ? ($mainLocale === 'en' ? 'Apply school defaults to this class' : '이 학급에 학교 기본 설정 적용') : ($mainLocale === 'en' ? 'Reset school display settings' : '학교 표시 설정 초기화')}</button>
                </div>
                {#if settingsBackupState}<p class="state-inline" role="status">{localizeStatus(settingsBackupState, $mainLocale)}</p>{/if}
+               {#if import.meta.env.VITE_CLOUD_SETTINGS_ENABLED !== '0' && school}<CloudSettings schoolName={school.name} schoolId={school.id} scope={`${grade}:${classroom}:${classError}`} getBackup={cloudSettingsBackup} validateBackup={validateCloudSettingsBackup} applyBackup={applyCloudSettingsBackup} />{/if}
              </details>
            {/if}
           {#if !school}<p class="display-settings-hint">{$mainLocale === 'en' ? 'Choose a school to change timetable settings.' : '학교를 선택하면 시간표 설정을 바꿀 수 있어요.'}</p>{/if}
@@ -372,8 +399,9 @@
 .personal-export{margin:16px 0;color:var(--muted);font-size:12px;line-height:1.6}.personal-export button{min-height:44px}
 .settings-search input{min-height:44px;max-width:100%;width:100%;border:1px solid var(--line);padding:8px;background:var(--surface);color:var(--ink)}
 .settings-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.settings-results button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing)}
-.settings-results button:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right;font-size:12px}
+.settings-results button,.settings-results a{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;text-decoration:none;cursor:pointer;transition:background-color var(--motion-duration) var(--motion-easing)}
+.settings-results button:hover,.settings-results a:hover{background:var(--soft)}.settings-results small{color:var(--muted);text-align:right;font-size:12px}
+.settings-results a:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 @media(max-width:700px){.settings-search input{font-size:16px}}
 .display-settings{margin:0 0 14px;border:1px solid var(--line);padding:0 14px}
 .display-settings summary{min-height:44px;align-content:center;cursor:pointer;font-size:14px;font-weight:650}

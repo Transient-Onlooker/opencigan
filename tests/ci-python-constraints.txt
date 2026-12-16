@@ -1,0 +1,16 @@
+# Python 3.13 on GitHub Actions, from successful Check run 48964412660.
+# pycomcigan is intentionally resolved only from backend/requirements.txt.
+attrs==26.1.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+jsonschema==4.25.1
+jsonschema-specifications==2025.9.1
+packaging==26.4
+pycryptodomex==3.24.2
+PyYAML==6.0.3
+referencing==0.37.0
+requests==2.34.2
+rpds-py==2026.9.1
+urllib3==2.8.0
+waitress==3.0.2

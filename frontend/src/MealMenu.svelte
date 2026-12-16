@@ -42,9 +42,12 @@
 <div class="meal-filters" aria-label={$mainLocale === 'en' ? 'Meal search and filters' : '급식 메뉴 검색 및 필터'}>
   <label>{$mainLocale === 'en' ? 'Search menu' : '메뉴 검색'}<input type="search" maxlength="100" bind:value={query} placeholder={$mainLocale === 'en' ? 'Search loaded meals' : '조회한 식단에서 검색'} /></label>
 </div>
+{#if onDateSelect && dates.some((date) => date < timetableFrom || date > timetableTo)}<p class="meal-range-note">{$mainLocale === 'en' ? 'Meals are shown for the selected dates. Timetable links are available only for dates in this or next week.' : '급식은 표시된 날짜의 식단이에요. 시간표 연결은 이번 주·다음 주 날짜에만 제공돼요.'}</p>{/if}
 <div class="meal-days">
   {#each dates as date (date)}
-    <article class="meal-day" class:current={date === today} aria-label={date + ($mainLocale === 'en' ? ' meals' : ' 식단')}>
+    {@const dayMeals = meals.filter((meal) => meal.date === date)}
+    {@const compact = dates.length > 1 && !dayMeals.length}
+    <article class="meal-day" class:empty-day={compact} class:current={date === today} aria-label={date + ($mainLocale === 'en' ? ' meals' : ' 식단')}>
       <header>
         <h3>{formatDate(date)}{date === today ? ($mainLocale === 'en' ? ' · Today' : ' · 오늘') : ''}</h3>
         {#if onDateSelect}
@@ -53,15 +56,14 @@
           {/if}
         {/if}
       </header>
-      {#if onDateSelect && (date < timetableFrom || date > timetableTo)}
-        <p class="meal-range-note">{$mainLocale === 'en' ? 'Meals are shown for the selected dates. Timetable links are available only for dates in this or next week.' : '급식은 표시된 날짜의 식단이에요. 시간표 연결은 이번 주·다음 주 날짜에만 제공돼요.'}</p>
-      {/if}
-      {#if !meals.some((meal) => meal.date === date && visibleTypes.includes(meal.type))}
-        <p class="meal-day-empty">{meals.some((meal) => meal.date === date) ? ($mainLocale === 'en' ? 'No meals are available for the selected meal types.' : '표시하도록 설정한 식사에 등록된 식단이 없어요.') : ($mainLocale === 'en' ? 'No meals are available for this date.' : '이 날짜에 등록된 식단이 없어요.')}</p>
+      {#if compact}
+        <p class="meal-day-empty">{$mainLocale === 'en' ? 'No meals' : '급식 없음'}</p>
+      {:else if !dayMeals.some((meal) => visibleTypes.includes(meal.type))}
+        <p class="meal-day-empty">{dayMeals.length ? ($mainLocale === 'en' ? 'No meals are available for the selected meal types.' : '표시하도록 설정한 식사에 등록된 식단이 없어요.') : ($mainLocale === 'en' ? 'No meals are available for this date.' : '이 날짜에 등록된 식단이 없어요.')}</p>
       {:else}
         <div class="meal-types">
           {#each visibleTypes as type}
-            {@const matchingMeals = meals.filter((meal) => meal.date === date && meal.type === type)}
+            {@const matchingMeals = dayMeals.filter((meal) => meal.type === type)}
             <section aria-label={date + ' ' + mealTypeLabel(type, $mainLocale)}>
               <h4>{mealTypeLabel(type, $mainLocale)}</h4>
               {#if !matchingMeals.length}
@@ -123,6 +125,10 @@
   .meal-types li.warning{border-left:3px solid #c4263d;padding-left:8px;color:#a11125;background:#fff1f2}
   :global(.app-shell.dark) .meal-types li.warning{color:#ffc0ca;background:#34151d;border-color:#ff788d}
   .meal-day-empty,.meal-types p{margin:0;padding:12px 14px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+  .meal-day.empty-day{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--soft)}
+  .meal-day.empty-day>header{flex:1 1 auto;border:0;padding:6px 12px;min-width:0}
+  .meal-day.empty-day h3{font-size:14px}
+  .meal-day.empty-day .meal-day-empty{padding:6px 12px}
   .meal-types .meal-filter-empty{padding:8px 0}
   .meal-calories{margin:10px 0 0!important;padding:0!important;font-size:12px!important}
   .meal-source-details{margin-top:8px}

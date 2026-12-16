@@ -162,6 +162,93 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertEqual(data["status"], "pending")
         self.assertNotIn("token_hash", data)
 
+    def test_author_get_includes_public_fields_but_never_internal_note(self):
+        created = self.store.create("status lookup", "report")
+        self.store.admin_transition(
+            created["id"], "approved", reviewer_note="confidential review note"
+        )
+        self.store.admin_update_public(
+            created["id"],
+            public_response="Thanks, this has been accepted.",
+            issue_url="https://github.com/Transient-Onlooker/opencigan/issues/321",
+        )
+        status, _, body = self._call(
+            "GET", f"/api/v1/suggestions/{created['id']}", token=created["token"]
+        )
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["public_response"], "Thanks, this has been accepted.")
+        self.assertEqual(data["issue_url"], "https://github.com/Transient-Onlooker/opencigan/issues/321")
+        self.assertNotIn("reviewer_note", data)
+        self.assertNotIn("token_hash", data)
+
+    def test_public_listing_requires_explicit_opt_in_and_approved_status(self):
+        created = self.store.create("visibility", "report")
+        identifier = created["id"]
+        self.store.admin_transition(identifier, "approved", reviewer_note="internal only")
+        self.store.admin_update_public(identifier, public_response="author reply")
+        status, _, body = self._call("GET", "/api/v1/suggestions")
+        item = json.loads(body)["suggestions"][0]
+        self.assertEqual(status, 200)
+        self.assertIsNone(item["public_response"])
+        self.assertNotIn("reviewer_note", item)
+        self.store.admin_update_public(identifier, public_listing_enabled=True)
+        _, _, body = self._call("GET", "/api/v1/suggestions")
+        self.assertEqual(json.loads(body)["suggestions"][0]["public_response"], "author reply")
+        self.store.admin_transition(identifier, "rejected")
+        _, _, body = self._call("GET", "/api/v1/suggestions")
+        self.assertEqual(json.loads(body)["suggestions"], [])
+        status, _, body = self._call("GET", f"/api/v1/suggestions/{identifier}", token=created["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["public_response"], "author reply")
+
+    def test_admin_public_patch_without_status_edit_clear_and_validate(self):
+        created = self.store.create("public response", "report")
+        path = f"/api/v1/admin/suggestions/{created['id']}"
+        public_url = "https://github.com/Transient-Onlooker/opencigan/issues/321"
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"public_response": "A" * 750, "issue_url": public_url},
+            token=self.admin_token,
+        )
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "pending")
+        self.assertEqual(len(data["public_response"]), 750)
+        self.assertEqual(data["issue_url"], public_url)
+        self.assertNotIn("reviewer_note", self.store.get_own(created["id"], created["token"]))
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"public_response": None, "issue_url": ""},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertIsNone(data["public_response"])
+        self.assertIsNone(data["issue_url"])
+        self.assertEqual(data["status"], "pending")
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"public_response": "A" * 751},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["code"], "invalid_request")
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"issue_url": "https://github.com/another/repository/issues/1"},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["code"], "invalid_request")
+
+        status, _, _ = self._call(
+            "PATCH", path, payload={"public_response": "private?"}, token="wrong"
+        )
+        self.assertEqual(status, 401)
+
     # 4. Approved-only public search
     def test_public_search_returns_only_approved_items(self):
         r1 = self.store.create("승인된 제안 1", "내용 1")
@@ -264,6 +351,32 @@ class SuggestionRoutesTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "merged")
         self.assertEqual(json.loads(body)["merged_into"], tid)
 
+    def test_admin_transition_preserves_omitted_reviewer_note_and_clears_null(self):
+        created = self.store.create("reviewer note", "transition test")
+        path = f"/api/v1/admin/suggestions/{created['id']}"
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"status": "approved", "reviewer_note": "keep this note"},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["reviewer_note"], "keep this note")
+
+        status, _, body = self._call(
+            "PATCH", path, payload={"status": "rejected"}, token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["reviewer_note"], "keep this note")
+
+        status, _, body = self._call(
+            "PATCH", path,
+            payload={"status": "approved", "reviewer_note": None},
+            token=self.admin_token,
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(body)["reviewer_note"])
+
     # 7. Admin deletion
     def test_admin_delete_endpoints_and_integrity(self):
         r1 = self.store.create("삭제 제안", "삭제할 내용")
@@ -297,6 +410,14 @@ class SuggestionRoutesTests(unittest.TestCase):
             "POST",
             "/api/v1/suggestions",
             raw_body=large_body,
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(body)["code"], "payload_too_large")
+
+    def test_admin_body_limit_remains_4096(self):
+        status, _, body = self._call(
+            "PATCH", "/api/v1/admin/suggestions/" + "a" * 24,
+            raw_body=b" " * 4097, token=self.admin_token,
         )
         self.assertEqual(status, 413)
         self.assertEqual(json.loads(body)["code"], "payload_too_large")

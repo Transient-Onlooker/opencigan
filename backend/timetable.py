@@ -14,6 +14,23 @@ _verified_schools = OrderedDict()
 logger = logging.getLogger("opensigan.timetable")
 
 
+class WeekRolledOver(RuntimeError):
+    def __init__(self):
+        super().__init__("선택한 주의 시간표를 제공하지 않습니다")
+
+
+class TimetableSourceDateError(RuntimeError):
+    pass
+
+
+class TimetableWeekMismatchError(RuntimeError):
+    pass
+
+
+class TimetablePayloadError(RuntimeError):
+    pass
+
+
 def _source_lesson_starts(day_time):
     if not isinstance(day_time, (list, tuple)):
         return {}
@@ -136,18 +153,19 @@ def fetch_timetable(school_id, week, *, include_original=False):
         raise ValueError("학교 식별자가 올바르지 않습니다")
     offset = validate_timetable_week(week)
     start = date.fromisoformat(week)
-    try:
+    def fetch_slot(slot):
+        global _protocol, _protocol_expires, _protocol_content
         with acquire_with_comcigan_budget(_protocol_lock):
             verified = _verified_schools.get(school_id)
             reusable = (verified and verified[1] > time.monotonic() and _protocol is not None
                         and _protocol_content is not None and _protocol_expires > time.monotonic())
             protocol, content = (_protocol, _protocol_content) if reusable else (None, None)
         if protocol is None:
-            timetable = TimeTable(name, school_code=int(code), week_num=offset)
+            timetable = TimeTable(name, school_code=int(code), week_num=slot)
         else:
             codes = TimeTable._get_comcigan_codes(content)
             try:
-                data = TimeTable._fetch_timetable_data(int(code), offset, codes, protocol)
+                data = TimeTable._fetch_timetable_data(int(code), slot, codes, protocol)
             except RuntimeError as exc:
                 invalid = str(exc) in ("Encrypted response protocol mismatch", "Encrypted response authentication failed")
                 rejected = "HTTP 403" in str(exc)
@@ -161,37 +179,63 @@ def fetch_timetable(school_id, week, *, include_original=False):
                         _verified_schools.clear()
                 if rejected:
                     raise
-                timetable = TimeTable(name, school_code=int(code), week_num=offset)
+                timetable = TimeTable(name, school_code=int(code), week_num=slot)
             else:
                 timetable = TimeTable.__new__(TimeTable)
                 timetable._initialize_from_data(data, verified[0], name, int(code), codes)
+        return timetable
+
+    def source_start(table):
+        value = getattr(table, "start_date", None)
+        if not isinstance(value, str):
+            raise TimetableSourceDateError("시간표 원본의 시작일이 올바르지 않습니다")
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            raise TimetableSourceDateError("시간표 원본의 시작일이 올바르지 않습니다") from None
+        if parsed.isoformat() != value or parsed.weekday() != 0:
+            raise TimetableSourceDateError("시간표 원본의 시작일이 올바르지 않습니다")
+        return parsed
+
+    try:
+        timetable = fetch_slot(offset)
+        actual = source_start(timetable)
+        alternate = offset + (start - actual).days // 7
+        if actual != start and abs((start - actual).days) == 7 and alternate in (0, 1):
+            timetable = fetch_slot(alternate)
+            actual = source_start(timetable)
+        if actual != start:
+            today = datetime.now(timezone(timedelta(hours=9))).date()
+            if offset == 0 and (today - start).days in (5, 6) and (actual - start).days == 7:
+                raise WeekRolledOver()
+            raise TimetableWeekMismatchError("선택한 주의 시간표를 제공하지 않습니다")
     except ValueError as exc:
-        raise RuntimeError("시간표 제공자의 응답이 올바르지 않습니다") from exc
+        raise TimetablePayloadError("시간표 제공자의 응답이 올바르지 않습니다") from exc
     normalization_started = time.monotonic()
     records = []
     data = timetable.timetable
     if not isinstance(data, (list, tuple)) or len(data) > 20:
-        raise RuntimeError("시간표 응답 형식이 올바르지 않습니다")
+        raise TimetablePayloadError("시간표 응답 형식이 올바르지 않습니다")
     for grade, classes in enumerate(data):
         if (not isinstance(classes, (list, tuple)) or len(classes) > 100
                 or (grade == 0 and classes)):
-            raise RuntimeError("시간표 응답 형식이 올바르지 않습니다")
+            raise TimetablePayloadError("시간표 응답 형식이 올바르지 않습니다")
         for class_number, days in enumerate(classes):
             if (not isinstance(days, (list, tuple)) or len(days) > 8
                     or (class_number == 0 and days)):
-                raise RuntimeError("시간표 응답 형식이 올바르지 않습니다")
+                raise TimetablePayloadError("시간표 응답 형식이 올바르지 않습니다")
             for day, lessons in enumerate(days):
                 if day < 1 or day > 5:
                     continue
                 if not isinstance(lessons, (list, tuple)) or len(lessons) > 30:
-                    raise RuntimeError("시간표 응답 형식이 올바르지 않습니다")
+                    raise TimetablePayloadError("시간표 응답 형식이 올바르지 않습니다")
                 for lesson in lessons:
                     if (not isinstance(getattr(lesson, "subject", None), str)
                             or not isinstance(getattr(lesson, "teacher", None), str)
                             or not isinstance(getattr(lesson, "replaced", None), bool)
                             or not isinstance(getattr(lesson, "period", None), int)
                             or isinstance(lesson.period, bool) or lesson.period < 1):
-                        raise RuntimeError("시간표 응답 형식이 올바르지 않습니다")
+                        raise TimetablePayloadError("시간표 응답 형식이 올바르지 않습니다")
                     if not lesson.subject and not lesson.teacher and not lesson.replaced:
                         continue
                     record = {"grade": grade, "class": class_number,
@@ -208,11 +252,11 @@ def fetch_timetable(school_id, week, *, include_original=False):
         try:
             updated = datetime.fromisoformat(str(timetable.update_date))
         except ValueError as exc:
-            raise RuntimeError("시간표 갱신 시각이 올바르지 않습니다") from exc
+            raise TimetablePayloadError("시간표 갱신 시각이 올바르지 않습니다") from exc
         kst = timezone(timedelta(hours=9))
         updated_at = (updated.replace(tzinfo=kst) if updated.tzinfo is None
                       else updated.astimezone(kst)).isoformat()
-    result = {"schoolId": school_id, "weekStart": week, "records": records,
+    result = {"schoolId": school_id, "weekStart": week, "sourceWeekVerified": True, "records": records,
         "sourceUpdatedAt": updated_at,
         "fetchedAt": datetime.now(timezone.utc).isoformat(), "stale": False}
     starts = _source_lesson_starts(getattr(timetable, "day_time", None))

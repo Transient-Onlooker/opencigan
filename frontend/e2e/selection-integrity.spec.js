@@ -6,7 +6,7 @@ const week = '2026-11-09';
 const sharedHash = (room = 7) => '#' + new URLSearchParams({ school: school.id, name: school.name, region: school.region, grade: '1', class: String(room) });
 const shortSharedHash = (id = school.id, room = 2) => '#' + new URLSearchParams({ school: id, grade: '1', class: String(room) });
 const timetable = {
-  schoolId: school.id, weekStart: week, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
+  schoolId: school.id, weekStart: week, sourceWeekVerified: true, fetchedAt: '2026-11-09T01:00:00Z', sourceUpdatedAt: null, stale: false,
   records: [1, 2].map((room) => ({ grade: 1, class: room, date: week, period: 1, subject: `과목${room}`, teacher: null, isChanged: false })),
 };
 
@@ -26,6 +26,69 @@ async function mockApi(page, delayedSearch, onSchoolSearch) {
   });
 }
 
+test('automatic refresh only loads data for the visible calendar view', async ({ page }) => {
+  await mockApi(page);
+  await page.clock.install({ time: new Date('2026-11-09T02:00:00Z') });
+  let timetableCalls = 0, mealCalls = 0;
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/timetable') timetableCalls++;
+    if (path === '/api/v1/meals') mealCalls++;
+  });
+  await page.goto('/' + sharedHash(2));
+  const menu = page.getByRole('navigation', { name: '캘린더 메뉴' });
+  const panel = page.locator('#timetable-panel');
+  await expect(panel.getByRole('table')).toContainText('과목2');
+  expect(mealCalls).toBe(0);
+  await panel.getByRole('button', { name: '오늘', exact: true }).click();
+  await expect.poll(() => mealCalls).toBe(1);
+  await menu.getByRole('button', { name: '설정' }).click();
+  const timetableBefore = timetableCalls, mealsBefore = mealCalls;
+  await page.clock.fastForward(31 * 60_000);
+  expect(timetableCalls).toBe(timetableBefore);
+  expect(mealCalls).toBe(mealsBefore);
+  await menu.getByRole('button', { name: '급식' }).click();
+  await expect.poll(() => mealCalls).toBe(mealsBefore + 1);
+  expect(timetableCalls).toBe(timetableBefore);
+  await menu.getByRole('button', { name: '시간표' }).click();
+  await expect.poll(() => timetableCalls).toBe(timetableBefore + 1);
+  expect(mealCalls).toBe(mealsBefore + 1);
+  await panel.getByRole('button', { name: '현재 표시 중인 주의 시간표 새로고침' }).click();
+  await expect.poll(() => timetableCalls).toBe(timetableBefore + 2);
+});
+
+test('school search supports arrow navigation without selecting during IME composition', async ({ page }) => {
+  const other = { id: '3:봄빛중학교', name: '봄빛중학교', region: '경기' };
+  await mockApi(page);
+  await page.route('**/api/v1/schools?*', route => route.fulfill({ json: { schools: [school, school, other], stale: false } }));
+  await page.goto('/');
+  const input = page.getByRole('combobox', { name: '학교 찾기' });
+  const selected = page.getByRole('listbox').getByRole('option', { selected: true });
+  await input.fill('봄빛');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('ArrowUp');
+  await expect(input).toHaveAttribute('aria-expanded', 'true');
+  await expect(input).toHaveAttribute('aria-activedescendant', 'school-option-1');
+  await expect(selected).toHaveAccessibleName(/봄빛중학교.*경기/);
+  await input.press('ArrowDown');
+  await expect(input).toHaveAttribute('aria-activedescendant', 'school-option-0');
+  await expect(selected).toHaveAccessibleName(/봄빛고등학교.*서울/);
+  await input.dispatchEvent('compositionstart');
+  await input.press('Enter');
+  await input.dispatchEvent('compositionend');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('Escape');
+  await expect(input).toHaveAttribute('aria-expanded', 'false');
+  await expect(input).not.toHaveAttribute('aria-activedescendant');
+  await expect(page.locator('.school-option')).toHaveCount(0);
+  await input.fill('봄빛고');
+  await expect(page.locator('.school-option')).toHaveCount(2);
+  await input.press('ArrowDown');
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: school.name })).toBeVisible();
+});
+
 test('new profile restores a legacy shared link and keeps it on reload', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(2));
@@ -34,6 +97,48 @@ test('new profile restores a legacy shared link and keeps it on reload', async (
   await page.reload();
   await expect(page.locator('.quick-class select').nth(1)).toHaveValue('2');
   await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+});
+
+test('shared class stays pending when this week is unavailable and is verified against next week', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-15T02:00:00Z'));
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/schools') return route.fulfill({ json: { schools: [school], stale: false } });
+    if (url.pathname === '/api/v1/timetable') {
+      if (url.searchParams.get('week') === week) return route.fulfill({ status: 404, json: { code: 'week_unavailable' } });
+      return route.fulfill({ json: { ...timetable, weekStart: '2026-11-16', records: timetable.records.map(r => ({ ...r, date: '2026-11-16' })) } });
+    }
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/' + shortSharedHash());
+  await page.getByRole('button', { name: '다음 주 보기' }).click();
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
+  await page.reload();
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+});
+
+test('saved school is replaced only after a shared class is verified in the next available week', async ({ page }) => {
+  const savedSchool = { id: '3:기존고등학교', name: '기존고등학교', region: '서울' };
+  await page.clock.setFixedTime(new Date('2026-11-15T02:00:00Z'));
+  await page.addInitScript(saved => {
+    localStorage.setItem('opensigan-school', JSON.stringify(saved));
+    localStorage.setItem('opensigan-grade', '1');
+    localStorage.setItem('opensigan-class', '1');
+  }, savedSchool);
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/v1/schools') return route.fulfill({ json: { schools: [school], stale: false } });
+    if (url.pathname === '/api/v1/timetable') {
+      if (url.searchParams.get('week') === week) return route.fulfill({ status: 404, json: { code: 'week_unavailable' } });
+      return route.fulfill({ json: { ...timetable, weekStart: '2026-11-16', records: timetable.records.map(r => ({ ...r, date: '2026-11-16' })) } });
+    }
+    return route.fulfill({ json: { schools: [], meals: [], changes: [], stale: false } });
+  });
+  await page.goto('/' + shortSharedHash());
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목2');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('opensigan-class'))).toBe('2');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('opensigan-school')).id)).toBe(school.id);
 });
 
 test('a fresh compact link shows loading before the school lookup finishes', async ({ page }) => {
@@ -91,8 +196,8 @@ test('school selection storage failure preserves the previous saved selection', 
     };
   });
   await page.getByRole('button', { name: '학교/학년 변경', exact: true }).click();
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill('푸른');
-  await page.getByRole('button', { name: /푸른중학교/ }).click();
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill('푸른');
+  await page.getByRole('option', { name: /푸른중학교/ }).click();
   await expect(page.locator('#timetable-panel').getByRole('table')).toBeVisible();
   const saved = await page.evaluate(() => [localStorage.getItem('opensigan-school'), localStorage.getItem('opensigan-grade'), localStorage.getItem('opensigan-class')]);
   expect(saved).toEqual([JSON.stringify(school), '1', '2']);
@@ -1005,6 +1110,28 @@ test('grade comparison accepts a pasted date in the selected week', async ({ pag
   await expect(page.getByText('비교할 시간표가 없어요')).toBeVisible();
 });
 
+test('today and grade date inputs accept compact pasted dates at mobile width', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit does not complete this native date interaction.');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await mockApi(page);
+  await page.goto('/' + sharedHash(1));
+  const paste = async (input, value) => input.evaluate((element, text) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', text);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  }, value);
+  const panel = page.locator('#timetable-panel');
+  await panel.getByRole('button', { name: '오늘', exact: true }).click();
+  const today = panel.locator('#today-date');
+  await paste(today, '20261110');
+  await expect(today).toHaveValue('2026-11-10');
+  await panel.getByRole('button', { name: '1학년', exact: true }).click();
+  const grade = panel.getByLabel('비교 날짜');
+  await paste(grade, '20261111');
+  await expect(grade).toHaveValue('2026-11-11');
+  await expect(grade).toHaveAttribute('aria-invalid', 'false');
+});
+
 test('meal date validation follows selected language', async ({ page }) => {
   await mockApi(page);
   await page.goto('/' + sharedHash(1));
@@ -1307,7 +1434,7 @@ test('online server failure restores the matching saved timetable and retry reco
     localStorage.setItem('opensigan-school', JSON.stringify(school));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.setItem('opensigan-offline-timetable', JSON.stringify(timetable));
+    localStorage.setItem('opensigan-offline-timetable-v2', JSON.stringify(timetable));
   }, { school, timetable });
   await mockApi(page);
   let calls = 0;
@@ -1357,7 +1484,7 @@ test('timetable outage without a saved copy leaves meals available and retry rec
     localStorage.setItem('opensigan-school', JSON.stringify(savedSchool));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.removeItem('opensigan-offline-timetable');
+    localStorage.removeItem('opensigan-offline-timetable-v2');
   }, school);
   await mockApi(page);
   let fail = true;
@@ -1383,7 +1510,7 @@ test('rate limited timetable shows retry delay without blocking meals and recove
     localStorage.setItem('opensigan-school', JSON.stringify(savedSchool));
     localStorage.setItem('opensigan-grade', '1');
     localStorage.setItem('opensigan-class', '1');
-    localStorage.removeItem('opensigan-offline-timetable');
+    localStorage.removeItem('opensigan-offline-timetable-v2');
   }, school);
   await mockApi(page);
   let blocked = true;
@@ -1411,20 +1538,20 @@ test('school search shows matching saved results on failure and clears the notic
     ? route.fulfill({ status: 503, json: { code: 'upstream_unavailable' } })
     : route.fulfill({ json: { schools: [school], stale: false } }));
   await page.goto('/');
-  const search = page.getByRole('searchbox', { name: '학교 찾기' });
+  const search = page.getByRole('combobox', { name: '학교 찾기' });
   await search.fill('봄빛');
-  await expect(page.getByRole('button', { name: /봄빛고등학교/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /봄빛고등학교/ })).toBeVisible();
   fail = true;
   await page.reload();
   await search.fill('봄빛고');
   await expect(page.locator('.search-results p').filter({ hasText: '이 검색어의 저장된 결과가 없어요' })).toBeVisible();
   await search.fill('봄빛');
   await expect(page.locator('.search-results p').filter({ hasText: '이 기기에 저장된 검색 결과' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /봄빛고등학교/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /봄빛고등학교/ })).toBeVisible();
   fail = false;
   await expect(page.getByRole('button', { name: '학교 검색 다시 시도' }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
   await page.getByRole('button', { name: '학교 검색 다시 시도' }).click();
-  await expect(page.getByRole('button', { name: /봄빛고등학교/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /봄빛고등학교/ })).toBeVisible();
   await expect(page.locator('.search-results p').filter({ hasText: '이 기기에 저장된 검색 결과' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '학교 검색 다시 시도' })).toHaveCount(0);
 });
@@ -1936,8 +2063,8 @@ test('source lesson starts follow the selected school', async ({ page }) => {
   await page.getByText('상세 시간 설정하기', { exact: true }).click();
   await expect(page.getByLabel('1교시 시작', { exact: true })).toHaveValue('09:00');
   await page.getByRole('button', { name: '학교/학년 변경', exact: true }).click();
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill('푸른');
-  await page.getByRole('button', { name: /푸른중학교/ }).click();
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill('푸른');
+  await page.getByRole('option', { name: /푸른중학교/ }).click();
   await expect(page.getByLabel('원본 교시 시작 시각')).toContainText('1교시 08:20');
   await expect(page.getByLabel('원본 교시 시작 시각')).not.toContainText('09:00');
   await expect(page.getByLabel('1교시 시작', { exact: true })).toHaveValue('08:20');
@@ -1988,8 +2115,8 @@ test('late source timetable responses cannot replace the selected school default
   await page.goto('/' + sharedHash(1));
   await oldRequestStarted;
   await page.getByRole('button', { name: '학교/학년 변경', exact: true }).click();
-  await page.getByRole('searchbox', { name: '학교 찾기' }).fill('푸른');
-  await page.getByRole('button', { name: /푸른중학교/ }).click();
+  await page.getByRole('combobox', { name: '학교 찾기' }).fill('푸른');
+  await page.getByRole('option', { name: /푸른중학교/ }).click();
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await page.getByText('학교 교시 시각 설정', { exact: true }).click();
   await expect(page.getByLabel('원본 교시 시작 시각')).toContainText('1교시 08:20');

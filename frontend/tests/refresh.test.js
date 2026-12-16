@@ -21,7 +21,7 @@ async function createApp() {
   const component = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
   const script = component.match(/<script lang="ts">([\s\S]*?)<\/script>/)[1]
     .replace(/^\s*import .*;\s*$/gm, '');
-  const harness = `${script}\nreturn { chooseSchool, chooseNeis, refreshCalendar, changeWeek, currentWeek, state: () => ({ week, tableLoading, mealLoading, timetable, meals, hasMeals, mealsStale, tableState, mealState }) };`;
+  const harness = `${script}\ntimetableView = 'today'; return { chooseSchool, chooseNeis, refreshCalendar, changeWeek, currentWeek, state: () => ({ week, tableLoading, mealLoading, timetable, meals, hasMeals, mealsStale, tableState, mealState }) };`;
   const javascript = ts.transpile(`(function () { ${harness} })()`, { target: ts.ScriptTarget.ES2022 });
   let now = 1_000;
   const calls = { timetable: [], meals: [] };

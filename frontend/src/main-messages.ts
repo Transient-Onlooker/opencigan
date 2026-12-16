@@ -1,6 +1,7 @@
 type Locale = 'ko' | 'en';
 
 const fixedMessages: Record<string, string> = {
+  '이번 주 시간표 제공이 종료됐어요.': 'This week’s timetable is no longer available.',
   '기존 개인 데이터 다운로드를 시작했어요.': 'Download of existing personal data started.',
   '개인 데이터를 읽거나 저장하지 못했어요. 브라우저 저장소를 확인해 주세요.': 'Could not read or save personal data. Check your browser storage.',
   '학교 이름을 두 글자 이상 입력해 주세요.': 'Enter at least two characters of the school name.',
@@ -46,6 +47,7 @@ const fixedMessages: Record<string, string> = {
   '목록을 불러오지 못했어요.': 'Could not load suggestions.',
   '제목과 내용을 입력해 주세요.': 'Enter a title and description.',
   '비슷한 제안이 최근에 접수됐어요.': 'A similar suggestion was submitted recently.',
+  '제안의 전체 용량이 너무 커요. 내용을 줄여 다시 보내 주세요.': 'The suggestion is too large. Shorten it and try again.',
   '요청이 많아요. 잠시 후 다시 시도해 주세요.': 'Too many requests. Please try again shortly.',
   '제안을 보내지 못했어요. 다시 시도해 주세요.': 'Could not send your suggestion. Please try again.',
   '제안을 접수했어요. 검토 후 공개 목록에 표시될 수 있어요.': 'Suggestion received. It may appear in the public list after review.',

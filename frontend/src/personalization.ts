@@ -65,6 +65,10 @@ export function createClassDisplayPreferences(storage: () => Storage) {
       drafts.set(key, settings);
       unsaved.delete(key);
     },
+    markRestored(key: string, settings: DisplaySettings | null) {
+      drafts.set(key, settings);
+      unsaved.delete(key);
+    },
   };
 }
 

@@ -7,13 +7,12 @@ import ts from 'typescript';
 const dateSource = await readFile(new URL('../src/date.ts', import.meta.url), 'utf8');
 const dateContext = { exports: {} };
 runInNewContext(ts.transpile(dateSource, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }), dateContext);
-const { addDays, monday, clampWeek } = dateContext.exports;
 
 const navSource = await readFile(new URL('../src/navigation.ts', import.meta.url), 'utf8');
 const navContext = {
   exports: {},
   require: (id) => {
-    if (id === './date') return { addDays, monday, clampWeek };
+    if (id === './date') return dateContext.exports;
     if (id === './api') return {};
     throw new Error('Unknown module ' + id);
   }
@@ -87,6 +86,16 @@ test('teacher selection is restored and edits replace the current history entry'
   assert.equal(win.history.pushCount, 0);
   assert.equal(win.history.state.opensigan.teacherQuery, '이교사');
   assert.equal(parseNavigationState({ ...first, teacherQuery: 'x'.repeat(101) }, currentMonday), null);
+});
+
+test('meal view changes create history entries and invalid modes are rejected', () => {
+  const win = createFakeWindow();
+  const first = { ...validState, view: 'meals', mealView: 'day' };
+  replaceNavigationState(first, win);
+  assert.equal(pushNavigationState({ ...first, mealView: 'week' }, currentMonday, win), true);
+  assert.equal(getNavigationFromHistory(currentMonday, win).mealView, 'week');
+  assert.equal(pushNavigationState({ ...first, mealView: 'week' }, currentMonday, win), false);
+  assert.equal(parseNavigationState({ ...first, mealView: 'month' }, currentMonday), null);
 });
 
 test('parseNavigationState parses valid navigation state', () => {

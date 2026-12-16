@@ -18,7 +18,7 @@ const neis = { id: 'B10:1234567', name: school.name, region: '고등학교', add
 async function harness() {
   const source = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
   const script = source.match(/<script lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*;\s*$/gm, '');
-  const body = script + '\nreturn { chooseSchool, changeMealDate, selectMealDate, updateMealDateDraft, todayMeals, state: () => ({ school, neis, neisResults, meals, mealDate, mealDateDraft, hasMeals, mealLoading, mealState, dateError }) };';
+  const body = script + '\nview = "meals"; return { chooseSchool, changeMealDate, selectMealDate, updateMealDateDraft, todayMeals, state: () => ({ school, neis, neisResults, meals, mealDate, mealDateDraft, hasMeals, mealLoading, mealState, dateError }) };';
   const calls = { neis: [], meals: [] };
   const pending = (list, args) => new Promise((resolve, reject) => list.push({ ...args, resolve, reject }));
   const app = runInNewContext(ts.transpile('(function(){' + body + '})()', { target: ts.ScriptTarget.ES2022 }), {
@@ -54,6 +54,21 @@ test('한 번의 학교 선택으로 급식을 연결하고 같은 주의 날짜
   assert.equal(calls.meals[1].from, '2026-11-16');
   assert.equal(app.state().hasMeals, false);
   assert.equal(app.state().meals.length, 0);
+});
+
+test('급식 마지막 주에는 표시 날짜와 API 조회 범위가 같은 유효한 날짜에서 끝난다', async () => {
+  const { app, calls } = await harness();
+  app.selectMealDate({ currentTarget: { value: '9999-12-31' } });
+  app.chooseSchool(school);
+  calls.neis[0].resolve({ schools: [neis] });
+  await flush();
+  assert.deepEqual(dates.mealWeekDates('9999-12-31'), [
+    '9999-12-27', '9999-12-28', '9999-12-29', '9999-12-30', '9999-12-31',
+  ]);
+  assert.equal(calls.meals[0].from, '9999-12-27');
+  assert.equal(calls.meals[0].to, '9999-12-31');
+  app.changeMealDate(7);
+  assert.equal(calls.meals.length, 1);
 });
 
 test('학교 변경 후 늦게 도착한 급식 학교 응답은 무시한다', async () => {

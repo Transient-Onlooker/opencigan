@@ -27,7 +27,7 @@ class SourceLessonStartsTests(unittest.TestCase):
                 self.assertEqual(timetable._source_lesson_starts(value), {})
 
     def test_optional_source_times_do_not_change_other_fields(self):
-        table = SimpleNamespace(timetable=[], update_date=None, day_time=["1(09:10)"])
+        table = SimpleNamespace(timetable=[], update_date=None, start_date="2026-11-23", day_time=["1(09:10)"])
         with patch.object(timetable, "configure_comcigan_proxy"), \
              patch.object(timetable, "validate_timetable_week", return_value=0), \
              patch("pycomcigan.TimeTable", return_value=table), \

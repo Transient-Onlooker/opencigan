@@ -76,8 +76,9 @@ def suggestion_api(
                 {"error": "요청이 너무 많습니다", "code": "rate_limited"},
             )
 
-    # 2. Body size check (SUBMIT_BODY_MAX_BYTES = 4096)
-    if len(body or b"") > SUBMIT_BODY_MAX_BYTES:
+    # Only public submissions accept the larger body needed for suggestion text.
+    body_limit = SUBMIT_BODY_MAX_BYTES if path == "/api/v1/suggestions" and method == "POST" else 4096
+    if len(body or b"") > body_limit:
         return respond(
             413,
             {"error": "요청 본문이 너무 큽니다", "code": "payload_too_large"},
@@ -291,6 +292,7 @@ def suggestion_api(
                 limit = int(raw_limit)
 
             res = store.admin_list(status=raw_status, cursor=raw_cursor, limit=limit)
+            res["preservesReviewerNote"] = True
             return respond(200, res)
 
         # 4D. /api/v1/admin/suggestions/<id> (Admin transitions and delete)
@@ -324,6 +326,23 @@ def suggestion_api(
                             "code": "invalid_request",
                         },
                     )
+                if "status" not in payload:
+                    allowed_keys = {"public_response", "issue_url", "public_listing_enabled"}
+                    if not payload or not set(payload).issubset(allowed_keys):
+                        return respond(
+                            400,
+                            {"error": "invalid request", "code": "invalid_request"},
+                        )
+                    public_values = {
+                        key: payload[key] for key in allowed_keys if key in payload
+                    }
+                    result = store.admin_update_public(identifier, **public_values)
+                    if result is None:
+                        return respond(
+                            404, {"error": "not found", "code": "not_found"}
+                        )
+                    return respond(200, result)
+
                 allowed_keys = {"status", "merged_into", "reviewer_note"}
                 if not set(payload).issubset(allowed_keys) or "status" not in payload:
                     return respond(
@@ -347,7 +366,8 @@ def suggestion_api(
                     identifier,
                     target_status,
                     merged_into=payload.get("merged_into"),
-                    reviewer_note=payload.get("reviewer_note"),
+                    **({"reviewer_note": payload["reviewer_note"]}
+                       if "reviewer_note" in payload else {}),
                 )
                 if res is None:
                     return respond(

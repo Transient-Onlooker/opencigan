@@ -8,16 +8,17 @@
   import SchoolSelector from './SchoolSelector.svelte';
   import ShareTools from './ShareTools.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
+  import { summarizeCloudRestore } from './cloud-restore-summary';
   import TimetablePanel from './TimetablePanel.svelte';
   import { readAllergies, readMealPreferences, saveMealPreferences as persistMealPreferences, saveAllergies, readMealAllergyFilter, saveMealAllergyFilter, readSchoolPreference, readTheme, writeTheme, readAnimations, writeAnimations, readMealSchool, writeMealSchool } from './preferences';
   import type { MealAllergyFilter } from './meal-filter';
   import { getNavigationFromHistory, parseNavigationState, replaceNavigationState, pushNavigationState, subscribeNavigation, type NavigationState } from './navigation';
   import { gradesInTimetable, classesInGrade, createSelectionState, createSharedSelectionSession, validateSharedCandidate, type PendingSharedClass } from './selection';
   import { saveSelection, readSelection, clearSavedSchool } from './selection-storage';
-  import { currentKoreaDate, monday, addDays, clampWeek } from './date';
+  import { currentKoreaDate, monday, addDays, clampWeek, mealWeekDates, isValidIsoDate as validMealDate } from './date';
   import { resolveMealSchool, mealSchoolCandidates } from './neis-match';
   import { trackPageView } from './analytics';
-  import { shareClassUrl, readSharedClass, inspectSharedClass } from './sharing';
+  import { shareClassUrl, readSharedClass, inspectSharedClass, sharedNavigationUrl } from './sharing';
   import { saveTimetablePdf, saveTimetablePng, shareTimetablePng, type ExportOptions } from './export-png';
   import { localizeStatus } from './main-messages';
   import { createTimetableSession } from './timetable-cache';
@@ -26,7 +27,7 @@
   import { classLessons, teacherLessons, teacherNamesInTimetable, teacherSuggestions as findTeacherSuggestions, selectedTeacherName as findSelectedTeacherName, gradeLessons, comparisonClasses, missingWeekdayDates, subjectNamesInTimetable } from './timetable-view';
   import { applySourceLessonStarts, dailyLessonOverview, koreaClockMinutes, parseLessonTimes, parseWeekdayLessonTimes, lessonTimesForDate, type LessonTimes, type WeekdayLessonTimes } from './lesson-times';
   import { classDisplayStorageKey, classDisplayStoragePrefix, createClassDisplayPreferences, createSchoolDisplayPreferences, defaultDisplaySettings, displayTeacher, subjectColor, subjectTextColor, type ColorMode, type DisplaySettings } from './personalization';
-  import { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } from './settings-backup';
+  import { createSettingsBackup, parseSettingsBackup, saveSchoolSettingsBackup, saveCloudSettingsBackup, saveLessonTimePreferences, readSourceLessonPreference, MAX_SETTINGS_BACKUP_BYTES } from './settings-backup';
   import { apiNotConfigured, getMeals, getTimetable, searchSchools, searchNeisSchools, timetableSubscriptionUrl, type Meal, type NeisSchool, type School, type TimetableRecord, type TimetableResponse } from './api';
 
   let school: School | null = null;
@@ -40,12 +41,6 @@
   let neisLoading = false;
   let schoolEditorOpen = true;
   let view: 'timetable' | 'meals' | 'settings' = 'timetable';
-  let SuggestionsComponent: typeof import('./Suggestions.svelte').default | null = null;
-  let suggestionsLoading = false;
-  let suggestionsLoadFailed = false;
-  let suggestionsRetryMessage = '';
-  let suggestionsRetryPending = false;
-  let previousView: 'timetable' | 'meals' | 'settings' = view;
   let timetableView: 'today' | 'week' | 'grade' | 'teacher' = 'week';
   let teacherQuery = '';
   let displaySettings: DisplaySettings = defaultDisplaySettings();
@@ -104,6 +99,7 @@
   let timetableDateError = '';
   let sharedClassState = '';
   let pendingSharedClass: PendingSharedClass | null = null;
+  let pendingSharedUnavailableWeek = false;
   let sharedCandidateRequest: AbortSignal | null = null;
   let sharedSchoolChecking = typeof window !== 'undefined' && inspectSharedClass(window.location?.hash ?? '').status === 'valid';
   const sharedSelection = createSharedSelectionSession((state) => { pendingSharedClass = state.pending; sharedSchoolChecking = state.checking; });
@@ -161,42 +157,6 @@
   $: teacherNames = teacherNamesInTimetable(timetable?.records ?? []);
   $: subjectNames = subjectNamesInTimetable(timetable?.records ?? []);
   $: teacherSuggestions = findTeacherSuggestions(teacherNames, teacherQuery, (name) => displayTeacher(name, displaySettings));
-  $: if (view !== previousView) {
-    previousView = view;
-    suggestionsLoadFailed = false;
-    if (view === 'settings' && suggestionsEnabled) void loadSuggestions();
-  }
-
-  async function loadSuggestions() {
-    if (SuggestionsComponent || suggestionsLoadFailed) return;
-    if (suggestionsLoading) { suggestionsRetryPending = true; return; }
-    suggestionsLoading = true;
-    suggestionsRetryPending = false;
-    try {
-      SuggestionsComponent = (await import('./Suggestions.svelte')).default;
-    } catch {
-      suggestionsLoadFailed = true;
-    } finally {
-      suggestionsLoading = false;
-      if (suggestionsRetryPending && view === 'settings' && !SuggestionsComponent) {
-        suggestionsLoadFailed = false;
-        void loadSuggestions();
-      }
-    }
-  }
-  function retrySuggestionsAfterReload() {
-    if (JSON.stringify(lessonTimeDrafts) !== JSON.stringify(lessonTimes) ||
-        JSON.stringify(weekdayTimeDrafts) !== JSON.stringify(weekdayLessonTimes)) {
-      suggestionsRetryMessage = '작성 중인 교시 시각을 저장하거나 초기화한 뒤 다시 시도해 주세요.';
-      return;
-    }
-    try {
-      sessionStorage.setItem('opencigan-retry-suggestions', '1');
-      window.location.reload();
-    } catch {
-      suggestionsRetryMessage = '다시 시도하려면 설정을 저장한 뒤 페이지를 새로고침해 주세요.';
-    }
-  }
   $: selectedTeacherName = findSelectedTeacherName(teacherNames, teacherQuery, (name) => displayTeacher(name, displaySettings));
   $: selectedTeacherRecords = teacherLessons(timetable?.records ?? [], selectedTeacherName);
   $: classActionsReady = !!school && timetable?.schoolId === school.id && timetable.weekStart === week && filtered.length > 0 && !classError && !pendingSharedClass && !sharedSchoolChecking;
@@ -216,21 +176,27 @@
     ...(school && timetable?.schoolId === school.id && timetable.weekStart === week ? Object.keys(timetable.sourceLessonStarts ?? {}).map(Number) : []),
   ].filter((period) => Number.isInteger(period) && period > 0 && period <= 20)) }, (_, i) => i + 1);
   $: visibleMealTypes = mealTypes.filter((type) => enabledMealTypes.includes(type));
-  $: mealDates = Array.from({ length: 7 }, (_, index) => addDays(monday(mealDate), index));
+  $: mealDates = mealWeekDates(mealDate);
   $: if (school && neis && (view === 'meals' || view === 'timetable' && timetableView === 'today')) {
     view; timetableView; selectedDay; mealDate;
     loadMeals();
   }
+  $: if (view === 'timetable') refreshVisibleTimetable();
   $: isDark = themeIsDark(theme, systemDark);
   $: if (analyticsReady && view !== 'settings') trackPageView(view === 'meals' ? '/meals' : '/timetable');
   $: if (navigationReady && !applyingNavigation && !classError && !pendingSharedClass) {
-    let navigationUrl: string | undefined;
-    if (school && readSharedClass(window.location.hash)) {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.hash = new URL(shareClassUrl(nextUrl.href, school, Number(grade), Number(classroom))).hash;
-      navigationUrl = nextUrl.href;
-    }
-    pushNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate }, current, undefined, navigationUrl);
+    const state: NavigationState = {
+      version: 1, view, timetableView, teacherQuery, school, grade: Number(grade),
+      classroom: Number(classroom), week, selectedDay, mealDate, mealView,
+    };
+    pushNavigationState(state, current, undefined, sharedNavigationUrl(window.location.href, school, state.grade, state.classroom));
+  }
+
+  function replaceCurrentNavigation() {
+    replaceNavigationState({
+      version: 1, view, timetableView, teacherQuery, school, grade: Number(grade),
+      classroom: Number(classroom), week, selectedDay, mealDate, mealView,
+    });
   }
 
   async function applyNavigation(state: NavigationState | null) {
@@ -243,6 +209,7 @@
     const previousWeek = week;
     selectionState.update({ grade: state.grade, classroom: state.classroom, week: state.week }); classroomDraft = String(classroom); classError = false;
     selectedDay = state.selectedDay; mealDate = state.mealDate; mealDateDraft = mealDate; dateError = '';
+    mealView = state.mealView ?? mealView;
     view = state.view; timetableView = state.timetableView;
     if (state.school && previousSchool !== state.school.id) chooseSchool(state.school, true);
     else if (!state.school) {
@@ -345,6 +312,67 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     settingsBackupState = classOnly ? '현재 학급의 표시 설정을 파일로 저장했어요.' : '현재 학교의 표시 설정과 교시 시각을 파일로 저장했어요.';
+  }
+  function cloudSettingsBackup() {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    if (classError || !Number.isInteger(Number(grade)) || !Number.isInteger(Number(classroom)) || Number(grade) < 1 || Number(grade) > 6 || Number(classroom) < 1 || Number(classroom) > 99) throw new Error('학년과 반을 확인해 주세요.');
+    const schoolBackup = JSON.parse(createSettingsBackup(school.id, schoolDisplaySettings, lessonTimes, undefined, weekdayLessonTimes));
+    const classBackup = useClassDisplay && !classError
+      ? JSON.parse(createSettingsBackup(school.id, displaySettings, lessonTimes, { grade: Number(grade), classroom: Number(classroom) })) : null;
+    return JSON.stringify({ format: 'opencigan-cloud-settings', version: 2, school: schoolBackup, classScope: { grade: Number(grade), classroom: Number(classroom) }, class: classBackup });
+  }
+  function parseCloudSettingsBackup(text: string) {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    if (new TextEncoder().encode(text).length > MAX_SETTINGS_BACKUP_BYTES) throw new Error('설정은 64KB 이하여야 해요.');
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch { throw new Error('설정을 읽을 수 없어요.'); }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('설정 형식이 올바르지 않아요.');
+    const bundle = raw as Record<string, unknown>;
+    // Preserve compatibility with the school-only preview implementation.
+    if (bundle.format === 'opencigan-settings') {
+      const schoolBackup = parseSettingsBackup(text, school.id);
+      if (schoolBackup.scoped) throw new Error('학교 설정이 아니에요.');
+      return { school: schoolBackup, classBackup: null, restoreClass: false };
+    }
+    if (bundle.format !== 'opencigan-cloud-settings' || (bundle.version !== 1 && bundle.version !== 2) || !bundle.school || !('class' in bundle)) throw new Error('지원하지 않는 설정 형식이에요.');
+    const schoolBackup = parseSettingsBackup(JSON.stringify(bundle.school), school.id);
+    if (schoolBackup.scoped) throw new Error('학교 설정이 아니에요.');
+    if (bundle.version === 2) {
+      const scope = bundle.classScope as { grade?: unknown; classroom?: unknown } | null;
+      if (!scope || scope.grade !== Number(grade) || scope.classroom !== Number(classroom) || classError) throw new Error('저장된 학급을 먼저 선택해 주세요.');
+    }
+    const classBackup = bundle.class === null ? null : parseSettingsBackup(JSON.stringify(bundle.class), school.id, { grade: Number(grade), classroom: Number(classroom) });
+    if (classBackup && (!classBackup.scoped || classError)) throw new Error('저장된 학급을 먼저 선택해 주세요.');
+    return { school: schoolBackup, classBackup, restoreClass: bundle.version === 2 || classBackup !== null };
+  }
+  function validateCloudSettingsBackup(text: string) {
+    const { school: backup, classBackup, restoreClass } = parseCloudSettingsBackup(text);
+    const currentClass = useClassDisplay ? displaySettings : null;
+    const weekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? {}, backup.lessonTimes);
+    if (!weekdays) throw new Error('교시 시각이 올바르지 않아요.');
+    return summarizeCloudRestore(
+      { display: schoolDisplaySettings, times: lessonTimes, weekdays: weekdayLessonTimes, classDisplay: currentClass },
+      { display: backup.displaySettings, times: backup.lessonTimes, weekdays, classDisplay: restoreClass ? classBackup?.displaySettings ?? null : currentClass },
+    );
+  }
+  function applyCloudSettingsBackup(text: string) {
+    if (!school) throw new Error('학교를 먼저 선택해 주세요.');
+    const schoolId = school.id;
+    const { school: backup, classBackup, restoreClass } = parseCloudSettingsBackup(text);
+    const restoredWeekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? {}, backup.lessonTimes);
+    if (!restoredWeekdays) throw new Error('교시 시각이 올바르지 않아요.');
+    const classKey = classDisplayKey;
+    saveCloudSettingsBackup(localStorage, schoolId, backup.displaySettings, backup.lessonTimes, restoredWeekdays,
+      { enabled: sourceLessonAutoEnabled, applied: {}, previous: {} }, restoreClass ? { key: classKey, display: classBackup?.displaySettings ?? null } : undefined);
+    schoolDisplayPreferences.markSaved(schoolId);
+    if (restoreClass) classDisplayPreferences.markRestored(classKey, classBackup?.displaySettings ?? null);
+    schoolDisplaySettings = backup.displaySettings;
+    lessonTimes = backup.lessonTimes;
+    sourceLessonApplied = {}; sourceLessonPrevious = {};
+    weekdayLessonTimes = restoredWeekdays;
+    weekdayTimeDrafts = { ...weekdayLessonTimes }; lessonTimeDrafts = { ...backup.lessonTimes };
+    loadClassDisplay(classKey, schoolDisplaySettings);
+    lessonTimeState = '';
   }
   async function importSettingsFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -527,6 +555,7 @@
     schoolSearchSession.find(() => schoolQuery, searchSchools, errorText);
   }
   function cancelSharedSelection() {
+    pendingSharedUnavailableWeek = false;
     sharedCandidateRequest = null;
     sharedSelection.cancel();
     sharedClassState = '';
@@ -642,6 +671,11 @@
       now: () => Date.now(), storage: () => localStorage,
       current: () => ({ schoolId: school?.id, week }), fetch: getTimetable,
       validate: ensureAvailableClass, classError: () => classError, errorText,
+      deferValidation: (error) => {
+        const unavailable = !!pendingSharedClass && !!error && typeof error === 'object' && 'code' in error && error.code === 'week_unavailable';
+        pendingSharedUnavailableWeek = unavailable;
+        return unavailable;
+      },
       onSuccess: (data) => {
         if (tableRefreshState === '갱신 중') {
           timetableCheckedAt = new Date().toISOString();
@@ -664,9 +698,14 @@
     if (value === 'today' || value === 'grade') selectedDay = week === current ? today : week;
   }
   function loadMeals(preserve = false) {
-    if (!school || !neis) return;
-    const from = monday(view === 'timetable' && timetableView === 'today' ? selectedDay : mealDate);
-    mealSession.load(neis.id, from, addDays(from, 6), preserve, () => Date.now(), refreshInterval, getMeals, errorText);
+    if (!school || !neis || !viewShowsMeals()) return;
+    const dates = mealWeekDates(view === 'timetable' && timetableView === 'today' ? selectedDay : mealDate);
+    mealSession.load(neis.id, dates[0], dates[dates.length - 1], preserve, () => Date.now(), refreshInterval, getMeals, errorText);
+  }
+  function viewShowsMeals() { return view === 'meals' || view === 'timetable' && timetableView === 'today'; }
+  function refreshVisibleTimetable() {
+    if (!school || tableLoading || view !== 'timetable' || document.visibilityState !== 'visible') return;
+    if (Date.now() >= timetableRefreshAt) loadTimetable(timetable?.schoolId === school.id && timetable.weekStart === week);
   }
   function refreshCalendar(refreshData = true) {
     const previousToday = today;
@@ -678,22 +717,20 @@
       cancelSharedSelection();
       selectionState.update({ week: validWeek });
       selectedDay = selectedDay < week ? week : selectedDay > addDays(week, 6) ? addDays(week, 6) : selectedDay;
-      if (refreshData) {
-        loadTimetable();
-      }
+      timetableSession.cancel();
+      timetableSession.update({ data: null, fromDevice: false, loading: false, refreshAt: 0 });
     }
-    if (mealDate === previousToday && today !== previousToday) { mealDate = today; mealDateDraft = today; if (refreshData) loadMeals(); }
+    if (mealDate === previousToday && today !== previousToday) { mealDate = today; mealDateDraft = today; }
     if (refreshData && document.visibilityState === 'visible') {
-      const now = Date.now();
-      if (school && !tableLoading && now >= timetableRefreshAt) loadTimetable(true);
-      if (school && neis && !mealLoading && now >= mealsRefreshAt) loadMeals(true);
+      refreshVisibleTimetable();
+      if (!mealLoading && Date.now() >= mealsRefreshAt) loadMeals(true);
     }
   }
   function changeWeek(delta: number) {
     timetableDateError = '';
     refreshCalendar(false); const next = addDays(week, delta * 7);
     if (next < current || next > addDays(current, 7)) return;
-    if (next !== week) cancelSharedSelection();
+    if (next !== week && !(pendingSharedClass && pendingSharedUnavailableWeek && next === addDays(current, 7))) cancelSharedSelection();
     tableRefreshState = ''; exportState = ''; selectionState.update({ week: next }); selectedDay = week === current ? today : week; loadTimetable(false, true);
   }
   function currentWeek() { timetableDateError = ''; refreshCalendar(false); const preserve = week === current; tableRefreshState = ''; if (!preserve) cancelSharedSelection(); selectionState.update({ week: current }); selectedDay = today; loadTimetable(preserve); }
@@ -730,18 +767,6 @@
   }
   function updateMealDateDraft(event: Event) {
     if (dateError) dateError = '';
-  }
-  function validMealDate(value: string) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return false;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    if (year < 1900) return false;
-    const date = new Date(0);
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCFullYear(year, month - 1, day);
-    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   }
   function selectMealDate(event: Event, editing = false) {
     const input = event.currentTarget as HTMLInputElement;
@@ -898,27 +923,38 @@
       classError = false;
       if (fallback.school) {
         const requestedWeek = week;
-        const cacheKey = verified.id + '\u0000' + requestedWeek;
-        const cached = timetableSession.cache.get(cacheKey, Date.now());
+        let candidateWeek = requestedWeek;
+        let cacheKey = verified.id + '\u0000' + candidateWeek;
+        let cached = timetableSession.cache.get(cacheKey, Date.now());
         let candidate: TimetableResponse | null = cached?.data ?? null;
         if (!candidate) {
           sharedCandidateRequest = signal;
-          try { candidate = await getTimetable(verified.id, requestedWeek, signal); } catch { /* The previous selection remains active. */ }
+          try {
+            try { candidate = await getTimetable(verified.id, candidateWeek, signal); }
+            catch (error) {
+              if (signal.aborted || requestedWeek !== current || !error || typeof error !== 'object' || !('code' in error) || error.code !== 'week_unavailable') throw error;
+              candidateWeek = addDays(current, 7);
+              cacheKey = verified.id + '\u0000' + candidateWeek;
+              cached = timetableSession.cache.get(cacheKey, Date.now());
+              candidate = cached?.data ?? await getTimetable(verified.id, candidateWeek, signal);
+            }
+          } catch { /* The previous selection remains active. */ }
           finally { if (sharedCandidateRequest === signal) sharedCandidateRequest = null; }
         }
         if (signal.aborted) return;
         if (school?.id !== fallback.school.id || week !== requestedWeek) { sharedSelection.cancel(); return; }
-        const valid = validateSharedCandidate(candidate, verified, requestedWeek, shared.grade, shared.classroom);
+        const valid = validateSharedCandidate(candidate, verified, candidateWeek, shared.grade, shared.classroom);
         if (!valid || !candidate) {
           sharedSelection.consume();
           replaceInvalidSharedAddress(fallback);
-          const available = candidate?.schoolId === verified.id && candidate.weekStart === requestedWeek && !candidate.stale && candidate.records.length > 0;
+          const available = candidate?.schoolId === verified.id && candidate.weekStart === candidateWeek && !candidate.stale && candidate.records.length > 0;
           const reason = available ? '선택한 주의 시간표에 없어요.' : '시간표 데이터를 확인할 수 없어요.';
           sharedClassState = `공유 링크의 ${shared.grade}학년 ${shared.classroom}반은 ${reason} 기존 ${fallback.school.name} ${fallback.grade}학년 ${fallback.classroom}반을 유지했어요.`;
           return;
         }
         const expires = cached?.expires ?? Date.now() + refreshInterval;
         timetableSession.cache.put(cacheKey, candidate, expires);
+        if (candidateWeek !== requestedWeek) { selectionState.update({ week: candidateWeek }); selectedDay = candidateWeek; }
         chooseSchool(verified, true, true, false);
         if (school?.id === verified.id && !pendingSharedClass && !classError) {
           timetableSession.saveFresh(cacheKey, candidate, expires, () => localStorage);
@@ -981,7 +1017,7 @@
       try {
         await restoreSharedClass(result.value, { school, grade: Number(grade), classroom: Number(classroom) });
         await tick();
-        if (sequence === navigationApplySequence) replaceNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate });
+        if (sequence === navigationApplySequence) replaceCurrentNavigation();
       } finally {
         if (sequence === navigationApplySequence) applyingNavigation = false;
       }
@@ -1036,14 +1072,8 @@
     if (typeof window.history?.replaceState === 'function') {
       const savedNavigation = !shared ? getNavigationFromHistory(current) : null;
       if (savedNavigation) applyNavigation(savedNavigation);
-      try {
-        if (sessionStorage.getItem('opencigan-retry-suggestions') === '1') {
-          sessionStorage.removeItem('opencigan-retry-suggestions');
-          view = 'settings';
-        }
-      } catch { /* Navigation remains usable without session storage. */ }
       if (new URLSearchParams(window.location.search).get('view') === 'settings') view = 'settings';
-      replaceNavigationState({ version: 1, view, timetableView, teacherQuery, school, grade: Number(grade), classroom: Number(classroom), week, selectedDay, mealDate });
+      replaceCurrentNavigation();
       navigationReady = true;
     }
     if (sharedResult.status === 'invalid') {
@@ -1086,13 +1116,10 @@
     <div id="calendar" class="calendar-content" tabindex="-1">
       <TimetablePanel {view} {timetableView} {school} {timetable} {week} {current} {today} {selectedDay} {grade} {classroom} {gradeOptions} {availableClasses} {tableLoading} {tableState} {tableRefreshState} {timetableCheckedAt} {timetableFromDevice} {exportState} {exportBusy} {imageShareCancelled} {canExport} {weekendClasses} {classError} {sharedClassState} {selectedClassLessons} {shownClassLessons} {dayOverview} {displaySettings} lessonTimes={selectedDayTimes} {comparableClasses} {gradeRecords} bind:teacherQuery {selectedTeacherName} {selectedTeacherRecords} {teacherSuggestions} {teacherDates} {teacherPeriods} {dates} {periods} {filtered} {missingWeekdays} {exportTimetable} {sharePng} {refreshTimetable} {currentWeek} {selectTimetableView} {selectGrade} {selectClass} {changeWeek} {selectTimetableDate} {timetableDateError} {dateText} {shortDate} {timeText} {subjectStyle} todayMeal={{ neis, neisLoading, neisSearchState, mealState, hasMeals, mealLoading, meals, mealsStale, visibleMealTypes, allergySelection, mealAllergyFilter, showAllergenNumbers, loadMeals, openAllergySettings }} />
         <MealsPanel {view} {mealDate} {today} {mealView} {mealDates} {mealDateDraft} {dateError} {neis} {school} {neisSearchState} {neisLoading} {neisResults} {mealState} {hasMeals} {mealLoading} {meals} {visibleMealTypes} {allergySelection} {mealAllergyFilter} {openAllergySettings} {showAllergenNumbers} {current} {mealsStale} {todayMeals} {setMealView} {changeMealDate} {dateText} {updateMealDateDraft} {selectMealDate} {chooseNeis} {connectMeals} {loadMeals} {selectMealTimetableDate} />
-        <SettingsPanel {view} {school} {useClassDisplay} {classError} {grade} {classroom} {theme} {animationsEnabled} {displaySettings} {subjectNames} {teacherNames} {lessonTimePeriods} {lessonTimeDrafts} {autoSourceDraftPeriods} {weekdayTimeDrafts} {lessonTimeState} sourceLessonStarts={activeSourceLessonStarts} {sourceLessonAutoEnabled} setSourceLessonAuto={setSourceLessonAuto} useSourceStart={useSourceStart} {settingsBackupState} {mealTypes} {enabledMealTypes} {showAllergenNumbers} {allergySelection} {mealAllergyFilter} {setMealAllergyFilter} {openAllergySettingsRequest} {setClassDisplay} {setTheme} {setAnimationsEnabled} {setColorMode} {saveAlias} {saveSubjectColor} {clearSubjectColors} {saveDisplaySettings} {editLessonTime} {editWeekdayTime} {clearWeekdayTime} {applyLessonTimeRules} {saveLessonTimes} {clearLessonTimes} {downloadSettingsBackup} {importSettingsFile} {resetDisplaySettings} {toggleMealType} {setAllergenNumbersVisible} {toggleAllergy} />
+        <SettingsPanel {view} {school} {useClassDisplay} {classError} {grade} {classroom} {theme} {animationsEnabled} {displaySettings} {subjectNames} {teacherNames} {lessonTimePeriods} {lessonTimeDrafts} {autoSourceDraftPeriods} {weekdayTimeDrafts} {lessonTimeState} sourceLessonStarts={activeSourceLessonStarts} {sourceLessonAutoEnabled} setSourceLessonAuto={setSourceLessonAuto} useSourceStart={useSourceStart} {settingsBackupState} {mealTypes} {enabledMealTypes} {showAllergenNumbers} {allergySelection} {mealAllergyFilter} {setMealAllergyFilter} {openAllergySettingsRequest} {setClassDisplay} {setTheme} {setAnimationsEnabled} {setColorMode} {saveAlias} {saveSubjectColor} {clearSubjectColors} {saveDisplaySettings} {editLessonTime} {editWeekdayTime} {clearWeekdayTime} {applyLessonTimeRules} {saveLessonTimes} {clearLessonTimes} {downloadSettingsBackup} {importSettingsFile} {resetDisplaySettings} {toggleMealType} {setAllergenNumbersVisible} {toggleAllergy} {cloudSettingsBackup} {validateCloudSettingsBackup} {applyCloudSettingsBackup} />
     </div>
     <ShareTools {view} {school} {classActionsReady} {apiNotConfigured} {shareUrl} {shareState} {subscriptionUrl} {subscriptionState} {subscriptionPanelOpen} {subscriptionMode} {subscriptionTimesConsent} {canExport} {exportBusy} {shareClass} {subscribeTimetable} {exportTimetable} {changeSubscriptionMode} setSubscriptionTimesConsent={(value) => { subscriptionTimesConsent = value; updateSubscriptionUrl(); }} {copySubscription} />
-    <footer><div class="footer-open"><svg class="github-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.7-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.16A10.8 10.8 0 0 1 12 6.17c.96 0 1.92.13 2.82.38 2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><div><strong>{$mainLocale === 'en' ? 'Open source, built together' : '함께 만드는 오픈소스'}</strong><p>{$mainLocale === 'en' ? 'Opencigan is an open-source project. Contributions are welcome on GitHub.' : 'Opencigan은 오픈소스 프로젝트예요. GitHub에서 함께 기여해 주세요.'}</p><div class="footer-links"><a href="https://github.com/Transient-Onlooker/opencigan">Opencigan GitHub ↗</a><a href="https://github.com/hegelty/pycomcigan">pycomcigan ↗</a><a href="https://opencigan.mcv.kr/">{$mainLocale === 'en' ? 'Opencigan website ↗' : 'Opencigan 사이트 ↗'}</a><a class="footer-feature-link" href="/api-docs.html">{$mainLocale === 'en' ? 'API documentation' : 'API 문서'}</a><a class="footer-feature-link" href="/status.html">{$mainLocale === 'en' ? 'Service status' : '서비스 상태'}</a></div>{#if view === 'settings' && import.meta.env.VITE_SUGGESTIONS_ENABLED !== '0' && SuggestionsComponent}<SuggestionsComponent />{/if}</div></div></footer>
-    {#if view === 'settings' && suggestionsEnabled && suggestionsLoadFailed && !suggestionsLoading && !SuggestionsComponent}
-      <p role="status">{$mainLocale === 'en' ? 'Could not load suggestions.' : '제안 기능을 불러오지 못했어요.'} <button class="secondary-button" onclick={retrySuggestionsAfterReload}><Icon name="refresh" /> {$mainLocale === 'en' ? 'Reload and try again' : '새로고침 후 다시 시도'}</button>{#if suggestionsRetryMessage} {suggestionsRetryMessage}{/if}</p>
-    {/if}
+    <footer><div class="footer-open"><svg class="github-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.7-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.16A10.8 10.8 0 0 1 12 6.17c.96 0 1.92.13 2.82.38 2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><div><strong>{$mainLocale === 'en' ? 'Open source, built together' : '함께 만드는 오픈소스'}</strong><p>{$mainLocale === 'en' ? 'Opencigan is an open-source project. Contributions are welcome on GitHub.' : 'Opencigan은 오픈소스 프로젝트예요. GitHub에서 함께 기여해 주세요.'}</p><div class="footer-links"><a href="https://github.com/Transient-Onlooker/opencigan">Opencigan GitHub ↗</a><a href="https://github.com/hegelty/pycomcigan">pycomcigan ↗</a><a href="https://opencigan.mcv.kr/">{$mainLocale === 'en' ? 'Opencigan website ↗' : 'Opencigan 사이트 ↗'}</a><a class="footer-feature-link" href="/api-docs.html">{$mainLocale === 'en' ? 'API documentation' : 'API 문서'}</a><a class="footer-feature-link" href="/status.html">{$mainLocale === 'en' ? 'Service status' : '서비스 상태'}</a>{#if view === 'settings' && suggestionsEnabled}<a class="footer-feature-link" href="/suggestions.html">{$mainLocale === 'en' ? 'Open suggestions' : '제보 화면 열기'}</a>{/if}</div></div></div></footer>
     {/if}
   </main>
 </div>

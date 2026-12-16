@@ -10,6 +10,9 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
 from backend.comcigan_proxy import remaining_comcigan_budget
+from backend.neis import NEISNetworkError
+from backend.timetable import (WeekRolledOver, TimetableSourceDateError,
+                               TimetableWeekMismatchError, TimetablePayloadError)
 
 logger = logging.getLogger("opensigan.cache")
 RESOURCE_TYPES = frozenset(("timetable", "school_search", "neis_school_search", "meals"))
@@ -35,6 +38,7 @@ class Cache:
         self.max_bytes = max_bytes
         self.bytes_used = 0
         self.entries = OrderedDict()
+        self.rolled_over = set()
         self.refresh_observations = {}
         self.wait_observations = {}
         self.school_name_observer = None
@@ -97,6 +101,21 @@ class Cache:
         def usable(value, fetched_at, now):
             return value is not None and now - fetched_at <= max_age
 
+        def weekend_copy(value, fetched_at, now):
+            if value is None or now - fetched_at > 72 * 3600:
+                return False
+            data = json.loads(value)
+            return (isinstance(data, dict) and data.get("sourceWeekVerified") is True
+                    and ("timetable", data.get("schoolId"), data.get("weekStart")) == key)
+
+        def backoff(value, fetched_at, retry_after, now):
+            if key in self.rolled_over:
+                if not weekend_copy(value, fetched_at, now):
+                    raise WeekRolledOver()
+            elif not usable(value, fetched_at, now):
+                raise CacheBackoffError(retry_after - now)
+            return output(self._stale(value), "stale")
+
         now = time.monotonic()
         stale_while_refreshing = None
         with self.guard:
@@ -107,9 +126,7 @@ class Cache:
                     self.entries.move_to_end(key)
                     return output(json.loads(value), "hit")
                 if retry_after > now:
-                    if usable(value, fetched_at, now):
-                        return output(self._stale(value), "stale")
-                    raise CacheBackoffError(retry_after - now)
+                    return backoff(value, fetched_at, retry_after, now)
                 if resource == "timetable" and usable(value, fetched_at, now):
                     stale_while_refreshing = (value, fetched_at)
 
@@ -139,9 +156,7 @@ class Cache:
                     if value is not None and now - fetched_at < self.ttl:
                         return output(json.loads(value), "hit")
                     if retry_after > now:
-                        if usable(value, fetched_at, now):
-                            return output(self._stale(value), "stale")
-                        raise CacheBackoffError(retry_after - now)
+                        return backoff(value, fetched_at, retry_after, now)
 
             started_at = time.monotonic()
             try:
@@ -150,6 +165,17 @@ class Cache:
                     cached = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 except (TypeError, ValueError) as exc:
                     raise RuntimeError("fetch returned a non-JSON value") from exc
+            except WeekRolledOver:
+                now = time.monotonic()
+                if not weekend_copy(previous_value, previous_fetched_at, now):
+                    previous_value = None
+                with self.guard:
+                    self._store(key, previous_value, previous_fetched_at, now + self.retry_delay)
+                    if key in self.entries:
+                        self.rolled_over.add(key)
+                if previous_value is None:
+                    raise
+                return output(self._stale(previous_value), "stale")
             except ValueError:
                 raise
             except Exception as exc:
@@ -170,6 +196,9 @@ class Cache:
                                 "network" if isinstance(cause, (URLError, OSError)) else
                                 "http" if isinstance(cause, HTTPException) else
                                 "provider_response" if isinstance(cause, (ValueError, RuntimeError)) else "other")
+                if isinstance(cause, NEISNetworkError):
+                    failure_kind = cause.failure_kind if cause.failure_kind in ("network", "timeout", "http") else "network"
+                    status = cause.http_status if type(cause.http_status) is int and 100 <= cause.http_status <= 599 else None
                 with self.guard:
                     self._store(key, previous_value, previous_fetched_at, now + self.retry_delay)
                     if resource:
@@ -179,8 +208,11 @@ class Cache:
                                                                "origin": refresh_origin,
                                                                "durationMs": max(0, round((now - started_at) * 1000)),
                                                                "lastFailureAt": observed_at, "lastFailureKind": failure_kind}
-                logger.warning("cache refresh failed resource=%s fallback=%s error_type=%s upstream_http_status=%s cause_type=%s failure_kind=%s",
-                               resource or "other", "stale" if previous_value is not None else "none", type(exc).__name__, status, cause_type, failure_kind)
+                detail = ("source_date" if isinstance(exc, TimetableSourceDateError) else
+                          "week_mismatch" if isinstance(exc, TimetableWeekMismatchError) else
+                          "payload" if isinstance(exc, TimetablePayloadError) else "unspecified")
+                logger.warning("cache refresh failed resource=%s fallback=%s error_type=%s upstream_http_status=%s cause_type=%s failure_kind=%s detail=%s",
+                               resource or "other", "stale" if previous_value is not None else "none", type(exc).__name__, status, cause_type, failure_kind, detail)
                 if previous_value is not None:
                     return output(self._stale(previous_value), "stale")
                 if self.retry_delay > 0:
@@ -284,6 +316,7 @@ class Cache:
         return result
 
     def _store(self, key, value, fetched_at, retry_after):
+        self.rolled_over.discard(key)
         old = self.entries.get(key)
         if old and old[0] is not None:
             self.bytes_used -= len(old[0])
@@ -291,5 +324,6 @@ class Cache:
         self.bytes_used += len(value) if value is not None else 0
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries or self.bytes_used > self.max_bytes:
-            _, removed = self.entries.popitem(last=False)
+            evicted, removed = self.entries.popitem(last=False)
+            self.rolled_over.discard(evicted)
             self.bytes_used -= len(removed[0]) if removed[0] is not None else 0

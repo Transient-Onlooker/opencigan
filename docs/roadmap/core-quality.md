@@ -44,6 +44,7 @@
 - [x] **P0 · Cloudflare Tunnel 비공개 백엔드 연결 (기존 연결 기록):** Pi `cloudflared` QUIC → Workers VPC Service (`127.0.0.1:8000`) → API Worker binding의 생성·연결과 상태 응답을 기록했다. 장기 안정성·Beta 변경·복구 검증은 계속 미완료다.
 - [x] **P0 · Pages Functions → Worker → VPC 연결 (기본 경로):** Pages Service Binding과 VPC binding을 구성하고 상태 200·입력 오류 400·HEAD 200·OPTIONS 204를 확인했다. 나머지 JSON API·CORS·ETag/304·ICS·관리자 인증 계약의 운영 QA는 별도 미완료다.
 - [ ] **P0 · 봇/남용 방어:** `mcv.kr` zone WAF는 직접 설정할 수 없으므로 Worker 레벨 경로 검증, 요청량 제한(Rate Limiting binding), 캐시/요청 폭주 방어를 사용. 학교 검색·시간표·급식·ICS·관리/웹훅별 정책 구분, 정상 캘린더/API 사용자를 Challenge로 막지 않기.
+  - [#529](https://github.com/Transient-Onlooker/opencigan/pull/529)에서 필수 Rate Limit 바인딩 각각의 누락과 타입 오류가 배포 전에 거부되는지 합성 검사로 확인했다. 운영 제한 초과 검증은 별도다.
 - [ ] **P0 · IP 신뢰·보안 경계:** Worker→VPC→Pi로 원본 클라이언트 IP가 안전하게 전달되도록 설계·검증. 현재 `resolve_client_ip()`는 `CF-Connecting-IP`를 직접 파싱하지 않음. 외부망 두 곳에서 IP별 제한/접속 로그 검증, 사용자 제공 XFF·Forwarded 신뢰 금지. [#400](https://github.com/Transient-Onlooker/opencigan/pull/400) Worker 실제 서명과 WSGI의 격리 연계 검사 완료; 실운영 제한은 별도.
   - Pi에 관리자 통계·접속 로그 API의 별도 IP별 제한을 배포했다. 서명된 IP와 서명 없는 연결은 별도 버킷이며 Pi의 OPTIONS는 제외한다. 격리 환경에서 서로 다른 두 서명 IP의 제한과 접속 로그가 분리되는지 검사하고, 서로 다른 외부 네트워크 및 독립 GitHub Actions 네트워크의 실제 IP 기록·위조 헤더 무시를 확인했다. 실제 운영 제한 초과와 IP별 제한 분리 검증은 남는다.
   - 격리 연계 테스트에서 실제 Worker가 생성한 서명을 Python 백엔드에 전달해 두 IP의 제한·로그 분리와 서명 및 쿼리 위조 시 미인증 경로 처리를 확인한다. 배포 환경의 실제 제한 검증은 별도다.
@@ -53,6 +54,7 @@
 - [ ] **Pages 이전 후 공개 경로·기능 QA:** `opencigan.mcv.kr`의 DNS/CNAME·TLS, 정적 자산·서비스 워커/PWA·공유 링크, `/api/v1/*`의 학교 검색·시간표·급식·관리자 인증·CORS·HEAD/OPTIONS·ETag/304·429/503을 실제 배포에서 점검. 점검 결과와 적용 SHA를 별도로 기록하며 QA를 수행하기 전에는 완료로 표시하지 않는다.
   - 독립 GitHub Actions의 Chromium에서 실제 공식 사이트의 학교 검색·시간표 조회와 표시를 390px·1280px 화면으로 확인했다. 모의 API는 사용하지 않았으며 이 결과는 실기기·PWA·캘린더 앱 전체 검증을 대체하지 않는다.
 - [ ] **NEW-02 · 선택된 공개 ICS 엔드포인트 실사용 검증 (동일 도메인 강제 없음):** Funnel 중지 후 공개 구독은 `https://opencigan.pages.dev/api/v1/timetable.ics` 또는 공식 Pages 호스트를 사용한다. 기존 `.ts.net`은 현재 공개되지 않는다. **실제 외부 접속, ICS 본문·ETag/304, Apple/Google Calendar 재구독·자동 갱신, TLS·접속 지속성·캐시·운영 중단 시 대체 안내**를 검증하면 완료 판정.
+  - 2026-12-16 공개 공식 주소의 합성 검증 요청에서 ICS `200`, 캘린더 형식, ETag 및 조건부 요청 `304`를 확인했다. 실제 캘린더 앱의 재구독·자동 갱신과 지속성은 별도다.
   - 2026-12-03 외부 HTTPS 표본 확인: 공식 주소와 `opencigan.pages.dev`에서 각각 실제 수업 일정이 포함된 `text/calendar` 응답(200)과 `ETag`를 받았다. 같은 요청에 `If-None-Match`를 보내면 두 주소 모두 본문 없이 304로 응답했다. 실제 캘린더 앱의 구독·자동 갱신과 장기 안정성은 미검증이다.
 - [x] **NEW-02 · 공개 ICS HTTP 조건부 요청 확인:** 2026-11-18 KST 단일 네트워크에서 `opencigan.pages.dev`와 `opencigan.mcv.kr`에 같은 학교·학급으로 요청하여 HTTPS GET 200·VCALENDAR 시작/종료·ETag·동일 ETag의 조건부 GET 304·HEAD 200을 확인했다. 브라우저/캘린더 앱 구독·자동 갱신, 별도 외부망과 장기 안정성은 위 항목에 남는다.
 **2026-11-25 3차 운영 QA(사용자 제공):** 양 공식/Pages 호스트의 same-origin 상태·학교·시간표·ICS 200, ETag/304, HEAD 200/OPTIONS 204, 허용/비허용 Origin CORS, 공개 내부 경로 5종 404, robots 차단을 확인했다고 보고. 일부 운영 경계 확인으로 기록하며 내부 루프백 인증·활성 파서 SHA 직접 대조, 실제 IP별 제한, 장애 복구·PWA·실캘린더 및 실기기 전체 게이트는 남는다. [3차 QA 후속](qa3-followup-2026-11-25.md).
@@ -71,6 +73,9 @@
 **2026-11-16 QA 후속 ([결함 NEW-01~09](../qa/qa-2026-11-16.md))**
 
 - [ ] **NEW-01 (P0 사용자 진입 차단): 반복 503 원인 규명**. `upstream_unavailable`은 `backend/app.py`의 포괄적인 예외 처리 결과라 컴시간 장애로 단정 불가. 캐시 갱신 실패와 오래된 데이터 대체 여부를 작업 종류별로 기록하고, 저장본이 없는 경우 최초 실패 응답부터 재시도 대기 시간과 이후 남은 시간을 `Retry-After`로 제공하도록 구현했다. 실제 예외 로그·원본 연결·셔터 `service_overloaded`·IP 제한 `rate_limited`을 구분해 재현하고, 검색·다음 주·타 학교 조회의 복구를 검증. `/api/v1/status`의 프로세스 생존 계약 유지, 별도 upstream/readiness 관측 설계.
+  - 2026-12-14 읽기 전용 서비스 저널의 최근 24시간 표본에서 시간표 캐시 갱신 실패 13건이 `provider_response`·`RuntimeError`로 분류됐다. 분류는 원본 프로토콜, 파싱, 주차 등 구체적 원인을 구분하지 않으므로 원인은 미확정으로 유지한다. 로그 본문과 식별 정보는 공개하지 않는다.
+  - [#527](https://github.com/Transient-Onlooker/opencigan/pull/527)에서 원본 시작일·주차 불일치·응답 형식 오류를 고정 코드로 구분해 기록하도록 개선했다. 예외 메시지와 학교 정보를 기록하지 않으며 기존 API 오류 분류를 유지한다. CI를 통과했고 Pi에 배포하여 내부·공개 API 시간표 조회를 확인했다. 원인별 운영 관측은 계속한다.
+  - [#528](https://github.com/Transient-Onlooker/opencigan/pull/528)에서 급식 상류 HTTP 오류·시간 초과·연결 오류를 구분해 기록하도록 개선하고 Pi에 배포했다. 요청 주소와 인증값은 진단에 포함하지 않는다. 원인별 장기 운영 관측은 계속한다.
   - 공유 시간 제한이 적용된 조회에서 상류 응답 헤더 수신 성공과 본문 읽기 중 시간 초과·연결 오류·불완전 응답을 별도 기록한다. 검색어·학교 정보와 응답 본문은 로그에 남기지 않는다.
   - [#477](https://github.com/Transient-Onlooker/opencigan/pull/477)에서는 중간에 잘리거나 형식이 깨진 HTTP 응답을 관리자 갱신 관측에서 HTTP 오류로 분류한다. 연결 자체가 끊긴 경우는 네트워크 오류로 유지한다. 모의 예외로 분류와 로그 비노출을 확인했으며 운영 반영은 별도다.
   - 2026-11-18 재점검에서 공개 시간표 요청 하나가 20초 제한에 걸렸고, 같은 시각 상류 연결 경유 컴시간 상태 요청도 10초 내 응답하지 않았다. 학교 검색에는 `HTTPError` 후 오래된 캐시를 쓴 기록이 있었다. 이후 상류 연결과 중계 서비스의 일반 연결, 컴시간 상태, 시간표·급식·ICS가 정상 응답했다. 일시적인 상류 경로 지연이 관측됐으나 장애 위치와 기존 503의 원인은 확정되지 않았다. Worker 18개와 백엔드 56개 격리 회귀는 통과했다.

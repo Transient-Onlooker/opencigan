@@ -87,7 +87,7 @@ with urlopen(request, timeout=10) as response:
 
 [Cloudflare's Error 1010 documentation](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/) identifies the default `urllib` User-Agent as a possible Browser Integrity Check trigger on Pages hosts and custom domains. An application-specific User-Agent is the documented client-side remedy; this managed check cannot be disabled with a Pages custom-domain rule.
 
-For scripts outside the example, add `clients/python` to `PYTHONPATH`. Its timeout is a socket-operation timeout, not a total elapsed deadline for a slowly streaming response.
+For scripts outside the example, add `clients/python` to `PYTHONPATH`. The Python SDK's `timeout` is measured in seconds and defaults to 15. A per-call `timeout` overrides the client value. It limits blocking socket operations during connection and reads. A response that keeps sending data before each read times out can take longer than that value overall. The TypeScript SDK's `timeoutMs` covers the request and response body together. Python reports a socket timeout as `OpensiganError.is_timeout`; other connection and read failures use `is_network_error`.
 
 ### Installation / Usage
 

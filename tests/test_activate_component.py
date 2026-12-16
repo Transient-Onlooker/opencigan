@@ -1,6 +1,8 @@
 import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +46,121 @@ class ActivateComponentTests(unittest.TestCase):
         sync = patch("deploy.activate_component.sync", return_value="synced")
         sync.start()
         self.addCleanup(sync.stop)
+
+    def _run_crashing_activation(self, phase):
+        old_sha = "c" * 40
+        old = self.root / old_sha
+        old.mkdir(exist_ok=True)
+        current = self.root / "current"
+        current.unlink(missing_ok=True)
+        current.symlink_to(old)
+        (self.root / "activation-journal.json").unlink(missing_ok=True)
+        (self.root / "deployment-status.json").unlink(missing_ok=True)
+        targets = [
+            self.home / ".config/systemd/user/opencigan-internal.service.d/10-pycomcigan.conf",
+            self.home / ".config/systemd/user/opensigan.service.d/10-pycomcigan.conf",
+        ]
+        for target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("previous settings\n")
+
+        child = r'''import json, os, signal, sys
+from pathlib import Path
+from unittest.mock import patch
+from deploy import activate_component as a
+
+home, root, phase = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+manifest = json.loads((root / "MANIFEST_FOR_TEST").read_text())
+original_write = a.write_atomic
+original_replace = a.os.replace
+
+def kill():
+    os.kill(os.getpid(), signal.SIGKILL)
+
+def write_atomic(path, content):
+    result = original_write(path, content)
+    path = Path(path)
+    if phase == "journal" and path.name == "activation-journal.json":
+        kill()
+    if phase == "dropin" and path.name == "10-pycomcigan.conf" and path.parent.name == "opencigan-internal.service.d":
+        kill()
+    if phase == "success" and path.name == "deployment-status.json" and json.loads(content).get("success"):
+        kill()
+    return result
+
+def replace(source, destination):
+    result = original_replace(source, destination)
+    if phase == "current" and Path(destination).name == "current":
+        kill()
+    return result
+
+def probe(port, *args, **kwargs):
+    if phase == "internal" and port == 8001:
+        kill()
+
+a.write_atomic = write_atomic
+a.os.replace = replace
+a.systemctl = lambda *args: None
+a.wait_ready = lambda *args: None
+a.probe = probe
+a.load_release = lambda *args: manifest
+a.verify_candidate = lambda *args: None
+a.sync = lambda *args: "synced"
+with patch.object(Path, "home", return_value=home):
+    a._activate("1.4.6", manifest["git_sha"], root, "1:A", "2026-11-23")
+'''
+        manifest_path = self.root / "test-manifest.json"
+        manifest_path.write_text(json.dumps(self.manifest))
+        child = child.replace("MANIFEST_FOR_TEST", manifest_path.name)
+        result = subprocess.run(
+            [sys.executable, "-c", child, str(self.home), str(self.root), phase],
+            cwd=os.getcwd(),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+        )
+        self.assertEqual(result.returncode, -signal.SIGKILL, f"child did not SIGKILL at {phase}")
+        return old, targets
+
+    def _run_recovery_child(self):
+        child = r'''import sys
+from pathlib import Path
+from unittest.mock import patch
+from deploy import activate_component as a
+home, root = Path(sys.argv[1]), Path(sys.argv[2])
+a.systemctl = lambda *args: None
+a.wait_ready = lambda *args: None
+a.probe = lambda *args, **kwargs: None
+with patch.object(Path, "home", return_value=home):
+    a.recover_interrupted(root, "1:A", "2026-11-23")
+'''
+        subprocess.run(
+            [sys.executable, "-c", child, str(self.home), str(self.root)],
+            cwd=os.getcwd(),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=True,
+        )
+
+    def test_sigkill_at_each_activation_boundary_recovers_deterministically(self):
+        # A verified success record is the commit point; other crash points roll back.
+        for phase in ("journal", "current", "dropin", "internal", "success"):
+            with self.subTest(phase=phase):
+                old, targets = self._run_crashing_activation(phase)
+                journal = self.root / "activation-journal.json"
+                current = self.root / "current"
+                self.assertTrue(journal.is_file())
+                self._run_recovery_child()
+                self.assertFalse(journal.exists())
+                status = json.loads((self.root / "deployment-status.json").read_text())
+                if phase == "success":
+                    self.assertEqual(current.resolve(), self.package.parent)
+                    self.assertTrue(status["success"])
+                    self.assertEqual(status["activeSha"], self.sha)
+                else:
+                    self.assertEqual(current.resolve(), old)
+                    self.assertEqual(status["activeSha"], old.name)
+                    self.assertTrue(status["lastAttempt"]["rollback"])
+                expected_dropins = (["previous settings\n"] * 2 if phase != "success" else [
+                    "[Service]\nEnvironment=PYTHONPATH=" + str(current) + "\nEnvironment=PYTHONDONTWRITEBYTECODE=1\n"
+                ] * 2)
+                self.assertEqual([target.read_text() for target in targets], expected_dropins)
 
     @patch("deploy.activate_component.wait_ready")
     @patch("deploy.activate_component.probe")

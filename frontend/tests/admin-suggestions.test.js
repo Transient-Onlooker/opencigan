@@ -104,7 +104,7 @@ test('loads admin suggestions safely and sends confirmed status changes with the
   const patch = calls.find((call) => call.options.method === 'PATCH');
   assert.ok(patch);
   assert.equal(patch.options.headers['Content-Type'], 'application/json');
-  assert.deepEqual(JSON.parse(patch.options.body), { status: 'approved', reviewer_note: null });
+  assert.deepEqual(JSON.parse(patch.options.body), { status: 'approved' });
   assert.equal(calls.filter((call) => !call.options.method).length, 2);
 });
 
@@ -129,6 +129,117 @@ test('paginates with the returned cursor and omits mutations when confirmation i
   buttonWithText(container, '삭제').dispatch('click');
   await settle();
   assert.equal(calls.length, 3);
+});
+
+test('edits and clears the reporter-visible response without sending the internal note', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    return options.method === 'PATCH' ? response(200, {}) : response(200, {
+      suggestions: [suggestion({ reviewer_note: 'private', public_response: '이전 답변', issue_url: 'https://github.com/Transient-Onlooker/opencigan/issues/1' })], nextCursor: null,
+    });
+  };
+  const mount = await loadModule(fetchImpl);
+  const doc = createDocument();
+  const container = new Element('div', doc);
+  mount(container, 'admin-secret', '');
+  await settle();
+  const reply = descendants(container, (el) => el.tagName === 'textarea')[0];
+  const issue = descendants(container, (el) => el.tagName === 'input' && el.type === 'url')[0];
+  assert.equal(reply.value, '이전 답변');
+  reply.value = '새 답변';
+  issue.value = '';
+  buttonWithText(container, '공개 답변 저장').dispatch('click');
+  await settle();
+  const patch = calls.find((call) => call.options.method === 'PATCH');
+  assert.equal(patch.options.headers.Authorization, 'Bearer admin-secret');
+  assert.deepEqual(JSON.parse(patch.options.body), { public_response: '새 답변', issue_url: null });
+});
+
+test('public listing is disabled for old servers and requires an explicit choice on new servers', async () => {
+  for (const available of [false, true]) {
+    const calls = [];
+    const fetchImpl = async (url, options) => {
+      calls.push({ url, options });
+      return options.method === 'PATCH' ? response(200, {}) : response(200, {
+        suggestions: [suggestion(available ? { public_listing_enabled: 0 } : {})], nextCursor: null,
+      });
+    };
+    const mount = await loadModule(fetchImpl);
+    const doc = createDocument();
+    const container = new Element('div', doc);
+    mount(container, 'admin-secret', '');
+    await settle();
+    const toggle = descendants(container, el => el.tagName === 'input' && el.type === 'checkbox')[0];
+    assert.equal(toggle.disabled, !available);
+    assert.equal(toggle.checked, false);
+    if (available) toggle.checked = true;
+    buttonWithText(container, '공개 답변 저장').dispatch('click');
+    await settle();
+    const payload = JSON.parse(calls.find(call => call.options.method === 'PATCH').options.body);
+    if (available) assert.equal(payload.public_listing_enabled, true);
+    else assert.equal('public_listing_enabled' in payload, false);
+  }
+});
+
+test('saving a reply preserves the current page and unsaved edits and only clears an explicitly emptied note', async () => {
+  const calls = [];
+  const first = suggestion({ title: '첫 제안' });
+  const target = suggestion({ id: 'b'.repeat(24), title: '저장할 제안', reviewer_note: '관리자 메모' });
+  const other = suggestion({ id: 'c'.repeat(24), title: '나중에 저장할 제안', public_listing_enabled: 0 });
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'PATCH') {
+      Object.assign(target, JSON.parse(options.body));
+      return response(200, target);
+    }
+    return response(200, url.includes('cursor=51')
+      ? { suggestions: [target, other], nextCursor: null, preservesReviewerNote: true }
+      : { suggestions: [first], nextCursor: '51' });
+  };
+  const mount = await loadModule(fetchImpl);
+  const container = new Element('div', createDocument());
+  mount(container, 'synthetic-token', '');
+  await settle();
+  buttonWithText(container, '다음 페이지').dispatch('click');
+  await settle();
+  const field = (label) => descendants(container, (el) => el.attributes['aria-label'] === label)[0];
+  for (const [label, value] of [['저장할 제안 공개 답변', '저장할 답변'], ['나중에 저장할 제안 공개 답변', '작성 중']]) {
+    field(label).value = value;
+    field(label).dispatch('input');
+  }
+  const checkbox = () => descendants(container, el => el.tagName === 'input' && el.type === 'checkbox')[1];
+  checkbox().checked = true;
+  checkbox().dispatch('change');
+  buttonWithText(container, '공개 답변 저장').dispatch('click');
+  await settle();
+  assert.match(calls.at(-1).url, /cursor=51/);
+  assert.equal(field('나중에 저장할 제안 공개 답변').value, '작성 중');
+  assert.equal(checkbox().checked, true);
+  assert.equal(field('저장할 제안 검토 메모').value, '관리자 메모');
+  assert.equal(buttonWithText(container, '이전 페이지').hidden, false);
+  buttonWithText(container, '승인').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.at(-2).options.body), { status: 'approved' });
+  field('저장할 제안 검토 메모').value = '';
+  field('저장할 제안 검토 메모').dispatch('input');
+  buttonWithText(container, '거절').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.at(-2).options.body), { status: 'rejected', reviewer_note: null });
+});
+
+test('status updates preserve the displayed note when the API is still on the previous release', async () => {
+  const calls = [];
+  const mount = await loadModule(async (_url, options) => {
+    calls.push(options);
+    return response(200, { suggestions: [suggestion({ reviewer_note: '기존 메모' })], nextCursor: null });
+  });
+  const container = new Element('div', createDocument());
+  mount(container, 'synthetic-token', '');
+  await settle();
+  buttonWithText(container, '승인').dispatch('click');
+  await settle();
+  assert.deepEqual(JSON.parse(calls.find((call) => call.method === 'PATCH').body), { status: 'approved', reviewer_note: '기존 메모' });
 });
 
 test('cleanup aborts active requests, clears rendered DOM, and prevents later rendering', async () => {
