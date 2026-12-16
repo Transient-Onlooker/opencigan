@@ -25,8 +25,9 @@ async function keys(code: string): Promise<{ capability: string; encryption: Cry
   return { capability: url64(auth), encryption };
 }
 
-async function request(code: string, method: string, payload?: object): Promise<any> {
+async function request(code: string, method: string, payload?: object, beforeSend?: () => void): Promise<any> {
   const { capability } = await keys(code);
+  beforeSend?.();
   const response = await fetch(`${base}/api/v1/cloud-settings`, {
     method, headers: { Authorization: `Bearer ${capability}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
     body: payload ? JSON.stringify(payload) : undefined, cache: 'no-store', signal: AbortSignal.timeout(15000),
@@ -49,7 +50,7 @@ export async function readCloudSettings(code: string): Promise<{ text: string; r
   return { text: new TextDecoder('utf-8', { fatal: true }).decode(plaintext), revision: result.revision, updatedAt: result.updatedAt };
 }
 
-export async function saveCloudSettings(code: string, text: string, revision: number): Promise<void> {
+export async function saveCloudSettings(code: string, text: string, revision: number, beforeSend?: () => void): Promise<void> {
   const plain = encoder.encode(text);
   if (plain.length > 64 * 1024) throw new Error('설정은 64KB 이하여야 해요.');
   const { encryption } = await keys(code);
@@ -57,7 +58,7 @@ export async function saveCloudSettings(code: string, text: string, revision: nu
   const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode('opencigan-settings-v1') }, encryption, plain));
   const data = new Uint8Array(1 + iv.length + encrypted.length);
   data[0] = 1; data.set(iv, 1); data.set(encrypted, 13);
-  await request(code, 'PUT', { revision, ciphertext: b64(data) });
+  await request(code, 'PUT', { revision, ciphertext: b64(data) }, beforeSend);
 }
 
 export async function deleteCloudSettings(code: string, revision: number): Promise<void> {
