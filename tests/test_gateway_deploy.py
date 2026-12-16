@@ -32,14 +32,6 @@ def candidate():
 
 
 class GatewayDeployTests(unittest.TestCase):
-    def setUp(self):
-        probe_env = patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': '1:Example'})
-        probe_env.start()
-        self.addCleanup(probe_env.stop)
-        probe_request = patch.object(gateway, 'representative_with_retry', return_value=True)
-        probe_request.start()
-        self.addCleanup(probe_request.stop)
-
     def test_each_wrangler_phase_has_a_deadline(self):
         for phase, seconds in gateway.COMMAND_TIMEOUT.items():
             with self.subTest(phase=phase), patch.object(
@@ -58,7 +50,7 @@ class GatewayDeployTests(unittest.TestCase):
                  patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
                  patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
                  patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
-                 patch.object(gateway, 'representative_with_retry', return_value=True), \
+                 patch.object(gateway, 'representative_with_retry', return_value=None), \
                  patch.object(gateway, 'healthy') as health, \
                  patch.object(gateway, 'wait_active', side_effect=[RuntimeError('not converged'), None]) as observe, \
                  patch.object(gateway, 'active_with_retry', **(
@@ -75,11 +67,10 @@ class GatewayDeployTests(unittest.TestCase):
                                  [NEW, OLD] if active == NEW else [NEW])
                 health.assert_not_called()
 
-    def test_representative_checks_require_configuration_and_validate_payloads(self):
+    def test_representative_checks_only_run_when_configured_and_validate_payloads(self):
         from types import SimpleNamespace
         with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}):
-            with self.assertRaisesRegex(ValueError, 'required'):
-                gateway.representative_health()
+            self.assertIsNone(gateway.representative_health())
         responses = [SimpleNamespace(returncode=0, stdout='{"schools":[{"id":"1:Example","name":"Example","region":"Region"}]}\n200'),
                      SimpleNamespace(returncode=0, stdout='{"schoolId":"1:Example","records":[]}\n200'),
                      SimpleNamespace(returncode=0, stdout='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n\n200')]
@@ -88,15 +79,6 @@ class GatewayDeployTests(unittest.TestCase):
             self.assertTrue(gateway.representative_health())
             self.assertIn('week=', run.call_args_list[1].args[0][-1])
             self.assertIn('/api/v1/timetable.ics?', run.call_args_list[2].args[0][-1])
-
-    def test_missing_probe_fails_before_any_deployment_operation(self):
-        with patch.dict(gateway.os.environ, {'OPENCIGAN_DEPLOY_PROBE_SCHOOL': ''}), \
-                patch.object(gateway, 'active_version') as active, \
-                patch.object(gateway, 'run') as run:
-            with self.assertRaisesRegex(ValueError, 'required'):
-                gateway.deploy(SHA, TREE, '123-1')
-            active.assert_not_called()
-            run.assert_not_called()
 
     def test_representative_checks_reject_mismatched_school_ids(self):
         from types import SimpleNamespace
@@ -158,19 +140,21 @@ class GatewayDeployTests(unittest.TestCase):
             output.assert_any_call('representative_probe baseline=passed')
             output.assert_any_call('representative_probe candidate=failed')
 
-    def test_representative_results_report_passed_baseline_and_candidate(self):
-        with patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
-             patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
-             patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW), \
-             patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
-             patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
-             patch.object(gateway, 'healthy'), \
-             patch.object(gateway, 'representative_with_retry', return_value=True) as sample, \
-             patch('builtins.print') as output:
-            gateway.deploy(SHA, TREE, '123-1')
-            output.assert_any_call('representative_probe baseline=passed')
-            output.assert_any_call('representative_probe candidate=passed')
-            self.assertEqual(sample.call_count, 2)
+    def test_representative_results_distinguish_unconfigured_and_passed(self):
+        for baseline, expected in ((None, 'not_configured'), (True, 'passed')):
+            with self.subTest(baseline=baseline), \
+                 patch.object(gateway, 'active_version', side_effect=[OLD, OLD, NEW, NEW]), \
+                 patch.object(gateway, 'version', side_effect=[snapshot(), candidate()]), \
+                 patch.object(gateway, 'run', return_value='Worker Version ID: ' + NEW), \
+                 patch.dict(gateway.os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
+                 patch.object(gateway.subprocess, 'check_output', return_value=SHA), \
+                 patch.object(gateway, 'healthy'), \
+                 patch.object(gateway, 'representative_with_retry', return_value=baseline) as sample, \
+                 patch('builtins.print') as output:
+                gateway.deploy(SHA, TREE, '123-1')
+                output.assert_any_call('representative_probe baseline=' + expected)
+                output.assert_any_call('representative_probe candidate=' + ('passed' if baseline else 'skipped_not_configured'))
+                self.assertEqual(sample.call_count, 2 if baseline else 1)
 
     def test_workflow_requires_successful_main_check_and_serializes_deploys(self):
         workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
@@ -182,8 +166,6 @@ class GatewayDeployTests(unittest.TestCase):
         self.assertIn("vars.OPENCIGAN_WORKER_AUTO_DEPLOY == '1'", job['if'])
         self.assertEqual(job['concurrency']['group'], 'opencigan-production-gateway')
         self.assertFalse(job['concurrency']['cancel-in-progress'])
-        deploy_step = next(step for step in job['steps'] if step.get('name') == 'Deploy tested gateway')
-        self.assertEqual(deploy_step['env']['OPENCIGAN_DEPLOY_PROBE_SCHOOL'], '${{ secrets.OPENCIGAN_DEPLOY_PROBE_SCHOOL }}')
 
     def test_live_config_fails_closed_for_unknown_or_missing_bindings(self):
         old = snapshot()
