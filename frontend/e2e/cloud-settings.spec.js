@@ -53,6 +53,18 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await first.getByRole('button', {name:'현재 설정 저장'}).click();
     await expect(first.getByRole('status').filter({hasText:'클라우드에 저장'})).toBeVisible();
     expect(Buffer.from(document.ciphertext, 'base64').includes(Buffer.from(school.name))).toBe(false);
+    const savedRevision = document.revision;
+    let resumeSave;
+    const saveReadStarted = new Promise(resolve => { markReadStarted = resolve; });
+    waitForRead = new Promise(resolve => { resumeSave = resolve; });
+    await first.getByRole('button', {name:'현재 설정 저장'}).click();
+    await saveReadStarted;
+    await dates(first).uncheck();
+    resumeSave();
+    waitForRead = null;
+    await expect(first.getByRole('status').filter({hasText:'설정이 변경됐어요'})).toBeVisible();
+    expect(document.revision).toBe(savedRevision);
+    await dates(first).check();
     const second = await setup();
     await second.getByLabel('복구 코드', {exact:true}).fill(code);
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();

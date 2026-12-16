@@ -38,10 +38,11 @@
   async function save() {
     busy = true; message = '';
     try {
-      const currentCode = code.trim(), selected = schoolId, selectedName = schoolName;
+      const currentCode = code.trim(), selected = schoolId, selectedName = schoolName, selectedScope = scope;
       const data = getBackup();
       const current = await readCloudSettings(currentCode);
-      if (schoolId !== selected || code.trim() !== currentCode) throw new Error('학교 또는 복구 코드가 변경됐어요. 다시 확인해 주세요.');
+      if (schoolId !== selected || scope !== selectedScope || code.trim() !== currentCode || getBackup() !== data)
+        throw new Error('학교, 학급 또는 설정이 변경됐어요. 다시 저장해 주세요.');
       if (current) {
         validateBackup(current.text);
         if (!confirm(`${selectedName}에 저장된 설정 (${new Date(current.updatedAt * 1000).toLocaleString()})을 현재 설정으로 바꿀까요?`)) return;
