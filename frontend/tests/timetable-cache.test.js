@@ -125,6 +125,39 @@ test('a failure from an old selection does not replace the current state', async
   assert.equal(failures, 0);
 });
 
+test('deleting an offline copy drops the restored view and ignores writes from already pending fetches', async () => {
+  let state, finish;
+  const session = exports.createTimetableSession(value => { state = value; });
+  const saved = new Map();
+  const storage = () => ({ getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) });
+  const selection = { schoolId: 'fictional', week: '2026-11-09' };
+  const data = { schoolId: selection.schoolId, weekStart: selection.week, sourceWeekVerified: true, stale: false, records: [] };
+  session.saveFresh('initial', data, 100, storage, 10);
+  session.update({ data, fromDevice: true });
+  const options = {
+    ...selection, preserve: true, reuseCachedWeek: false, validateClass: false, refreshInterval: 100,
+    now: () => 20, storage, current: () => selection, fetch: () => new Promise(resolve => { finish = resolve; }),
+    validate() {}, classError: () => false, errorText: error => error.message, onSuccess() {}, onFailure() {},
+  };
+  assert.equal(exports.offlineTimetablesWereCleared(storage(), 'opensigan-offline-timetable-v2', null), false);
+  session.load(options);
+  exports.clearOfflineTimetables(storage());
+  assert.equal(exports.offlineTimetablesWereCleared(storage(), 'opensigan-offline-timetable-v3', null), true);
+  session.forgetOffline();
+  assert.equal(state.data, null);
+  assert.equal(state.fromDevice, false);
+  finish(data);
+  await new Promise(setImmediate);
+  assert.equal(state.data, data);
+  assert.equal(state.loading, false);
+  assert.equal(session.restoreOffline(selection.schoolId, selection.week, storage, 20), null);
+
+  session.load(options);
+  finish(data);
+  await new Promise(setImmediate);
+  assert.equal(session.restoreOffline(selection.schoolId, selection.week, storage, 20).schoolId, selection.schoolId);
+});
+
 test('offline data is restored only for the matching school and week and stale data is not saved', () => {
   const session = exports.createTimetableSession();
   const values = new Map();
