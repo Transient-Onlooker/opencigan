@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { clearOfflineTimetables } from './timetable-cache';
   import { localizeStatus } from './main-messages';
   import { mealTypeLabel } from './main-locale';
   import { onMount, tick } from 'svelte';
@@ -62,6 +61,7 @@
   export let validateCloudSettingsBackup: (text: string) => ReturnType<typeof import('./cloud-restore-summary').summarizeCloudRestore>;
   export let applyCloudSettingsBackup: (text: string) => void;
   export let resetDisplaySettings: () => void;
+  export let clearSavedTimetables: () => void;
   export let toggleMealType: (type: string, checked: boolean) => void;
   export let setAllergenNumbersVisible: (value: boolean) => void;
   export let toggleAllergy: (id: number, checked: boolean) => void;
@@ -83,7 +83,7 @@
 
   function clearOffline() {
     try {
-      clearOfflineTimetables(localStorage);
+      clearSavedTimetables();
       offlineClearState = 'cleared';
     } catch { offlineClearState = 'failed'; }
   }

@@ -45,6 +45,13 @@ export function clearOfflineTimetables(storage: Storage) {
   storage.removeItem(offlineKey);
 }
 
+export function offlineTimetablesWereCleared(storage: Storage, key: string | null, value: string | null) {
+  if (value !== null) return false;
+  if (key === offlineKey || key === null) return true;
+  // A normal migration writes v3 before removing the legacy copy.
+  return key === legacyOfflineKey && storage.getItem(offlineKey) === null;
+}
+
 export function createTimetableCache(limit = 4) {
   const weeks = new Map<string, { data: TimetableResponse; expires: number }>();
   return {
@@ -77,6 +84,7 @@ type TimetableLoad = {
 export function createTimetableSession(onChange: (state: TimetableSessionState) => void = () => {}) {
   const cache = createTimetableCache();
   let request: AbortController | undefined;
+  let offlineGeneration = 0;
   let state: TimetableSessionState = { data: null, fromDevice: false, loading: false, error: '', refreshAt: 0 };
   const session = {
     cache,
@@ -84,9 +92,9 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
       state = { ...state, ...change };
       onChange({ ...state });
     },
-    saveFresh(key: string, data: TimetableResponse, expires: number, storage: () => Storage, now = Date.now()) {
+    saveFresh(key: string, data: TimetableResponse, expires: number, storage?: () => Storage, now = Date.now()) {
       if (data.stale) return;
-      if (validOffline(data)) {
+      if (storage && validOffline(data)) {
         try {
           const device = storage();
           let existing: OfflineEntry[] = [];
@@ -97,6 +105,10 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
         } catch { /* Memory cache still works without storage. */ }
       }
       cache.put(key, data, expires);
+    },
+    forgetOffline() {
+      offlineGeneration++;
+      if (state.fromDevice) session.update({ data: null, fromDevice: false });
     },
     restoreOffline(schoolId: string, week: string, storage: () => Storage, now = Date.now()): TimetableResponse | null {
       try {
@@ -136,6 +148,7 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
         }
       }
       session.update({ refreshAt: options.now() + options.refreshInterval });
+      const startedGeneration = offlineGeneration;
       const { controller, result } = session.fetch(options.schoolId, options.week, options.current, options.fetch, (data) => {
         if (data.stale) cache.invalidate(key);
         session.update({ data, fromDevice: false });
@@ -143,7 +156,8 @@ export function createTimetableSession(onChange: (state: TimetableSessionState) 
         if (controller.signal.aborted || options.classError()) return;
         options.onSuccess(data);
         const now = options.now();
-        session.saveFresh(key, data, now + options.refreshInterval, options.storage, now);
+        session.saveFresh(key, data, now + options.refreshInterval,
+          startedGeneration === offlineGeneration ? options.storage : undefined, now);
       });
       session.update({ loading: true });
       void result.catch((error) => {

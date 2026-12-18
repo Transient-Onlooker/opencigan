@@ -330,6 +330,39 @@ test('the installed shell reloads offline and restores each saved week', async (
 
 test.describe('offline storage migration without a service worker', () => {
 test.use({ serviceWorkers: 'block' });
+  test('clearing offline timetables removes the restored view from both open tabs', async ({ context, page }) => {
+    const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
+    const time = '2026-11-09T02:00:00Z';
+    const data = {
+      schoolId: school.id, weekStart: '2026-11-09', sourceWeekVerified: true, stale: false,
+      fetchedAt: time, sourceUpdatedAt: null, records: [
+        { grade: 1, class: 1, date: '2026-11-09', period: 1, subject: '저장본 수학', teacher: null, isChanged: false },
+      ],
+    };
+    const other = await context.newPage();
+    await Promise.all([page.clock.setFixedTime(new Date(time)), other.clock.setFixedTime(new Date(time))]);
+    await page.addInitScript(({ school, data, time }) => {
+      localStorage.setItem('opensigan-school', JSON.stringify(school));
+      localStorage.setItem('opensigan-offline-timetable-v3', JSON.stringify([{ data, savedAt: Date.parse(time) }]));
+    }, { school, data, time });
+    await context.route('**/api/v1/**', (route) => route.abort('internetdisconnected'));
+    await page.goto('/');
+    await other.goto('/');
+    for (const tab of [page, other]) await expect(tab.getByRole('table').getByText('저장본 수학')).toBeVisible();
+
+    const menu = page.getByRole('navigation', { name: '캘린더 메뉴' });
+    await menu.getByRole('button', { name: '설정', exact: true }).click();
+    await page.getByText('오프라인 시간표', { exact: true }).click();
+    await page.getByRole('button', { name: '오프라인 시간표 지우기' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '오프라인 시간표를 지웠어요.' })).toBeVisible();
+    await menu.getByRole('button', { name: '시간표', exact: true }).click();
+    for (const tab of [page, other]) {
+      await expect(tab.locator('#timetable-panel').getByText('저장본 수학')).toHaveCount(0);
+      await expect(tab.locator('#timetable-panel').getByText('이 학교와 주에 저장된 시간표가 없어요.', { exact: false }).first()).toBeVisible();
+    }
+    expect(await page.evaluate(() => localStorage.getItem('opensigan-offline-timetable-v3'))).toBeNull();
+  });
+
   test('fresh next week migrates a verified legacy timetable and wrong-week rows are rejected', async ({ page }) => {
     const school = { id: '2:봄빛고등학교', name: '봄빛고등학교', region: '서울' };
     const current = '2026-11-09', next = '2026-11-16';
