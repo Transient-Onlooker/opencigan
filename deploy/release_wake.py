@@ -28,8 +28,9 @@ class WakeGate:
         self.start = start
         self.clock = clock
         self.state = state
+        self.pending_path = state.with_suffix(".pending") if state is not None else None
         self.next_start = self.load_cooldown()
-        self.pending = False
+        self.pending = self.pending_path is not None and self.pending_path.is_file()
 
     def load_cooldown(self):
         if self.state is None:
@@ -52,15 +53,17 @@ class WakeGate:
             os.replace(temporary, self.state)
 
     def request(self, uid):
-        if uid == self.sender_uid:
-            self.pending = True
-            return True
-        return False
+        if uid != self.sender_uid:
+            return False
+        # Do not acknowledge until a restart can recover the queued check.
+        if not self.pending and self.pending_path is not None:
+            self.pending_path.touch(mode=0o600)
+        self.pending = True
+        return True
 
     def tick(self):
         now = self.clock()
         if self.pending and now >= self.next_start:
-            self.pending = False
             # Reserve before starting, even if systemctl fails.
             try:
                 self.reserve(now)
@@ -68,7 +71,13 @@ class WakeGate:
                 logging.warning("Release check cooldown could not be stored; periodic timer remains available")
                 return
             if self.start() == "busy":
-                self.pending = True
+                return
+            self.pending = False
+            if self.pending_path is not None:
+                try:
+                    self.pending_path.unlink(missing_ok=True)
+                except OSError:
+                    logging.warning("Could not clear the queued release check marker")
 
 
 def start_watcher():
