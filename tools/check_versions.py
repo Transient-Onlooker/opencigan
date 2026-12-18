@@ -20,10 +20,10 @@ for name in ('opensigan', 'opencigan-internal'):
     pid = subprocess.check_output(['systemctl','--user','show',name,'-p','MainPID','--value'],text=True).strip()
     if not pid.isdigit() or Path('/proc',pid,'cwd').resolve() != release:
         raise RuntimeError('service mismatch')
-match = re.fullmatch(r'release-pr[0-9]+-([a-f0-9]{7,40})(?:[.][a-zA-Z0-9]+)?', release.name)
+match = re.fullmatch(r'(?:release-pr[0-9]+-([a-f0-9]{7,40})(?:[.][a-zA-Z0-9]+)?|candidate-([a-f0-9]{7,40}))', release.name)
 if not match or not path.is_symlink() or path.resolve() != release:
     raise RuntimeError('unknown release')
-print(json.dumps([match[1],datetime.fromtimestamp(path.lstat().st_mtime,timezone.utc).isoformat()]))
+print(json.dumps([match[1] or match[2],datetime.fromtimestamp(path.lstat().st_mtime,timezone.utc).isoformat()]))
 """
 
 
