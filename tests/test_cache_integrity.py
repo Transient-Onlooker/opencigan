@@ -45,6 +45,8 @@ class CacheIntegrityTests(unittest.TestCase):
                         cache.get(('timetable', 'private-school', 'week'), lambda: (_ for _ in ()).throw(error))
                 observation = cache.observations()['timetable']
                 self.assertEqual(observation['lastFailureKind'], kind)
+                self.assertEqual(observation['lastFailureHttpStatus'], 403 if isinstance(error, HTTPError) else None)
+                self.assertEqual(observation['lastFailureFallback'], 'none')
                 self.assertNotIn('secret', str(observation))
                 self.assertNotIn('private', str(observation))
                 self.assertNotIn('private', captured.output[0])
@@ -293,6 +295,29 @@ class CacheIntegrityTests(unittest.TestCase):
         self.assertEqual(cache.observations()["school_search"]["result"], "success")
         self.assertEqual(cache.observations()["school_search"]["lastFailureAt"], failure["school_search"]["lastFailureAt"])
         self.assertEqual(cache.observations()["school_search"]["lastFailureKind"], "provider_response")
+
+    def test_last_failure_details_preserve_stale_response_and_reset_on_new_failure(self):
+        cache = Cache(ttl=0, retry_delay=0)
+        key = ("timetable", "private-school", "week")
+        cache.get(key, lambda: {"value": "old"})
+        with self.assertLogs("opensigan.cache", level="WARNING"):
+            result = cache.get(key, lambda: (_ for _ in ()).throw(HTTPError('https://private.invalid', 502, 'secret', {}, None)))
+        self.assertTrue(result['stale'])
+        failure = cache.observations()['timetable']
+        self.assertEqual(failure['lastFailureHttpStatus'], 502)
+        self.assertEqual(failure['lastFailureFallback'], 'stale')
+        self.assertNotIn('private', str(failure))
+        cache.get(key, lambda: {"value": "new"})
+        recovered = cache.observations()['timetable']
+        self.assertEqual(recovered['result'], 'success')
+        self.assertEqual(recovered['lastFailureHttpStatus'], 502)
+        self.assertEqual(recovered['lastFailureFallback'], 'stale')
+        with self.assertLogs("opensigan.cache", level="WARNING"), self.assertRaises(TimeoutError):
+            cache.get(("timetable", "another-school", "week"), lambda: (_ for _ in ()).throw(TimeoutError('secret')))
+        latest = cache.observations()['timetable']
+        self.assertIsNone(latest['lastFailureHttpStatus'])
+        self.assertEqual(latest['lastFailureFallback'], 'none')
+        self.assertEqual(latest['lastFailureKind'], 'timeout')
 
     def test_failed_refresh_logs_resource_and_fallback_without_request_data(self):
         cache = Cache(ttl=0, retry_delay=60)

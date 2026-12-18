@@ -9,7 +9,7 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
       { route: '/api/v1/schools', requests: 1, errors: 0, avg_ms: 5, cache_observed: 0, cache_hits: 0, cache_misses: 0, stale_responses: 0 },
       { route: '/api/v1/other', requests: 1, errors: 0, avg_ms: 5, cache_observed: 1, cache_hits: 0, stale_responses: 1 },
     ],
-    refreshObservations: { timetable: { result: 'failure', origin: 'calendar', observedAt: '2026-11-18T02:00:00+00:00', lastSuccessAt: '2026-11-18T01:00:00+00:00', lastFailureAt: '2026-11-18T02:00:00+00:00', lastFailureKind: 'timeout', durationMs: 1250 }, meals: { result: 'not_cached', observedAt: '2026-11-18T02:00:00+00:00' } },
+    refreshObservations: { school_search: { result: 'failure', observedAt: '2026-11-18T02:00:00+00:00', lastFailureKind: 'provider_response', lastFailureDetail: 'payload', lastFailureFallback: 'none' }, timetable: { result: 'failure', origin: 'calendar', observedAt: '2026-11-18T02:00:00+00:00', lastSuccessAt: '2026-11-18T01:00:00+00:00', lastFailureAt: '2026-11-18T02:00:00+00:00', lastFailureKind: 'http', lastFailureHttpStatus: 502, lastFailureFallback: 'stale', durationMs: 1250 }, meals: { result: 'not_cached', observedAt: '2026-11-18T02:00:00+00:00' } },
     cacheWaitObservations: { timetable: { waitMs: 320, observedAt: '2026-11-18T02:01:00+00:00' } },
     apiHourly: [{ hour: '2026-11-18T11:00:00+09:00', requests: 2, errors: 1,
       upstream_errors: 1, overload_errors: 0 }],
@@ -23,6 +23,7 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   const sevenDaySummary = {
     ...summary,
     apiRequests: 3,
+    refreshObservations: { timetable: { result: 'failure', observedAt: '2026-11-18T02:00:00+00:00', lastFailureAt: '2026-11-18T02:00:00+00:00', lastFailureKind: 'timeout' } },
     cacheObserved: 3,
     cacheStatuses: { hit: 0, miss: 3, stale: 0 },
     cacheHourly: [{ hour: '2026-11-18T11:00:00+09:00', cache_observed: 3, cache_hits: 0, cache_misses: 3, stale_responses: 0 }],
@@ -67,7 +68,8 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(timetableObservation.nth(6)).toHaveText('1,250 ms');
   await expect(timetableObservation.nth(7)).toHaveText('320 ms');
   await expect(timetableObservation.nth(8)).not.toHaveText('—');
-  await expect(timetableObservation.nth(9)).toHaveText('시간 초과');
+  await expect(timetableObservation.nth(9)).toHaveText('HTTP 502 · 이전 데이터 반환');
+  await expect(observations.locator('tbody tr').nth(0).locator('td').nth(9)).toHaveText('응답 처리 오류 · 응답 형식 오류 · 대체 데이터 없음');
   const oldServerObservation = observations.locator('tbody tr').nth(3).locator('td');
   await expect(oldServerObservation.nth(1)).toHaveText('—');
   await expect(oldServerObservation.nth(4)).toHaveText('—');
@@ -103,4 +105,5 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(cards.filter({ hasText: '캐시 관측 응답' })).toContainText('3');
   await expect(cards.filter({ hasText: '캐시 미스' })).toContainText('3');
   await expect(page.locator('#cache-hourly tr').first().locator('td')).toHaveText(['2026-11-18 11:00', '3', '0', '3', '0']);
+  await expect(observations.locator('tbody tr').nth(1).locator('td').nth(9)).toHaveText('시간 초과');
 });

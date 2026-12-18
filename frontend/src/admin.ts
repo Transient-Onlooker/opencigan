@@ -5,7 +5,7 @@ interface Summary {
   visitors: number; sessions: number; pageViews: number; apiRequests: number;
   apiErrorRate: number; apiAverageMs: number; droppedApiEvents: number;
   cacheStatuses?: Record<string, number>; cacheObserved?: number; failureKinds?: Record<string, number>;
-  refreshObservations?: Record<string, { result: 'success' | 'failure' | 'not_cached'; observedAt: string; lastSuccessAt?: string; lastFailureAt?: string; lastFailureKind?: string; durationMs?: number; origin?: 'timetable' | 'calendar' | null }>;
+  refreshObservations?: Record<string, { result: 'success' | 'failure' | 'not_cached'; observedAt: string; lastSuccessAt?: string; lastFailureAt?: string; lastFailureKind?: string; lastFailureDetail?: string; lastFailureHttpStatus?: number | null; lastFailureFallback?: 'stale' | 'none'; durationMs?: number; origin?: 'timetable' | 'calendar' | null }>;
   cacheWaitObservations?: Record<string, { waitMs: number; observedAt: string }>;
   apiHourly?: { hour: string; requests: number; errors: number; upstream_errors: number; overload_errors: number }[];
   cacheHourly?: { hour: string; cache_observed?: number | null; cache_hits?: number | null; cache_misses?: number | null; stale_responses?: number | null }[];
@@ -193,10 +193,19 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       const observations = data.refreshObservations;
       const resourceLabels = [['school_search', '시간표 학교 검색'], ['timetable', '시간표'], ['neis_school_search', '급식 학교 검색'], ['meals', '급식']];
       const failureLabels = new Map([['timeout', '시간 초과'], ['http', 'HTTP 오류'], ['network', '네트워크 오류'], ['provider_response', '응답 처리 오류'], ['other', '기타 오류']]);
+      const failureDetails = new Map([['source_date', '원본 시작일 오류'], ['week_mismatch', '원본 주차 불일치'], ['payload', '응답 형식 오류']]);
       rows('#refresh-observations', observations ? resourceLabels.map(([key, label]) => {
         const entry = observations[key];
         const wait = data.cacheWaitObservations?.[key];
-        return [label, entry?.origin === 'timetable' ? '시간표 조회' : entry?.origin === 'calendar' ? '캘린더 구독' : '—', entry ? entry.result === 'success' ? '성공' : entry.result === 'not_cached' ? '응답 수신 · 캐시 저장 불가' : '실패' : '아직 관측 없음', entry ? new Date(entry.observedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', entry?.lastSuccessAt ? new Date(entry.lastSuccessAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', entry?.lastFailureAt ? new Date(entry.lastFailureAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', typeof entry?.durationMs === 'number' ? `${entry.durationMs.toLocaleString('ko-KR')} ms` : '—', typeof wait?.waitMs === 'number' ? `${wait.waitMs.toLocaleString('ko-KR')} ms` : '—', wait?.observedAt ? new Date(wait.observedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', entry?.lastFailureKind ? failureLabels.get(entry.lastFailureKind) ?? '알 수 없는 오류' : '—'];
+        const status = entry?.lastFailureHttpStatus;
+        const httpStatus = typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 ? `HTTP ${status}` : '';
+        const failure = entry?.lastFailureKind ? [
+          entry.lastFailureKind === 'http' && httpStatus ? httpStatus : failureLabels.get(entry.lastFailureKind) ?? '알 수 없는 오류',
+          entry.lastFailureKind !== 'http' ? httpStatus : '',
+          failureDetails.get(entry.lastFailureDetail ?? ''),
+          entry.lastFailureFallback === 'stale' ? '이전 데이터 반환' : entry.lastFailureFallback === 'none' ? '대체 데이터 없음' : '',
+        ].filter(Boolean).join(' · ') : '—';
+        return [label, entry?.origin === 'timetable' ? '시간표 조회' : entry?.origin === 'calendar' ? '캘린더 구독' : '—', entry ? entry.result === 'success' ? '성공' : entry.result === 'not_cached' ? '응답 수신 · 캐시 저장 불가' : '실패' : '아직 관측 없음', entry ? new Date(entry.observedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', entry?.lastSuccessAt ? new Date(entry.lastSuccessAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', entry?.lastFailureAt ? new Date(entry.lastFailureAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', typeof entry?.durationMs === 'number' ? `${entry.durationMs.toLocaleString('ko-KR')} ms` : '—', typeof wait?.waitMs === 'number' ? `${wait.waitMs.toLocaleString('ko-KR')} ms` : '—', wait?.observedAt ? new Date(wait.observedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—', failure];
       }) : []);
       refreshTable.hidden = !observations;
       refreshState.textContent = observations ? '' : '현재 서버에서는 갱신 관측을 제공하지 않습니다.';
