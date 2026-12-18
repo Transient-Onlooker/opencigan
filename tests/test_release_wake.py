@@ -65,6 +65,42 @@ class ReleaseWakeTests(unittest.TestCase):
             gate.tick()
             self.assertEqual(start.call_count, 2)
 
+    def test_queued_check_survives_restart_before_start_and_while_busy(self):
+        now = [100.0]
+        start = Mock(side_effect=["busy", None])
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "cooldown"
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            self.assertTrue(gate.request(2000))
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            gate.tick()
+            start.assert_called_once_with()
+
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            gate.tick()
+            start.assert_called_once_with()
+            now[0] += COOLDOWN
+            gate.tick()
+            self.assertEqual(start.call_count, 2)
+
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            now[0] += COOLDOWN
+            gate.tick()
+            self.assertEqual(start.call_count, 2)
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED"), "requires Linux peer credentials")
+    def test_socket_does_not_acknowledge_when_pending_cannot_be_recorded(self):
+        start = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "missing-parent" / "cooldown"
+            gate = WakeGate(os.getuid(), start, state=state)
+            client, server = socket.socketpair(socket.AF_UNIX)
+            with client:
+                accept_signal(server, gate)
+                self.assertEqual(client.recv(1), b"")
+            gate.tick()
+        start.assert_not_called()
+
     def test_busy_watcher_retains_one_followup(self):
         now = [100.0]
         start = Mock(side_effect=["busy", None])
