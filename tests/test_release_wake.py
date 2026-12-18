@@ -92,6 +92,7 @@ class ReleaseWakeTests(unittest.TestCase):
             self.assertEqual(start_watcher(), "busy")
             self.assertEqual(run.call_count, 2)
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "requires Unix domain sockets")
     def test_client_rejects_wrong_receiver(self):
         with patch("deploy.release_wake.socket.socket") as factory, patch("deploy.release_wake.peer_uid", return_value=999):
             connection = factory.return_value.__enter__.return_value
