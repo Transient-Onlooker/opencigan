@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { newRecoveryCode, readCloudSettings, saveCloudSettings, deleteCloudSettings } from './cloud-settings';
   export let schoolName: string;
   export let schoolId: string;
@@ -16,6 +17,8 @@
   let previewSchool = '';
   let showCode = false;
   let confirmingRestore = false;
+  const lifetime = new AbortController();
+  onDestroy(() => lifetime.abort());
   $: invalidateOnSelection(schoolId, scope);
   function invalidateOnSelection(_school: string, _scope: string) { resetPreview(); }
   function resetPreview() { preview = null; previewCode = ''; previewSchool = ''; confirmingRestore = false; }
@@ -27,7 +30,7 @@
     busy = true; message = ''; resetPreview();
     try {
       const selected = schoolId, currentCode = code.trim(), selectedScope = scope;
-      const result = await readCloudSettings(currentCode);
+      const result = await readCloudSettings(currentCode, lifetime.signal);
       if (schoolId !== selected || scope !== selectedScope || code.trim() !== currentCode) throw new Error('학교, 학급 또는 복구 코드가 변경됐어요. 다시 확인해 주세요.');
       if (!result) { message = '저장된 설정이 없어요. 현재 설정을 저장할 수 있어요.'; return; }
       preview = { ...result, summary: validateBackup(result.text), local: getBackup() };
@@ -40,8 +43,9 @@
     try {
       const currentCode = code.trim(), selected = schoolId, selectedName = schoolName, selectedScope = scope;
       const data = getBackup();
-      const current = await readCloudSettings(currentCode);
+      const current = await readCloudSettings(currentCode, lifetime.signal);
       const checkCurrent = () => {
+        lifetime.signal.throwIfAborted();
         if (schoolId !== selected || scope !== selectedScope || code.trim() !== currentCode || getBackup() !== data)
           throw new Error('학교, 학급 또는 설정이 변경됐어요. 다시 저장해 주세요.');
       };
@@ -51,15 +55,28 @@
         if (!confirm(`${selectedName}에 저장된 설정 (${new Date(current.updatedAt * 1000).toLocaleString()})을 현재 설정으로 바꿀까요?`)) return;
       }
       await saveCloudSettings(currentCode, data, current?.revision ?? 0, checkCurrent);
-      resetPreview(); message = '현재 학교 설정을 클라우드에 저장했어요.';
+      if (!lifetime.signal.aborted && schoolId === selected && scope === selectedScope && code.trim() === currentCode) {
+        resetPreview(); message = '현재 학교 설정을 클라우드에 저장했어요.';
+      }
     } catch (error) { message = error instanceof Error ? error.message : '설정을 저장하지 못했어요.'; }
     finally { busy = false; }
   }
   async function remove() {
-    if (!preview || previewCode !== code.trim() || previewSchool !== schoolId) return;
+    if (busy || !preview || previewCode !== code.trim() || previewSchool !== schoolId) return;
+    const pending = preview, selectedCode = previewCode, selectedSchool = schoolId, selectedScope = scope;
     if (!confirm('저장된 설정을 삭제할까요? 이 복구 코드는 다시 사용할 수 없어요.')) return;
-    busy = true;
-    try { await deleteCloudSettings(previewCode, preview.revision); resetPreview(); message = '클라우드 설정을 삭제했어요.'; }
+    busy = true; message = '';
+    try {
+      const sameSelection = () => preview === pending && code.trim() === selectedCode && schoolId === selectedSchool && scope === selectedScope;
+      await deleteCloudSettings(selectedCode, pending.revision, () => {
+        lifetime.signal.throwIfAborted();
+        if (!sameSelection())
+          throw new Error('학교, 학급 또는 복구 코드가 변경됐어요. 다시 확인해 주세요.');
+      });
+      if (!lifetime.signal.aborted && sameSelection()) {
+        resetPreview(); message = '클라우드 설정을 삭제했어요.';
+      }
+    }
     catch (error) { message = error instanceof Error ? error.message : '설정을 삭제하지 못했어요.'; }
     finally { busy = false; }
   }
@@ -80,9 +97,10 @@
       }
       confirmingRestore = false;
       busy = true;
-      const pending = preview;
-      const latest = await readCloudSettings(previewCode);
-      if (preview !== pending || previewCode !== code.trim() || previewSchool !== schoolId || getBackup() !== local) {
+      const pending = preview, selectedScope = scope;
+      const latest = await readCloudSettings(previewCode, lifetime.signal);
+      lifetime.signal.throwIfAborted();
+      if (preview !== pending || previewCode !== code.trim() || previewSchool !== schoolId || scope !== selectedScope || getBackup() !== local) {
         resetPreview();
         message = '이 기기의 설정이 바뀌었어요. 저장된 설정을 다시 확인해 주세요.';
         return;

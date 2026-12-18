@@ -10,6 +10,15 @@ test('encrypted settings can be restored on a second browser and deleted', async
   async function setup() {
     const context = await browser.newContext({ serviceWorkers: 'block' }); contexts.push(context);
     await context.addInitScript(s => localStorage.setItem('opensigan-school', JSON.stringify(s)), school);
+    await context.addInitScript(() => {
+      const fetch = window.fetch;
+      window.fetch = (url, options) => {
+        if (String(url).endsWith('/api/v1/cloud-settings') && options?.method === 'GET') {
+          window.lastCloudReadSignal = options.signal;
+        }
+        return fetch(url, options);
+      };
+    });
     await context.route('**/api/v1/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -93,6 +102,22 @@ test('encrypted settings can be restored on a second browser and deleted', async
     await expect(dates(second)).not.toBeChecked();
     await expect(teachers(second)).toBeChecked();
     await dates(second).check();
+    await second.getByRole('button', {name:'저장된 설정 확인'}).click();
+    await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
+    const leavingReadStarted = new Promise(resolve => { markReadStarted = resolve; });
+    waitForRead = new Promise(resolve => { resumeRead = resolve; });
+    await second.getByRole('button', {name:'저장된 설정 적용'}).click();
+    await leavingReadStarted;
+    const menu = second.getByRole('navigation', {name:'캘린더 메뉴'});
+    await menu.getByRole('button', {name:'시간표', exact:true}).click();
+    await expect(second.locator('.cloud-settings')).toHaveCount(0);
+    await expect.poll(() => second.evaluate(() => window.lastCloudReadSignal.aborted)).toBe(true);
+    resumeRead();
+    waitForRead = null;
+    await menu.getByRole('button', {name:'설정', exact:true}).click();
+    await expect(teachers(second)).toBeChecked();
+    await expect(second.getByLabel('복구 코드', {exact:true})).toHaveValue('');
+    await second.getByLabel('복구 코드', {exact:true}).fill(code);
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
     await second.getByRole('button', {name:'저장된 설정 적용'}).click();
