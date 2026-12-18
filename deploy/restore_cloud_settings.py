@@ -1,4 +1,4 @@
-"""Create a recovery copy while retaining deletion markers from the live DB.
+"""Create a recovery copy while retaining deletion markers and revision fences.
 
 This never modifies either source or switches an operating service. Both inputs
 must be readable: a missing current DB means deletion markers cannot be proven.
@@ -25,12 +25,19 @@ def prepare_restore(backup, current, destination):
             source.backup(target)
             target.execute('PRAGMA secure_delete=ON')
             target.execute('BEGIN IMMEDIATE')
-            for key_hash, revision, updated_at in live.execute('SELECT key_hash, revision, updated_at FROM settings WHERE ciphertext IS NULL'):
+            # A pre-recovery client may have observed any revision from either
+            # source. Advance every recovered revision beyond both histories.
+            target.execute('UPDATE settings SET revision = revision + 1')
+            for key_hash, revision, ciphertext, updated_at in live.execute('SELECT key_hash, revision, ciphertext, updated_at FROM settings'):
                 target.execute('''INSERT INTO settings (key_hash, revision, ciphertext, updated_at)
-                    VALUES (?, ?, NULL, ?)
-                    ON CONFLICT(key_hash) DO UPDATE SET ciphertext = NULL,
-                        revision = max(settings.revision, excluded.revision) + 1,
-                        updated_at = max(settings.updated_at, excluded.updated_at)''', (key_hash, revision, updated_at))
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key_hash) DO UPDATE SET
+                        ciphertext = CASE WHEN settings.ciphertext IS NULL OR excluded.ciphertext IS NULL
+                            THEN NULL ELSE settings.ciphertext END,
+                        revision = max(settings.revision, excluded.revision),
+                        updated_at = CASE WHEN settings.ciphertext IS NULL OR excluded.ciphertext IS NULL
+                            THEN max(settings.updated_at, excluded.updated_at) ELSE settings.updated_at END''',
+                    (key_hash, revision + 1, ciphertext, updated_at))
             target.commit()
             if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                 raise ValueError('recovery copy integrity check failed')
