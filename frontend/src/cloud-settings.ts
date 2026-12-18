@@ -25,12 +25,15 @@ async function keys(code: string): Promise<{ capability: string; encryption: Cry
   return { capability: url64(auth), encryption };
 }
 
-async function request(code: string, method: string, payload?: object, beforeSend?: () => void): Promise<any> {
+async function request(code: string, method: string, payload?: object, beforeSend?: () => void, signal?: AbortSignal): Promise<any> {
+  signal?.throwIfAborted();
   const { capability } = await keys(code);
+  signal?.throwIfAborted();
   beforeSend?.();
+  const timeout = AbortSignal.timeout(15000);
   const response = await fetch(`${base}/api/v1/cloud-settings`, {
     method, headers: { Authorization: `Bearer ${capability}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
-    body: payload ? JSON.stringify(payload) : undefined, cache: 'no-store', signal: AbortSignal.timeout(15000),
+    body: payload ? JSON.stringify(payload) : undefined, cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (response.status === 404 && method === 'GET') return null;
   if (response.status === 409) throw new Error('다른 기기에서 변경됐어요. 다시 불러온 뒤 확인해 주세요.');
@@ -39,14 +42,16 @@ async function request(code: string, method: string, payload?: object, beforeSen
   return response.json();
 }
 
-export async function readCloudSettings(code: string): Promise<{ text: string; revision: number; updatedAt: number } | null> {
-  const result = await request(code, 'GET');
+export async function readCloudSettings(code: string, signal?: AbortSignal): Promise<{ text: string; revision: number; updatedAt: number } | null> {
+  const result = await request(code, 'GET', undefined, undefined, signal);
+  signal?.throwIfAborted();
   if (!result) return null;
   if (!Number.isSafeInteger(result.revision) || result.revision < 1 || !Number.isSafeInteger(result.updatedAt) || typeof result.ciphertext !== 'string') throw new Error('저장된 설정을 읽을 수 없어요.');
   const bytes = unb64(result.ciphertext);
   if (bytes.length < 29 || bytes.length > 96 * 1024 || bytes[0] !== 1) throw new Error('지원하지 않는 설정 형식이에요.');
   const { encryption } = await keys(code);
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(1, 13), additionalData: encoder.encode('opencigan-settings-v1') }, encryption, bytes.slice(13));
+  signal?.throwIfAborted();
   return { text: new TextDecoder('utf-8', { fatal: true }).decode(plaintext), revision: result.revision, updatedAt: result.updatedAt };
 }
 
@@ -61,6 +66,6 @@ export async function saveCloudSettings(code: string, text: string, revision: nu
   await request(code, 'PUT', { revision, ciphertext: b64(data) }, beforeSend);
 }
 
-export async function deleteCloudSettings(code: string, revision: number): Promise<void> {
-  await request(code, 'DELETE', { revision });
+export async function deleteCloudSettings(code: string, revision: number, beforeSend?: () => void): Promise<void> {
+  await request(code, 'DELETE', { revision }, beforeSend);
 }

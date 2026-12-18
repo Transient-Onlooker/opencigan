@@ -62,3 +62,26 @@ test('save checks local state after encryption and before sending', async () => 
   await assert.rejects(saving, /changed/);
   assert.equal(sent, false);
 });
+
+test('delete rechecks the confirmed selection after key derivation', async () => {
+  let resume, started;
+  const deriving = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const subtle = new Proxy(webcrypto.subtle, { get(target, key) {
+    if (key === 'deriveBits') return async (...args) => { started(); await gate; return target.deriveBits(...args); };
+    const value = Reflect.get(target, key, target);
+    return typeof value === 'function' ? value.bind(target) : value;
+  }});
+  let sent = false, changed = false;
+  const isolated = {};
+  runInNewContext(js, {exports: isolated, crypto: {subtle, getRandomValues: webcrypto.getRandomValues.bind(webcrypto)},
+    TextEncoder, TextDecoder, Uint8Array, AbortSignal, fetch: async () => { sent = true; }, btoa, atob});
+  const deletion = isolated.deleteCloudSettings(isolated.newRecoveryCode(), 1, () => {
+    if (changed) throw new Error('changed');
+  });
+  await deriving;
+  changed = true;
+  resume();
+  await assert.rejects(deletion, /changed/);
+  assert.equal(sent, false);
+});
