@@ -1,6 +1,7 @@
 import json
 import unittest
 from datetime import datetime
+from itertools import chain, repeat
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -69,3 +70,27 @@ class WeekendTests(unittest.TestCase):
         self.source.side_effect = TimeoutError()
         self.assertEqual(self.request('weeks=2')[0], 503)
         self.assertEqual(self.source.call_count, 1)
+
+    def test_first_calendar_lookup_recomputes_weeks_after_sunday_midnight(self):
+        sunday = datetime(2026, 12, 13, 23, 59, 59)
+        monday = datetime(2026, 12, 14)
+        self.clock.now.side_effect = chain([sunday], repeat(monday))
+        first = self.source.return_value
+        second = SimpleNamespace(**{**vars(first), 'start_date': '2026-12-21'})
+        self.source.side_effect = [first, second]
+
+        status, headers, body = self.request('weeks=2')
+
+        self.assertEqual(status, 200)
+        self.assertNotIn('X-OpenCigan-Skipped-Week', headers)
+        self.assertNotIn(b'20261207', body)
+        self.assertIn(b'DTSTART;VALUE=DATE:20261214', body)
+        self.assertIn(b'DTSTART;VALUE=DATE:20261221', body)
+        self.assertEqual([call.kwargs['week_num'] for call in self.source.call_args_list], [0, 1])
+
+    def test_calendar_does_not_retry_range_error_without_week_change(self):
+        from backend.timetable import TimetableWeekRangeError
+        with patch('backend.app._cached_timetable', side_effect=TimetableWeekRangeError()) as cached:
+            self.assertEqual(self.request('weeks=2')[0], 400)
+        cached.assert_called_once()
+        self.source.assert_not_called()

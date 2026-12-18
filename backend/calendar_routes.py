@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from backend.comcigan_proxy import comcigan_budget
-from backend.timetable import WeekRolledOver
+from backend.timetable import TimetableWeekRangeError, WeekRolledOver
 
 
 def timetable_calendar(query, current_cache, request_headers, headers, query_param, timetable_filters, cached_timetable, render_ics):
@@ -61,23 +61,36 @@ def timetable_calendar(query, current_cache, request_headers, headers, query_par
     timetables = []
     cache_statuses = []
     with comcigan_budget():
-        for offset in range(2):
+        offset = 0
+        retried = False
+        while offset < 2:
             if offset >= int(weeks) and timetables:
                 break
             week = (monday + timedelta(days=offset * 7)).isoformat()
             try:
                 timetable, cache_status = cached_timetable(school, week, current_cache)
+            except TimetableWeekRangeError:
+                # The first lookup can be validated just after KST midnight.
+                # This rejection occurs before making an upstream request.
+                new_today = datetime.now(timezone(timedelta(hours=9))).date()
+                if retried or offset or now.weekday() != 6 or new_today != now + timedelta(days=1):
+                    raise
+                retried = True
+                now = monday = new_today
+                continue
             except WeekRolledOver:
                 if offset or now.weekday() < 5:
                     raise
                 # A rolling subscription can still publish the upcoming school week.
                 headers["X-OpenCigan-Skipped-Week"] = week
+                offset += 1
                 continue
             cache_statuses.append(cache_status)
             if teacher_filter is not None:
                 timetable = {**timetable, "records": [r for r in timetable["records"]
                              if teacher_filter in (r.get("teacher") or "").casefold()]}
             timetables.append(timetable)
+            offset += 1
     if weekday_times:
         body = render_ics(school, grade_filter, class_filter, timetables, mode=mode, lesson_times=lesson_times, weekday_times=weekday_times)
     else:

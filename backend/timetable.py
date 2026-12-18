@@ -27,6 +27,10 @@ class TimetableWeekMismatchError(RuntimeError):
     pass
 
 
+class TimetableWeekRangeError(ValueError):
+    pass
+
+
 class TimetablePayloadError(RuntimeError):
     pass
 
@@ -131,8 +135,10 @@ def validate_timetable_week(week):
     today = datetime.now(timezone(timedelta(hours=9))).date()
     current = today - timedelta(days=today.weekday())
     offset = (start - current).days // 7
-    if start.weekday() != 0 or offset not in (0, 1):
+    if start.weekday() != 0:
         raise ValueError("현재 주 또는 다음 주의 월요일을 선택하세요")
+    if offset not in (0, 1):
+        raise TimetableWeekRangeError("현재 주 또는 다음 주의 월요일을 선택하세요")
     return offset
 
 
