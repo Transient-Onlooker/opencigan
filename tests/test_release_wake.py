@@ -1,10 +1,15 @@
 import os
 import socket
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from deploy.release_wake import COOLDOWN, COMMAND, WakeGate, accept_signal, peer_uid, start_watcher
+from deploy.release_wake import (
+    COOLDOWN, COMMAND, TIMER_CHECK, WATCH_CHECK, WakeGate,
+    accept_signal, peer_uid, signal, start_watcher,
+)
 
 
 class ReleaseWakeTests(unittest.TestCase):
@@ -31,15 +36,68 @@ class ReleaseWakeTests(unittest.TestCase):
 
     def test_failed_start_is_bounded_and_cannot_change_command(self):
         now = [100.0]
-        with patch("deploy.release_wake.subprocess.run", side_effect=subprocess.TimeoutExpired(COMMAND, 10)) as run:
+        results = [subprocess.CompletedProcess(TIMER_CHECK, 0),
+                   subprocess.CompletedProcess(WATCH_CHECK, 0, stdout="inactive\n"),
+                   subprocess.TimeoutExpired(COMMAND, 10)]
+        with patch("deploy.release_wake.subprocess.run", side_effect=results) as run:
             gate = WakeGate(2000, start_watcher, lambda: now[0])
             with self.assertLogs(level="WARNING"):
                 gate.request(2000)
                 gate.tick()
             gate.request(2000)
             gate.tick()
-            run.assert_called_once_with(COMMAND, check=True, timeout=10,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(run.call_args.args, (COMMAND,))
+
+    def test_cooldown_survives_restart(self):
+        now = [100.0]
+        start = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "cooldown"
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            gate.request(2000)
+            gate.tick()
+            gate = WakeGate(2000, start, lambda: now[0], state)
+            gate.request(2000)
+            gate.tick()
+            start.assert_called_once_with()
+            now[0] += COOLDOWN
+            gate.tick()
+            self.assertEqual(start.call_count, 2)
+
+    def test_busy_watcher_retains_one_followup(self):
+        now = [100.0]
+        start = Mock(side_effect=["busy", None])
+        gate = WakeGate(2000, start, lambda: now[0])
+        gate.request(2000)
+        gate.tick()
+        start.assert_called_once_with()
+        now[0] += COOLDOWN
+        gate.tick()
+        self.assertEqual(start.call_count, 2)
+        now[0] += COOLDOWN
+        gate.tick()
+        self.assertEqual(start.call_count, 2)
+
+    def test_stopped_timer_prevents_event_start(self):
+        with patch("deploy.release_wake.subprocess.run", return_value=subprocess.CompletedProcess(TIMER_CHECK, 3)) as run:
+            self.assertEqual(start_watcher(), "disabled")
+            self.assertEqual(run.call_args.args, (TIMER_CHECK,))
+            run.assert_called_once()
+
+    def test_active_watcher_does_not_start_again(self):
+        results = [subprocess.CompletedProcess(TIMER_CHECK, 0),
+                   subprocess.CompletedProcess(WATCH_CHECK, 0, stdout="activating\n")]
+        with patch("deploy.release_wake.subprocess.run", side_effect=results) as run:
+            self.assertEqual(start_watcher(), "busy")
+            self.assertEqual(run.call_count, 2)
+
+    def test_client_rejects_wrong_receiver(self):
+        with patch("deploy.release_wake.socket.socket") as factory, patch("deploy.release_wake.peer_uid", return_value=999):
+            connection = factory.return_value.__enter__.return_value
+            with self.assertRaisesRegex(RuntimeError, "Unexpected release check receiver"):
+                signal(2000)
+            connection.recv.assert_not_called()
 
     @unittest.skipUnless(hasattr(socket, "SO_PEERCRED"), "requires Linux peer credentials")
     def test_peer_identity_comes_from_kernel(self):
