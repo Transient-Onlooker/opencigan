@@ -116,7 +116,7 @@ test('encrypted settings can be restored on a second browser and deleted', async
     waitForRead = null;
     await menu.getByRole('button', {name:'설정', exact:true}).click();
     await expect(teachers(second)).toBeChecked();
-    await second.getByText('설정 백업·복원', {exact:true}).click();
+    await expect(second.getByLabel('복구 코드', {exact:true})).toHaveValue('');
     await second.getByLabel('복구 코드', {exact:true}).fill(code);
     await second.getByRole('button', {name:'저장된 설정 확인'}).click();
     await second.getByRole('button', {name:'이 기기에 불러오기'}).click();
