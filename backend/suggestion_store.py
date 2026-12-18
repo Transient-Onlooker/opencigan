@@ -167,6 +167,10 @@ class SuggestionStore:
         db.execute("PRAGMA busy_timeout=10000")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA foreign_keys=ON")
+        # Suggestions may contain user-supplied personal information. Do not
+        # leave deleted or overwritten payloads in the database's free space.
+        # WAL files and pre-existing backups have their own retention policy.
+        db.execute("PRAGMA secure_delete=ON")
         return db
 
     # -- Token hashing (mirrors webhook_store) -------------------------

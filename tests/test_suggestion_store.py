@@ -30,6 +30,27 @@ class SuggestionStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SuggestionStore(":memory:")
 
+    def test_deleted_suggestion_text_is_removed_from_checkpointed_database(self):
+        marker = "synthetic-deleted-description-" + "X" * 900
+        old_reply = "synthetic-old-review-reply-" + "Y" * 500
+        survivor = self.store.create("Keep this suggestion", "Unrelated synthetic text")
+        self.store.admin_update_public(survivor["id"], public_response=old_reply)
+        deleted = self.store.create("Delete this suggestion", marker)
+        with closing(self.store._connect()) as db:
+            self.assertEqual(db.execute("PRAGMA secure_delete").fetchone()[0], 1)
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.assertIn(marker.encode(), self.path.read_bytes())
+        self.assertIn(old_reply.encode(), self.path.read_bytes())
+
+        self.assertTrue(self.store.admin_delete(deleted["id"]))
+        self.store.admin_update_public(survivor["id"], public_response="Replacement reply")
+        with closing(self.store._connect()) as db:
+            self.assertEqual(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0], 0)
+        self.assertNotIn(marker.encode(), self.path.read_bytes())
+        self.assertNotIn(old_reply.encode(), self.path.read_bytes())
+        self.assertIsNone(self.store.get_own(deleted["id"], deleted["token"]))
+        self.assertEqual(self.store.get_own(survivor["id"], survivor["token"])["public_response"], "Replacement reply")
+
     def test_sqlite_backup_preserves_private_and_approved_state(self):
         pending = self.store.create("대기 중", "비공개 제안")
         approved = self.store.create("승인됨", "공개 제안")
