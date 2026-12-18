@@ -233,23 +233,61 @@ def _school_usage_access_log_store():
     return AccessLogStore(path, retention_days=days, read_only=True)
 
 
-def _school_name_mapping_path():
+def _school_name_mapping_candidate():
     configured = os.environ.get("OPENCIGAN_SCHOOL_MAPPING_DB", "").strip()
     if configured:
         if configured == ":memory:" or configured.startswith("file:"):
             return None
-        real_path = os.path.normcase(os.path.realpath(configured))
-        for key in ("OPENCIGAN_HISTORY_DB", "OPENCIGAN_ACCESS_LOG_DB", "OPENCIGAN_ANALYTICS_DB", "OPENCIGAN_SUGGESTION_DB"):
-            other = os.environ.get(key, "").strip()
-            if other and (real_path == os.path.normcase(os.path.realpath(other)) or
-                          (os.path.exists(configured) and os.path.exists(other) and os.path.samefile(configured, other))):
-                return None
         return configured
 
     access_log_path = os.environ.get("OPENCIGAN_ACCESS_LOG_DB", "").strip()
     if not access_log_path or access_log_path == ":memory:" or access_log_path.startswith("file:"):
         return None
     return access_log_path + ".school-names.sqlite3"
+
+
+def _private_database_conflicts(path, owner):
+    """Reject shared files before any protected store opens or reuses them."""
+    if path == ":memory:" or path.startswith("file:"):
+        return True
+    others = {
+        key: os.environ.get(key, "").strip()
+        for key in ("OPENCIGAN_HISTORY_DB", "OPENCIGAN_ACCESS_LOG_DB", "OPENCIGAN_ANALYTICS_DB",
+                    "OPENCIGAN_SUGGESTION_DB", "OPENCIGAN_CLOUD_SETTINGS_DB")
+    }
+    others["OPENCIGAN_SCHOOL_MAPPING_DB"] = _school_name_mapping_candidate()
+
+    def existing_stat(candidate):
+        try:
+            return os.stat(candidate)
+        except FileNotFoundError:
+            return None
+
+    try:
+        real_path = os.path.normcase(os.path.realpath(path))
+        metadata = existing_stat(path)
+        for key, other in others.items():
+            if key == owner or not other or other == ":memory:":
+                continue
+            # Persistent stores use plain file paths. Do not guess the target
+            # of an SQLite URI when checking isolation.
+            if other.startswith("file:"):
+                return True
+            if real_path == os.path.normcase(os.path.realpath(other)):
+                return True
+            other_metadata = existing_stat(other)
+            if metadata is not None and other_metadata is not None and os.path.samestat(metadata, other_metadata):
+                return True
+    except (OSError, ValueError):
+        return True
+    return False
+
+
+def _school_name_mapping_path():
+    path = _school_name_mapping_candidate()
+    if path is None or _private_database_conflicts(path, "OPENCIGAN_SCHOOL_MAPPING_DB"):
+        return None
+    return path
 
 
 def _school_name_store():
@@ -381,12 +419,8 @@ def _suggestion_store():
     path = os.environ.get("OPENCIGAN_SUGGESTION_DB", "").strip()
     if os.environ.get("OPENCIGAN_SUGGESTIONS_ENABLED") != "1" or not path:
         return None
-    real_path = os.path.normcase(os.path.realpath(path))
-    for key in ("OPENCIGAN_HISTORY_DB", "OPENCIGAN_ACCESS_LOG_DB", "OPENCIGAN_ANALYTICS_DB"):
-        other = os.environ.get(key, "").strip()
-        if other and (real_path == os.path.normcase(os.path.realpath(other)) or
-                      (os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other))):
-            return None
+    if _private_database_conflicts(path, "OPENCIGAN_SUGGESTION_DB"):
+        return None
     with _suggestion_lock:
         if _suggestion_instance is None or _suggestion_instance.path != path:
             from backend.suggestion_store import SuggestionStore
@@ -403,12 +437,8 @@ def _cloud_settings_store():
     path = os.environ.get('OPENCIGAN_CLOUD_SETTINGS_DB', '').strip()
     if os.environ.get('OPENCIGAN_CLOUD_SETTINGS_ENABLED') != '1' or not path:
         return None
-    real_path = os.path.normcase(os.path.realpath(path))
-    for key in ('OPENCIGAN_HISTORY_DB', 'OPENCIGAN_ACCESS_LOG_DB', 'OPENCIGAN_ANALYTICS_DB', 'OPENCIGAN_SUGGESTION_DB'):
-        other = os.environ.get(key, '').strip()
-        if other and (real_path == os.path.normcase(os.path.realpath(other)) or
-                      (os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other))):
-            return None
+    if _private_database_conflicts(path, "OPENCIGAN_CLOUD_SETTINGS_DB"):
+        return None
     with _cloud_settings_lock:
         if _cloud_settings_instance is None or _cloud_settings_instance.path != path:
             from backend.cloud_settings_store import CloudSettingsStore
