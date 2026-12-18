@@ -28,6 +28,8 @@
 
 관리자 API의 `refreshObservations`에서 `lastFailureKind`는 최근 갱신 실패의 예외 유형을 `timeout`, `http`, `network`, `provider_response`, `other`로 대략 구분합니다. 이후 갱신에 성공해도 최근 실패 시각과 함께 유지되며 프로세스 재시작 시 초기화됩니다. `provider_response`에는 일반적인 RuntimeError도 포함되므로 원본 서버의 잘못이라고 단정할 수 없습니다. 오류 메시지나 요청 내용은 포함하지 않습니다.
 
+같은 실패 기록의 `lastFailureDetail`은 원본 시작일·주차 불일치·응답 형식 오류를 구분하고, `lastFailureHttpStatus`는 확인된 HTTP 상태 코드만 표시합니다. `lastFailureFallback`으로 해당 실패에서 이전 데이터를 반환했는지 확인할 수 있습니다. 이후 갱신에 성공해도 마지막 실패의 정보는 유지됩니다. 상태 코드 미확인 시 `null`이며 이전 서버에서는 이 필드가 없을 수 있습니다.
+
 ## 서비스 응답과 원본 조회 구분
 
 | 관측 | 확인할 곳 |

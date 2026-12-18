@@ -251,6 +251,7 @@ class NEISTests(unittest.TestCase):
                 self.assertNotIn("secret", logs.output[0])
                 self.assertNotIn("private", logs.output[0])
                 self.assertEqual(cache.observations()["meals"]["lastFailureKind"], expected)
+                self.assertEqual(cache.observations()["meals"]["lastFailureHttpStatus"], 429 if isinstance(error, HTTPError) else None)
 
     def test_malformed_response_is_not_empty(self):
         payloads = [b"not json", b"[]", b"{}", response("schoolInfo", [{}]),

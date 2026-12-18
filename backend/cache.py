@@ -199,6 +199,10 @@ class Cache:
                 if isinstance(cause, NEISNetworkError):
                     failure_kind = cause.failure_kind if cause.failure_kind in ("network", "timeout", "http") else "network"
                     status = cause.http_status if type(cause.http_status) is int and 100 <= cause.http_status <= 599 else None
+                detail = ("source_date" if isinstance(exc, TimetableSourceDateError) else
+                          "week_mismatch" if isinstance(exc, TimetableWeekMismatchError) else
+                          "payload" if isinstance(exc, TimetablePayloadError) else "unspecified")
+                fallback = "stale" if previous_value is not None else "none"
                 with self.guard:
                     self._store(key, previous_value, previous_fetched_at, now + self.retry_delay)
                     if resource:
@@ -207,12 +211,11 @@ class Cache:
                                                                "result": "failure", "observedAt": observed_at,
                                                                "origin": refresh_origin,
                                                                "durationMs": max(0, round((now - started_at) * 1000)),
-                                                               "lastFailureAt": observed_at, "lastFailureKind": failure_kind}
-                detail = ("source_date" if isinstance(exc, TimetableSourceDateError) else
-                          "week_mismatch" if isinstance(exc, TimetableWeekMismatchError) else
-                          "payload" if isinstance(exc, TimetablePayloadError) else "unspecified")
+                                                               "lastFailureAt": observed_at, "lastFailureKind": failure_kind,
+                                                               "lastFailureDetail": detail, "lastFailureHttpStatus": status,
+                                                               "lastFailureFallback": fallback}
                 logger.warning("cache refresh failed resource=%s fallback=%s error_type=%s upstream_http_status=%s cause_type=%s failure_kind=%s detail=%s",
-                               resource or "other", "stale" if previous_value is not None else "none", type(exc).__name__, status, cause_type, failure_kind, detail)
+                               resource or "other", fallback, type(exc).__name__, status, cause_type, failure_kind, detail)
                 if previous_value is not None:
                     return output(self._stale(previous_value), "stale")
                 if self.retry_delay > 0:

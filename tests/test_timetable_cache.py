@@ -37,6 +37,11 @@ class TimetableTests(unittest.TestCase):
                 self.assertIn('detail=' + detail, logs.output[0])
                 self.assertNotIn('private school and token', logs.output[0])
                 self.assertEqual(cache.observations()['timetable']['lastFailureKind'], 'provider_response')
+                observation = cache.observations()['timetable']
+                self.assertEqual(observation['lastFailureDetail'], detail)
+                self.assertEqual(observation['lastFailureFallback'], 'none')
+                self.assertIsNone(observation['lastFailureHttpStatus'])
+                self.assertNotIn('private school and token', str(observation))
 
     def test_internal_original_fields_are_optional_and_do_not_change_public_contract(self):
         from types import SimpleNamespace
