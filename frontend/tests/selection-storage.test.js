@@ -196,13 +196,14 @@ test('selection restoration ignores fractional grades and malformed school ident
   assert.deepEqual(changes, [{ grade: 2 }, { classroom: 7 }]);
 });
 
-test('shared classroom requires fresh matching data and valid school grade', () => {
+test('shared classroom accepts available records and requires a valid school grade', () => {
   const data = { stale: false, records: [{ grade: 1, class: '3' }, { grade: 4, class: 3 }] };
   assert.equal(exports.validateSharedClass(data, false, 3, 1, 3), 'valid');
   assert.equal(exports.validateSharedClass(data, false, 3, 4, 3), 'missing');
   assert.equal(exports.validateSharedClass(data, false, 6, 1, 4), 'missing');
-  assert.equal(exports.validateSharedClass({ ...data, stale: true }, false, 3, 1, 3), 'unavailable');
-  assert.equal(exports.validateSharedClass(data, true, 3, 1, 3), 'unavailable');
+  assert.equal(exports.validateSharedClass({ ...data, stale: true }, false, 3, 1, 3), 'valid');
+  assert.equal(exports.validateSharedClass(data, true, 3, 1, 3), 'valid');
+  assert.equal(exports.validateSharedClass({ ...data, stale: true }, false, 3, 1, 4), 'missing');
   assert.equal(exports.validateSharedClass({ ...data, records: [] }, false, 3, 1, 3), 'unavailable');
   assert.equal(exports.validateSharedClass(null, false, 3, 1, 3), 'unavailable');
 });
@@ -215,7 +216,7 @@ test('shared selection commits only verified classes and otherwise returns the o
   assert.equal(committed.status, 'committed');
   assert.equal(committed.grade, 1);
   assert.equal(committed.classroom, 7);
-  for (const [table, fromDevice, reason] of [[data, true, 'unavailable'], [{ ...data, records: [{ grade: 1, class: 1 }] }, false, 'missing']]) {
+  for (const [table, fromDevice, reason] of [[{ ...data, records: [] }, true, 'unavailable'], [{ ...data, records: [{ grade: 1, class: 1 }] }, false, 'missing']]) {
     const result = exports.resolveSharedClass(pending, table, fromDevice, 3);
     assert.equal(result.status, 'rolled-back');
     assert.equal(result.reason, reason);
