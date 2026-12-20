@@ -285,11 +285,16 @@
     restoreCredentials();
     function storageChanged(event: StorageEvent) {
       if (event.key !== credentialKey && event.key !== null) return;
+      const matchesSelection = (entry: SavedCredential) => entry.id === authorId.trim() && entry.token === authorToken.trim();
+      const wasSaved = savedCredentials.some(matchesSelection);
       try {
         if (event.storageArea !== localStorage) return;
         savedCredentials = readCredentials(localStorage);
       } catch { return; }
-      if (authorId && !savedCredentials.some(entry => entry.id === authorId)) selectCredential('');
+      // Unrelated writes must not discard an unsaved receipt or manually
+      // entered lookup. Still remove a previously saved credential on deletion
+      // or replacement, including when only its token has changed.
+      if (wasSaved && !savedCredentials.some(matchesSelection)) selectCredential('');
       if (open && (!standalone || standaloneSection === 'mine')) void refreshOwn();
     }
     window.addEventListener('storage', storageChanged);

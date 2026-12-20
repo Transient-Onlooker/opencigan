@@ -154,7 +154,7 @@ test('a successful submission opens My submissions when localStorage rejects cre
   expect(submissions).toBe(1);
 });
 
-test('a successful submission opens My submissions when the browser already holds 20 lookup credentials', async ({ page }) => {
+test('a full browser retains an unsaved receipt across changes in another tab', async ({ page, context }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
   await page.addInitScript(({ key, count }) => {
     const credentials = Array.from({ length: count }, (_, index) => ({
@@ -180,4 +180,30 @@ test('a successful submission opens My submissions when the browser already hold
 
   await expectUnstoredSubmissionToBeShown(page);
   expect(submissions).toBe(1);
+  const other = await context.newPage();
+  await other.route('**/api/v1/**', route => route.fulfill({ json: { suggestions: [], nextCursor: null } }));
+  try {
+    await other.goto('/suggestions.html');
+    await other.evaluate(key => {
+      const entries = JSON.parse(localStorage.getItem(key));
+      entries.shift();
+      localStorage.setItem(key, JSON.stringify(entries));
+    }, credentialsKey);
+    const saved = page.getByLabel('이 브라우저에 보관한 제보');
+    await expect(saved.locator('option')).toHaveCount(20);
+    await expect(page.getByLabel('제보 ID', { exact: true })).toHaveValue(suggestionId);
+    await expect(page.getByLabel('조회 토큰', { exact: true })).toHaveValue(lookupToken);
+    await expect(page.getByRole('button', { name: 'ID와 토큰 복사' })).toBeEnabled();
+
+    // An actual removal of the selected saved item must still clear it.
+    const storedId = String(1).padStart(24, '0');
+    await saved.selectOption(storedId);
+    await expect(page.getByLabel('제보 ID', { exact: true })).toHaveValue(storedId);
+    await other.evaluate(({ key, id }) => {
+      const entries = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify(entries.filter(entry => entry.id !== id)));
+    }, { key: credentialsKey, id: storedId });
+    await expect(page.getByLabel('제보 ID', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('조회 토큰', { exact: true })).toHaveValue('');
+  } finally { await other.close(); }
 });
