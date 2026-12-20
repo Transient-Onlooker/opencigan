@@ -155,6 +155,7 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
       issueInput.setAttribute('aria-label', `${item.title} 공개 이슈 주소`);
       issueLabel.append(issueInput);
       const listingLabel = doc.createElement('label');
+      listingLabel.className = 'admin-checkbox-label';
       const listingInput = doc.createElement('input');
       listingInput.type = 'checkbox';
       listingInput.checked = listingDrafts.get(item.id) ?? item.public_listing_enabled === 1;

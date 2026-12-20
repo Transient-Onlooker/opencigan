@@ -545,7 +545,7 @@ test('switching menus discards a delayed school usage response', async ({ page }
 });
 
 test('suggestion actions require confirmation and report failed writes', async ({ page }) => {
-  const item = { id: 'a'.repeat(24), title: '제안', description: '내용', context: null, status: 'pending', created_at: '2026-11-27', reviewed_at: null, merged_into: null, reviewer_note: null };
+  const item = { id: 'a'.repeat(24), title: '제안', description: '내용', context: null, status: 'pending', created_at: '2026-11-27', reviewed_at: null, merged_into: null, reviewer_note: null, public_listing_enabled: 0 };
   let writes = 0;
   await page.route('**/api/v1/admin/analytics?**', (route) => route.fulfill({ json: { visitors: 0, sessions: 0, pageViews: 0, apiRequests: 0, apiErrorRate: 0, apiAverageMs: 0, droppedApiEvents: 0, daily: [], routes: [] } }));
   await page.route(/\/api\/v1\/admin\/suggestions(?:[/?].*)?$/, (route) => {
@@ -560,6 +560,18 @@ test('suggestion actions require confirmation and report failed writes', async (
   await page.getByRole('button', { name: '잠금 해제' }).click();
   await page.getByRole('button', { name: '기능 제안' }).click();
   await expect(page.getByRole('heading', { name: '제안', exact: true })).toBeVisible();
+  const listing = page.getByRole('checkbox', { name: '승인된 제안 목록에 답변과 이슈 표시' });
+  await expect(listing).toHaveCSS('width', '18px');
+  await expect(listing).toHaveCSS('height', '18px');
+  const label = listing.locator('..');
+  await expect(label).toHaveCSS('display', 'flex');
+  expect((await label.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await label.getByText('승인된 제안 목록에 답변과 이슈 표시').click();
+  await expect(listing).toBeChecked();
+  await listing.focus();
+  await listing.press('Space');
+  await expect(listing).not.toBeChecked();
+  expect(writes).toBe(0);
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: '삭제', exact: true }).click();
   expect(writes).toBe(0);
