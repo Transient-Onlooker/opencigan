@@ -2133,7 +2133,7 @@ test('stale timetable does not offer source lesson start suggestions', async ({ 
     ...timetable, stale: true, sourceLessonStarts: { '1': '09:00' },
   } }));
   await page.goto('/' + sharedHash(1));
-  await expect(page.locator('#class-error')).toContainText('시간표 데이터가 없어 공유 링크의 학년·반을 확인하지 못했어요.');
+  await expect(page.locator('#timetable-panel').getByRole('table')).toContainText('과목1');
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await page.getByText('학교 교시 시각 설정', { exact: true }).click();
   await expect(page.getByLabel('원본 교시 시작 시각')).toHaveCount(0);

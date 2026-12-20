@@ -42,9 +42,9 @@ export function verifiedSharedSchool(shared: School, results: School[], stale: b
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function validateSharedClass(timetable: TimetableResponse | null, fromDevice: boolean, maxGrade: number, grade: number, classroom: number): 'valid' | 'missing' | 'unavailable' {
+export function validateSharedClass(timetable: TimetableResponse | null, _fromDevice: boolean, maxGrade: number, grade: number, classroom: number): 'valid' | 'missing' | 'unavailable' {
   const records: TimetableRecord[] = timetable?.records ?? [];
-  if (!timetable || timetable.stale || fromDevice || !records.length) return 'unavailable';
+  if (!timetable || !records.length) return 'unavailable';
   if (grade < 1 || grade > maxGrade || !records.some((record) => Number(record.grade) === grade && Number(record.class) === classroom)) return 'missing';
   return 'valid';
 }

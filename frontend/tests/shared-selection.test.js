@@ -169,7 +169,7 @@ test('공유 시간표 검증 중 주차를 바꾸면 검증을 즉시 취소한
   cleanup();
 });
 
-for (const outcome of ['network', 'stale', 'empty', 'missing']) {
+for (const outcome of ['network', 'empty', 'missing']) {
   test(`공유 시간표 ${outcome} 이후 이전 선택과 오프라인 캐시를 보존한다`, async () => {
     const { app, search, requests, store, cleanup } = setup();
     requests[0].resolve(data(savedSchool));
@@ -177,7 +177,7 @@ for (const outcome of ['network', 'stale', 'empty', 'missing']) {
     search.resolve({ schools: [sharedSchool], stale: false });
     await flush();
     if (outcome === 'network') requests[1].reject(new Error('network failed'));
-    else requests[1].resolve(data(sharedSchool, outcome === 'empty' ? [] : [{ grade: 1, class: outcome === 'missing' ? 1 : 7 }], outcome === 'stale'));
+    else requests[1].resolve(data(sharedSchool, outcome === 'empty' ? [] : [{ grade: 1, class: 1 }]));
     await flush();
     assert.equal(app.state().school.id, savedSchool.id);
     assert.equal(app.state().timetable.schoolId, savedSchool.id);
@@ -192,6 +192,22 @@ for (const outcome of ['network', 'stale', 'empty', 'missing']) {
     cleanup();
   });
 }
+
+test('a shared class can use a stale timetable with matching records', async () => {
+  const { app, search, requests, store, cleanup } = setup();
+  requests[0].resolve(data(savedSchool));
+  await flush();
+  search.resolve({ schools: [sharedSchool], stale: false });
+  await flush();
+  requests[1].resolve(data(sharedSchool, [{ grade: 1, class: 7 }], true));
+  await flush();
+  assert.equal(app.state().school.id, sharedSchool.id);
+  assert.equal(app.state().classroom, 7);
+  assert.equal(app.state().timetable.stale, true);
+  assert.equal(app.state().classError, false);
+  assert.equal(store.get('opensigan-class'), '7');
+  cleanup();
+});
 
 test('공유 학교에 없는 학급은 선택기를 열고 저장하지 않으며 직접 고칠 수 있다', async () => {
   const { app, search, requests, store, cleanup } = setup({ fallback: null });
