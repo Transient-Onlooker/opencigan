@@ -135,6 +135,8 @@ for (const [fragment, explanation] of [
     });
     await page.goto('/' + fragment);
     await expect(page.getByRole('status').filter({ hasText: explanation })).toBeVisible();
+    await page.evaluate(() => { location.hash = 'school=12345%3AExample&grade=9&class=1'; });
+    await expect(page.getByRole('status').filter({ hasText: '공유 링크의 정보가 올바르지 않아요.' })).toBeVisible();
     await expect(page.locator('#timetable-panel').getByText('저장된 수업')).toBeVisible();
     expect(await page.evaluate(() => [localStorage.getItem('opensigan-grade'), localStorage.getItem('opensigan-class')])).toEqual(['2', '3']);
   });
