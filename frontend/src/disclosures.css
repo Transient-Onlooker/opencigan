@@ -1,0 +1,14 @@
+:is(.app-shell #settings-panel details, .suggestions, .suggestions details) > summary{position:relative;display:block;list-style:none;padding-inline-end:24px}
+:is(.app-shell #settings-panel details, .suggestions, .suggestions details) > summary::-webkit-details-marker{display:none}
+:is(.app-shell #settings-panel details, .suggestions, .suggestions details) > summary::after{content:"";position:absolute;inset-inline-end:6px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-65%) rotate(-45deg);transition:transform var(--motion-duration) var(--motion-easing);pointer-events:none}
+:is(.app-shell #settings-panel details, .suggestions, .suggestions details)[open] > summary::after{transform:translateY(-35%) rotate(45deg)}
+@supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  :is(.app-shell #settings-panel details, .suggestions, .suggestions details){interpolate-size:allow-keywords}
+  :is(.app-shell #settings-panel details, .suggestions, .suggestions details)::details-content{height:0;overflow:clip;content-visibility:hidden;transition:height var(--motion-duration) var(--motion-easing),content-visibility var(--motion-duration) allow-discrete,opacity var(--motion-duration) var(--motion-easing)}
+  :is(.app-shell #settings-panel details, .suggestions, .suggestions details)[open]::details-content{height:auto;content-visibility:visible;opacity:1}
+  :is(.app-shell #settings-panel details, .suggestions, .suggestions details):not([open])::details-content{opacity:0}
+  :is(.app-shell.motion-off, [data-motion=off]) :is(#settings-panel details,.suggestions,.suggestions details)::details-content{transition:none}
+  @media(prefers-reduced-motion:reduce){
+    :is(.app-shell #settings-panel details, .suggestions, .suggestions details)::details-content{transition:none}
+  }
+}

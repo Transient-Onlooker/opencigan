@@ -35,6 +35,28 @@ function mockSuggestionsApi(page, requests) {
   });
 }
 
+test('suggestion disclosures support keyboard and reduced motion', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are disabled.');
+  await mockSuggestionsApi(page, []);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/suggestions.html');
+  await page.locator('.suggestion-sections button').last().click();
+  const indicators = page.locator('.suggestions summary');
+  await expect(indicators).toHaveCount(2);
+  for (const summary of [indicators.last(), indicators.first()]) {
+    await expect(summary).toBeVisible();
+    const arrow = () => summary.evaluate(el => getComputedStyle(el, '::after').transform);
+    const before = await arrow();
+    expect(before).not.toBe('none');
+    expect(await summary.evaluate(el => getComputedStyle(el, '::after').transitionDuration)).toBe('0s');
+    await summary.press('Enter');
+    await expect.poll(arrow).not.toBe(before);
+    await summary.press('Space');
+    await expect.poll(arrow).toBe(before);
+    await expect(summary).toBeFocused();
+  }
+});
+
 test('settings link opens the standalone page with public suggestions selected by default', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
   await seedSavedSuggestion(page);
