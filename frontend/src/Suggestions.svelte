@@ -439,6 +439,7 @@
   .suggestion-sections button{flex:1;border:0}
   .suggestion-sections button+button{border-left:1px solid var(--line)}
   .suggestion-sections button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+  .suggestion-sections button:focus-visible{position:relative;z-index:1}
   .lookup-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
   .notice{padding:8px;border:1px solid var(--line)}
   .own-status{margin-top:14px;padding:12px;border:1px solid var(--line);overflow-wrap:anywhere}
