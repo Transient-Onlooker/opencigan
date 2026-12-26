@@ -57,6 +57,21 @@ test('suggestion disclosures support keyboard and reduced motion', async ({ page
   }
 });
 
+test('standalone suggestion navigation has a touch target and visible keyboard focus', async ({ page }) => {
+  test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are disabled.');
+  await mockSuggestionsApi(page, []);
+  await page.goto('/suggestions.html');
+  const back = page.getByRole('link', { name: /설정으로 돌아가기/ });
+  expect((await back.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await back.focus();
+  await expect(back).toBeFocused();
+  expect(await back.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+  const selected = page.getByRole('button', { name: '공개 제안' });
+  await selected.focus();
+  await expect(selected).toBeFocused();
+  expect(await selected.evaluate(el => getComputedStyle(el).zIndex)).toBe('1');
+});
+
 test('settings link opens the standalone page with public suggestions selected by default', async ({ page }) => {
   test.skip(process.env.VITE_SUGGESTIONS_ENABLED === '0', 'Suggestions are explicitly disabled in this build.');
   await seedSavedSuggestion(page);
