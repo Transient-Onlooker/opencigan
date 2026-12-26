@@ -2,6 +2,7 @@ import { mount } from 'svelte';
 import SuggestionsPage from './SuggestionsPage.svelte';
 import './standalone-theme';
 import './suggestions-page.css';
+import './disclosures.css';
 
 function applyMotionPreference() {
   try { document.documentElement.dataset.motion = localStorage.getItem('opensigan-animations') === 'off' ? 'off' : 'on'; }
