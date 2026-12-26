@@ -1014,9 +1014,19 @@
       }
     };
     const onFocus = () => refreshCalendar();
+    const showInvalidLink = (result: Extract<ReturnType<typeof inspectSharedClass>, { status: 'invalid' }>) => {
+      const reason = result.reason === 'encoding' ? '인코딩이 올바르지 않아요.' : result.reason === 'fields' ? '필수 정보가 빠졌거나 중복됐어요.' : '정보가 올바르지 않아요.';
+      sharedClassState = `공유 링크의 ${reason} ${school ? '기존 학교와 학급 설정을 유지했어요.' : '학교와 학급을 직접 선택해 주세요.'}`;
+    };
     const onHashChange = async () => {
       const result = inspectSharedClass(window.location.hash);
-      if (result.status !== 'valid') return;
+      if (result.status === 'absent') return;
+      if (result.status === 'invalid') {
+        cancelSharedSelection();
+        showInvalidLink(result);
+        return;
+      }
+      sharedClassState = '';
       const navigation = getNavigationFromHistory(current);
       if (navigation?.school?.id === result.value.school.id && navigation.grade === result.value.grade && navigation.classroom === result.value.classroom) return;
       const sequence = ++navigationApplySequence;
@@ -1083,10 +1093,7 @@
       replaceCurrentNavigation();
       navigationReady = true;
     }
-    if (sharedResult.status === 'invalid') {
-      const reason = sharedResult.reason === 'encoding' ? '인코딩이 올바르지 않아요.' : sharedResult.reason === 'fields' ? '필수 정보가 빠졌거나 중복됐어요.' : '정보가 올바르지 않아요.';
-      sharedClassState = `공유 링크의 ${reason} ${school ? '기존 학교와 학급 설정을 유지했어요.' : '학교와 학급을 직접 선택해 주세요.'}`;
-    }
+    if (sharedResult.status === 'invalid') showInvalidLink(sharedResult);
     const stopNavigation = typeof window.history?.replaceState === 'function'
       ? subscribeNavigation(current, applyNavigation) : () => {};
     return () => {
