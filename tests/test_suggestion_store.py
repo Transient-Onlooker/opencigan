@@ -30,6 +30,28 @@ class SuggestionStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SuggestionStore(":memory:")
 
+    def test_submission_retry_requires_matching_credentials_and_content(self):
+        credentials = {"identifier": "a" * 24, "token": "b" * 43}
+        first = self.store.create("title", "description", **credentials)
+        self.assertEqual(first, self.store.create("title", "description", **credentials))
+        with self.assertRaises(ValueError):
+            self.store.create("title", "description", identifier="a" * 24, token="c" * 43)
+        with self.assertRaises(ValueError):
+            self.store.create("title", "changed", **credentials)
+        with self.assertRaises(SuggestionDuplicateError):
+            self.store.create("title", "description")
+        with closing(self.store._connect()) as db:
+            self.assertNotEqual(db.execute("SELECT token_hash FROM suggestions").fetchone()[0], credentials["token"])
+
+    def test_admin_cursor_survives_boundary_deletion(self):
+        old = self.store.create("old", "old description", now=1700000000)["id"]
+        boundary = self.store.create("boundary", "boundary description", now=1700000100)["id"]
+        self.store.create("new", "new description", now=1700000200)
+        page = self.store.admin_list(limit=2)
+        self.assertEqual(page["suggestions"][-1]["id"], boundary)
+        self.store.admin_delete(boundary)
+        self.assertEqual([row["id"] for row in self.store.admin_list(cursor=page["nextCursor"])["suggestions"]], [old])
+
     def test_deleted_suggestion_text_is_removed_from_checkpointed_database(self):
         marker = "synthetic-deleted-description-" + "X" * 900
         old_reply = "synthetic-old-review-reply-" + "Y" * 500

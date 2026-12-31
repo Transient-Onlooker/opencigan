@@ -118,7 +118,7 @@ def suggestion_api(
                             "code": "invalid_request",
                         },
                     )
-                allowed_keys = {"title", "description", "context"}
+                allowed_keys = {"title", "description", "context", "id", "token"}
                 if not set(payload).issubset(allowed_keys) or "title" not in payload or "description" not in payload:
                     return respond(
                         400,
@@ -127,10 +127,13 @@ def suggestion_api(
                             "code": "invalid_request",
                         },
                     )
+                if ("id" in payload) != ("token" in payload) or ("id" in payload and (payload["id"] is None or payload["token"] is None)):
+                    raise ValueError("invalid submission credentials")
                 res = store.create(
                     payload.get("title"),
                     payload.get("description"),
                     payload.get("context"),
+                    identifier=payload.get("id"), token=payload.get("token"),
                 )
                 return respond(201, res)
 
@@ -270,7 +273,7 @@ def suggestion_api(
                     },
                 )
 
-            if raw_cursor is not None and (not raw_cursor.isascii() or not raw_cursor.isdigit() or len(raw_cursor) > 19 or not 1 <= int(raw_cursor) <= 9223372036854775807):
+            if raw_cursor is not None and len(raw_cursor) > 64:
                 return respond(
                     400,
                     {

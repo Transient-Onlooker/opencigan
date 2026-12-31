@@ -1,4 +1,10 @@
-import type { Meal } from '../index.ts';
+import type { Meal, OpensiganClient } from '../index.ts';
+
+type NeisResult = Awaited<ReturnType<OpensiganClient['searchNeisSchools']>>;
+const missingDetails: NeisResult = {
+  schools: [{ id: 'B10:1234567', name: 'Example', region: null, address: null }],
+  stale: false,
+};
 
 const withoutOptionalFields: Meal = {
   date: '2026-11-16',

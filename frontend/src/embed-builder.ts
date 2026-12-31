@@ -1,7 +1,7 @@
 import './embed.css';
 import './standalone-theme';
 import { searchSchools, getTimetable, type School, type TimetableRecord } from './api';
-import { currentKoreaDate, monday } from './date';
+import { addDays, currentKoreaDate, monday } from './date';
 import { readLocale, saveLocale, type Locale } from './locale';
 
 export function sanitizeDimension(val: string, fallback: string): string {
@@ -161,7 +161,7 @@ function updateCodeAndPreview() {
   copyBtn.disabled = false;
 }
 
-async function onSelectSchool(school: School) {
+async function onSelectSchool(school: School, preserveClass = false) {
   searchGeneration++;
   searchController?.abort();
   timetableController?.abort();
@@ -178,6 +178,8 @@ async function onSelectSchool(school: School) {
   const gradeSelect = document.querySelector<HTMLSelectElement>('#grade-select')!;
   const classSelect = document.querySelector<HTMLSelectElement>('#class-select')!;
 
+  const previousGrade = preserveClass ? Number(gradeSelect.value) : 0;
+  const previousClass = preserveClass ? Number(classSelect.value) : 0;
   searchInput.hidden = true;
   searchResults.hidden = true;
   selectedBox.hidden = false;
@@ -194,7 +196,8 @@ async function onSelectSchool(school: School) {
   try {
     const today = currentKoreaDate(new Date());
     const thisMonday = monday(today);
-    const res = await getTimetable(school.id, thisMonday, controller.signal);
+    const next = document.querySelector<HTMLSelectElement>('#week-select')!.value === 'next';
+    const res = await getTimetable(school.id, next ? addDays(thisMonday, 7) : thisMonday, controller.signal);
     if (generation !== schoolGeneration || selectedSchool !== school) return;
     cachedRecords = res.records;
     const grades = Array.from(new Set(cachedRecords
@@ -203,8 +206,14 @@ async function onSelectSchool(school: School) {
       .sort((a, b) => a - b);
     gradeSelect.disabled = grades.length === 0;
     gradeSelect.replaceChildren(new Option(text('선택', 'Select'), ''), ...grades.map((grade) => new Option(text(grade + '학년', `Grade ${grade}`), String(grade))));
-    gradeSelect.value = grades.length > 0 ? String(grades[0]) : '';
-    if (grades.length > 0) populateClasses(grades[0]);
+    const grade = grades.includes(previousGrade) ? previousGrade : grades[0];
+    gradeSelect.value = grade ? String(grade) : '';
+    if (grade) {
+      populateClasses(grade);
+      if (grade === previousGrade && extractAvailableClasses(cachedRecords, grade).includes(previousClass)) {
+        classSelect.value = String(previousClass);
+      }
+    }
   } catch (e) {
     if (generation !== schoolGeneration) return;
     alert(pageLocale === 'en' ? 'Unable to load timetable data. Please try again.' : '시간표 데이터를 가져오지 못했습니다: ' + (e instanceof Error ? e.message : String(e)));
@@ -327,7 +336,9 @@ function setupEventListeners() {
   });
 
   classSelect.addEventListener('change', updateCodeAndPreview);
-  weekSelect.addEventListener('change', updateCodeAndPreview);
+  weekSelect.addEventListener('change', () => {
+    if (selectedSchool) void onSelectSchool(selectedSchool, true);
+  });
   themeSelect.addEventListener('change', updateCodeAndPreview);
   document.querySelector<HTMLSelectElement>('#language-select')!.addEventListener('change', updateCodeAndPreview);
   widthInput.addEventListener('input', updateCodeAndPreview);

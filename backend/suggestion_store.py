@@ -184,7 +184,7 @@ class SuggestionStore:
 
     # -- Anonymous submission ------------------------------------------
 
-    def create(self, title, description, context=None, *, now=None):
+    def create(self, title, description, context=None, *, now=None, identifier=None, token=None):
         """Accept a new suggestion and return {id, token}.
 
         Raises SuggestionDuplicateError if the same content fingerprint
@@ -200,8 +200,13 @@ class SuggestionStore:
         )
 
         fp = _fingerprint(clean_title, clean_desc)
-        identifier = secrets.token_urlsafe(18)
-        token = secrets.token_urlsafe(32)
+        if identifier is None and token is None:
+            identifier = secrets.token_urlsafe(18)
+            token = secrets.token_urlsafe(32)
+        elif (not isinstance(identifier, str)
+              or not re.fullmatch(r"[A-Za-z0-9_-]{24}", identifier)
+              or not self._token_hash(token)):
+            raise ValueError("invalid submission credentials")
         ts = now if now is not None else time.time()
         created_at = datetime.fromtimestamp(ts, tz=KST).isoformat()
         dedup_cutoff = datetime.fromtimestamp(
@@ -211,6 +216,17 @@ class SuggestionStore:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
+                existing = db.execute(
+                    "SELECT token_hash, title, description, context FROM suggestions WHERE id=?",
+                    (identifier,),
+                ).fetchone()
+                if existing:
+                    if (secrets.compare_digest(existing["token_hash"], self._token_hash(token))
+                            and (existing["title"], existing["description"], existing["context"])
+                            == (clean_title, clean_desc, clean_ctx)):
+                        db.execute("COMMIT")
+                        return {"id": identifier, "token": token}
+                    raise ValueError("submission credentials already used")
                 total = db.execute(
                     "SELECT COUNT(*) FROM suggestions"
                 ).fetchone()[0]
@@ -308,9 +324,18 @@ class SuggestionStore:
             raise ValueError("invalid status filter")
         if not isinstance(limit, int) or limit < 1 or limit > 100:
             raise ValueError("limit must be 1-100")
+        boundary = None
         if cursor is not None:
-            if not isinstance(cursor, str) or not cursor.isdigit():
+            if not isinstance(cursor, str):
                 raise ValueError("invalid cursor")
+            if re.fullmatch(r"[0-9]{1,19}", cursor) and 1 <= int(cursor) <= 9223372036854775807:
+                boundary = (None, int(cursor))
+            else:
+                match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)\|([0-9]{1,19})", cursor)
+                if not match or not 1 <= int(match.group(2)) <= 9223372036854775807:
+                    raise ValueError("invalid cursor")
+                datetime.fromisoformat(match.group(1))
+                boundary = (match.group(1), int(match.group(2)))
 
         with closing(self._connect()) as db:
             conditions = []
@@ -318,10 +343,14 @@ class SuggestionStore:
             if status:
                 conditions.append("status=?")
                 params.append(status)
-            if cursor:
-                conditions.append("(substr(created_at, 1, length(created_at) - 6), rowid) < "
-                                  "(SELECT substr(created_at, 1, length(created_at) - 6), rowid FROM suggestions WHERE rowid=?)")
-                params.append(int(cursor))
+            if boundary:
+                if boundary[0] is None:
+                    conditions.append("(substr(created_at, 1, length(created_at) - 6), rowid) < "
+                                      "(SELECT substr(created_at, 1, length(created_at) - 6), rowid FROM suggestions WHERE rowid=?)")
+                    params.append(boundary[1])
+                else:
+                    conditions.append("(substr(created_at, 1, length(created_at) - 6), rowid) < (?, ?)")
+                    params.extend(boundary)
             where = (
                 ("WHERE " + " AND ".join(conditions)) if conditions else ""
             )
@@ -341,7 +370,7 @@ class SuggestionStore:
         for item in items:
             item.pop("rowid", None)
         next_cursor = (
-            str(rows[-1]["rowid"]) if has_more and rows else None
+            f'{rows[-1]["created_at"][:-6]}|{rows[-1]["rowid"]}' if has_more and rows else None
         )
         return {"suggestions": items, "nextCursor": next_cursor}
 

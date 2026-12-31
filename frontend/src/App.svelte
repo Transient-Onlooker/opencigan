@@ -302,7 +302,7 @@
   function downloadSettingsBackup(classOnly = false) {
     if (!school) return;
     const scope = classOnly ? { grade: Number(grade), classroom: Number(classroom) } : undefined;
-    const contents = createSettingsBackup(school.id, classOnly ? displaySettings : schoolDisplaySettings, lessonTimes, scope, weekdayLessonTimes);
+    const contents = createSettingsBackup(school.id, classOnly ? displaySettings : schoolDisplaySettings, lessonTimes, scope, weekdayLessonTimes, { enabled: sourceLessonAutoEnabled, applied: sourceLessonApplied, previous: sourceLessonPrevious });
     const url = URL.createObjectURL(new Blob([contents], { type: 'application/json;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -316,7 +316,7 @@
   function cloudSettingsBackup() {
     if (!school) throw new Error('학교를 먼저 선택해 주세요.');
     if (classError || !Number.isInteger(Number(grade)) || !Number.isInteger(Number(classroom)) || Number(grade) < 1 || Number(grade) > 6 || Number(classroom) < 1 || Number(classroom) > 99) throw new Error('학년과 반을 확인해 주세요.');
-    const schoolBackup = JSON.parse(createSettingsBackup(school.id, schoolDisplaySettings, lessonTimes, undefined, weekdayLessonTimes));
+    const schoolBackup = JSON.parse(createSettingsBackup(school.id, schoolDisplaySettings, lessonTimes, undefined, weekdayLessonTimes, { enabled: sourceLessonAutoEnabled, applied: sourceLessonApplied, previous: sourceLessonPrevious }));
     const classBackup = useClassDisplay && !classError
       ? JSON.parse(createSettingsBackup(school.id, displaySettings, lessonTimes, { grade: Number(grade), classroom: Number(classroom) })) : null;
     return JSON.stringify({ format: 'opencigan-cloud-settings', version: 2, school: schoolBackup, classScope: { grade: Number(grade), classroom: Number(classroom) }, class: classBackup });
@@ -355,6 +355,16 @@
       { display: backup.displaySettings, times: backup.lessonTimes, weekdays, classDisplay: restoreClass ? classBackup?.displaySettings ?? null : currentClass },
     );
   }
+  function restoredSourcePreference(times: LessonTimes, saved?: { enabled: boolean; applied: Record<string, string>; previous: LessonTimes }) {
+    const source = saved ?? { enabled: sourceLessonAutoEnabled, applied: sourceLessonApplied, previous: sourceLessonPrevious };
+    const applied = Object.fromEntries(Object.entries(source.applied).filter(([period, start]) => {
+      const restored = times[Number(period)];
+      const current = lessonTimes[Number(period)];
+      return restored?.start === start && (saved || restored.end === current?.end && restored.start === current.start);
+    }));
+    const previous = Object.fromEntries(Object.entries(source.previous).filter(([period]) => period in applied));
+    return { enabled: saved?.enabled ?? sourceLessonAutoEnabled, applied, previous };
+  }
   function applyCloudSettingsBackup(text: string) {
     if (!school) throw new Error('학교를 먼저 선택해 주세요.');
     const schoolId = school.id;
@@ -362,17 +372,19 @@
     const restoredWeekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? {}, backup.lessonTimes);
     if (!restoredWeekdays) throw new Error('교시 시각이 올바르지 않아요.');
     const classKey = classDisplayKey;
+    const preference = restoredSourcePreference(backup.lessonTimes, backup.sourceLessonPreference);
     saveCloudSettingsBackup(localStorage, schoolId, backup.displaySettings, backup.lessonTimes, restoredWeekdays,
-      { enabled: sourceLessonAutoEnabled, applied: {}, previous: {} }, restoreClass ? { key: classKey, display: classBackup?.displaySettings ?? null } : undefined);
+      preference, restoreClass ? { key: classKey, display: classBackup?.displaySettings ?? null } : undefined);
     schoolDisplayPreferences.markSaved(schoolId);
     if (restoreClass) classDisplayPreferences.markRestored(classKey, classBackup?.displaySettings ?? null);
     schoolDisplaySettings = backup.displaySettings;
     lessonTimes = backup.lessonTimes;
-    sourceLessonApplied = {}; sourceLessonPrevious = {};
+    sourceLessonAutoEnabled = preference.enabled; sourceLessonApplied = preference.applied; sourceLessonPrevious = preference.previous;
     weekdayLessonTimes = restoredWeekdays;
     weekdayTimeDrafts = { ...weekdayLessonTimes }; lessonTimeDrafts = { ...backup.lessonTimes };
     loadClassDisplay(classKey, schoolDisplaySettings);
     lessonTimeState = '';
+    subscriptionUrl = ''; subscriptionPanelOpen = false; subscriptionTimesConsent = false;
   }
   async function importSettingsFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -396,17 +408,20 @@
       }
       const restoredWeekdays = parseWeekdayLessonTimes(backup.weekdayLessonTimes ?? weekdayLessonTimes, backup.lessonTimes);
       if (!restoredWeekdays) throw new Error('기존 요일별 시각이 백업의 공통 시각과 겹쳐 복원하지 않았어요.');
+      const preference = restoredSourcePreference(backup.lessonTimes, backup.sourceLessonPreference);
       saveSchoolSettingsBackup(localStorage, schoolId, backup.displaySettings, backup.lessonTimes, restoredWeekdays,
-        { enabled: sourceLessonAutoEnabled, applied: {}, previous: {} });
+        preference);
       schoolDisplayPreferences.markSaved(schoolId);
       schoolDisplaySettings = backup.displaySettings;
       lessonTimes = backup.lessonTimes;
-      sourceLessonApplied = {};
-      sourceLessonPrevious = {};
+      sourceLessonAutoEnabled = preference.enabled;
+      sourceLessonApplied = preference.applied;
+      sourceLessonPrevious = preference.previous;
       weekdayLessonTimes = restoredWeekdays;
       weekdayTimeDrafts = { ...weekdayLessonTimes };
       lessonTimeDrafts = { ...backup.lessonTimes };
       lessonTimeState = '';
+      subscriptionUrl = ''; subscriptionPanelOpen = false; subscriptionTimesConsent = false;
       settingsBackupState = '현재 학교의 설정을 복원했어요.';
     } catch (error) {
       settingsBackupState = errorText(error);
@@ -726,6 +741,16 @@
       if (!mealLoading && Date.now() >= mealsRefreshAt) loadMeals(true);
     }
   }
+  let lastOnlineRetry = -Infinity;
+  function retryAfterOnline() {
+    const now = Date.now();
+    if ((!tableState || tableLoading) && (!mealState || mealLoading)) return;
+    if (now - lastOnlineRetry < 30_000) return;
+    lastOnlineRetry = now;
+    if (tableState && !tableLoading) timetableSession.update({ refreshAt: 0 });
+    if (mealState && !mealLoading) mealSession.update({ refreshAt: 0 });
+    refreshCalendar();
+  }
   function changeWeek(delta: number) {
     timetableDateError = '';
     refreshCalendar(false); const next = addDays(week, delta * 7);
@@ -758,6 +783,7 @@
     const needsTimetable = targetWeek !== week || timetable?.weekStart !== targetWeek;
     if (targetWeek !== week) cancelSharedSelection();
     view = 'timetable'; timetableView = 'today'; selectionState.update({ week: targetWeek }); selectedDay = value;
+    void tick().then(() => document.getElementById('calendar')?.focus());
     mealDate = value; mealDateDraft = value; dateError = '';
     if (needsTimetable) {
       tableRefreshState = ''; teacherQuery = '';
@@ -960,6 +986,7 @@
         timetableSession.cache.put(cacheKey, candidate, expires);
         if (candidateWeek !== requestedWeek) { selectionState.update({ week: candidateWeek }); selectedDay = candidateWeek; }
         chooseSchool(verified, true, true, false);
+        if (candidate.stale) timetableSession.cache.invalidate(cacheKey);
         if (school?.id === verified.id && !pendingSharedClass && !classError) {
           timetableSession.saveFresh(cacheKey, candidate, expires, () => localStorage);
         }
@@ -1068,6 +1095,7 @@
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('keydown', onNavBoundaryKey);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', retryAfterOnline);
     window.addEventListener('hashchange', onHashChange);
     const themeMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     systemDark = themeMedia?.matches ?? false;
@@ -1099,7 +1127,7 @@
     return () => {
       stopNavigation();
       sharedSelection.cancel();
-      clearInterval(calendarTimer); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('storage', onStorage); document.removeEventListener('focusin', onFocusIn); document.removeEventListener('focusout', onFocusOut); document.removeEventListener('keydown', onNavBoundaryKey); window.removeEventListener('focus', onFocus); window.removeEventListener('hashchange', onHashChange); themeMedia?.removeEventListener?.('change', onThemeMedia);
+      clearInterval(calendarTimer); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('storage', onStorage); document.removeEventListener('focusin', onFocusIn); document.removeEventListener('focusout', onFocusOut); document.removeEventListener('keydown', onNavBoundaryKey); window.removeEventListener('focus', onFocus); window.removeEventListener('online', retryAfterOnline); window.removeEventListener('hashchange', onHashChange); themeMedia?.removeEventListener?.('change', onThemeMedia);
       schoolSearchSession.cancel(); mealSession.cancel(); timetableSession.cancel();
     };
   });
@@ -1119,12 +1147,12 @@
     {:else}
     <section class="school-heading" aria-label={$mainLocale === 'en' ? 'Selected school' : '선택한 학교'}>
       <div><p class="eyebrow">{$mainLocale === 'en' ? 'My school calendar' : '내 학교 캘린더'}</p><h1>{school?.name ?? ($mainLocale === 'en' ? 'Which school do you attend?' : '어느 학교에 다니나요?')}</h1><p class="school-facts">{school ? ($mainLocale === 'en' ? `${school.region} · Grade ${grade}, class ${classroom}` : school.region + ' · ' + grade + '학년 ' + classroom + '반') : ($mainLocale === 'en' ? 'Choose your school to see its timetable and meals.' : '학교를 한 번 고르면 시간표와 급식을 함께 볼 수 있어요.')}</p></div>
-      {#if school}<button class="secondary-button" onclick={() => schoolEditorOpen = !schoolEditorOpen} aria-expanded={schoolEditorOpen} aria-controls="school-settings"><Icon name="school" /> {$mainLocale === 'en' ? (schoolEditorOpen ? 'Close selection' : 'Change school or grade') : (schoolEditorOpen ? '변경 닫기' : '학교/학년 변경')}</button>{/if}
+      {#if school}<button id="change-school" class="secondary-button" onclick={() => schoolEditorOpen = !schoolEditorOpen} aria-expanded={schoolEditorOpen} aria-controls="school-settings"><Icon name="school" /> {$mainLocale === 'en' ? (schoolEditorOpen ? 'Close selection' : 'Change school or grade') : (schoolEditorOpen ? '변경 닫기' : '학교/학년 변경')}</button>{/if}
     </section>
     {#if apiNotConfigured}<p class="notice" role="alert">{$mainLocale === 'en' ? 'The school API address has not been configured.' : '학교 정보를 불러올 API 주소가 설정되지 않았어요.'}</p>{/if}
     {#if sharedClassState && !classError}<p class="notice" role="status">{localizeStatus(sharedClassState, $mainLocale)}</p>{/if}
     {#if schoolEditorOpen || !school}
-      <SchoolSelector bind:schoolQuery {schoolResults} {schoolSearchState} {schoolSearchRetryable} {grade} {classroom} {classroomDraft} {gradeOptions} {classError} {sharedClassState} {findSchool} cancelSearch={schoolSearchSession.clear} {chooseSchool} {selectGrade} {updateClass} {saveClass} />
+      <SchoolSelector bind:schoolQuery {schoolResults} {schoolSearchState} {schoolSearchRetryable} {grade} {classroom} {classroomDraft} {gradeOptions} {classError} {sharedClassState} {findSchool} cancelSearch={schoolSearchSession.clear} chooseSchool={(value) => { chooseSchool(value); void tick().then(() => document.getElementById('change-school')?.focus()); }} {selectGrade} {updateClass} {saveClass} />
     {/if}
     <CalendarNav {view} {inputFocused} selectView={(value) => view = value} />
     <div id="calendar" class="calendar-content" tabindex="-1">

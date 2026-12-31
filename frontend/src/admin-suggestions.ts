@@ -189,9 +189,14 @@ export function mountSuggestions(container: HTMLElement, token: string, base: st
           option.textContent = target.title;
           targetSelect.append(option);
         }
-        article.append(targetSelect, makeButton(t('병합', 'Merge'), () => {
-          if (!targetSelect.value) { state.textContent = t('병합할 제안을 선택해 주세요.', 'Select a suggestion to merge into.'); return; }
-          void transition(item, 'merged', noteInput.value, targetSelect.value);
+        const targetId = doc.createElement('input');
+        targetId.type = 'text';
+        targetId.placeholder = t('다른 페이지의 병합 대상 ID', 'Merge target ID from another page');
+        targetId.setAttribute('aria-label', t(`${item.title} 병합 대상 ID`, `Merge target ID for ${item.title}`));
+        article.append(targetSelect, targetId, makeButton(t('병합', 'Merge'), () => {
+          const target = targetId.value.trim() || targetSelect.value;
+          if (!target) { state.textContent = t('병합할 제안을 선택하거나 ID를 입력해 주세요.', 'Select a suggestion or enter its ID.'); return; }
+          void transition(item, 'merged', noteInput.value, target);
         }));
       } else if (item.status === 'approved') {
         article.append(makeButton(t('거절', 'Reject'), () => void transition(item, 'rejected', noteInput.value)));

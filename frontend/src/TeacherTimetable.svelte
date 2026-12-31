@@ -17,7 +17,7 @@
 </script>
 
 <label class="teacher-search" for="teacher-search">{$mainLocale === 'en' ? 'Weekly timetable by teacher' : '교사별 주간 시간표'}<input id="teacher-search" type="search" bind:value={teacherQuery} placeholder={$mainLocale === 'en' ? 'Enter a teacher name or choose from the list' : '교사 이름 입력 또는 목록에서 선택'} autocomplete="off" /></label>
-              {#if !selectedTeacherRecords.length && teacherSuggestions.length}<div class="teacher-options" aria-label={$mainLocale === 'en' ? 'Available teachers' : '선택 가능한 교사 목록'}>{#each teacherSuggestions as teacherName}<button class="secondary-button" onclick={() => teacherQuery = teacherName}>{displayTeacher(teacherName, displaySettings)}</button>{/each}</div>{/if}
+              {#if !selectedTeacherRecords.length && teacherSuggestions.length}<div class="teacher-options" aria-label={$mainLocale === 'en' ? 'Available teachers' : '선택 가능한 교사 목록'}>{#each teacherSuggestions as teacherName}<button class="secondary-button" onclick={() => { teacherQuery = teacherName; document.getElementById('teacher-search')?.focus(); }}>{displayTeacher(teacherName, displaySettings)}</button>{/each}</div>{/if}
              {#if selectedTeacherRecords.length}
                 <p class="table-hint">{displayTeacher(selectedTeacherName, displaySettings)} {$mainLocale === 'en' ? '·' : '선생님 ·'} {week === current ? ($mainLocale === 'en' ? 'This week' : '이번 주') : ($mainLocale === 'en' ? 'Next week' : '다음 주')} {$mainLocale === 'en' ? 'lessons (people with the same name cannot be distinguished in the source timetable).' : '수업 (동명이인은 원본 시간표에서 구분할 수 없어요.)'}</p>
                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

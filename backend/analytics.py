@@ -222,25 +222,25 @@ class AnalyticsStore:
                 SUM(CASE WHEN occurred_at >= ? AND occurred_at <= ? AND cache_status = 'miss' THEN 1 ELSE 0 END) cache_misses,
                 SUM(CASE WHEN occurred_at >= ? AND occurred_at <= ? AND cache_status = 'stale' THEN 1 ELSE 0 END) stale_responses
                 FROM api_requests WHERE day >= ? GROUP BY route ORDER BY requests DESC""", (period_start, now_text, period_start, now_text, period_start, now_text, period_start, now_text, start)).fetchall()
-            cache = db.execute("SELECT cache_status, COUNT(*) count FROM api_requests WHERE day >= ? AND occurred_at >= ? AND occurred_at <= ? AND cache_status IS NOT NULL GROUP BY cache_status", (start, period_start, now_text)).fetchall()
-            cache_observed = db.execute("SELECT COUNT(*) FROM api_requests WHERE day >= ? AND occurred_at >= ? AND occurred_at <= ? AND cache_status IS NOT NULL", (start, period_start, now_text)).fetchone()[0]
+            cache = db.execute("SELECT cache_status, COUNT(*) count FROM api_requests WHERE day >= ? AND occurred_at >= ? AND occurred_at <= ? AND route = '/api/v1/timetable' AND cache_status IS NOT NULL GROUP BY cache_status", (start, period_start, now_text)).fetchall()
+            cache_observed = sum(row["count"] for row in cache)
             failures = db.execute("SELECT failure_kind, COUNT(*) count FROM api_requests WHERE day >= ? AND failure_kind IS NOT NULL GROUP BY failure_kind", (start,)).fetchall()
             hourly = db.execute("""SELECT substr(occurred_at, 1, 13) || ':00:00+09:00' hour,
                 COUNT(*) requests,
                 SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END) errors,
                 SUM(CASE WHEN failure_kind = 'upstream_unavailable' THEN 1 ELSE 0 END) upstream_errors,
                 SUM(CASE WHEN failure_kind = 'service_overloaded' THEN 1 ELSE 0 END) overload_errors,
-                SUM(CASE WHEN cache_status = 'hit' THEN 1 ELSE 0 END) cache_hits,
-                SUM(CASE WHEN cache_status = 'miss' THEN 1 ELSE 0 END) cache_misses,
-                SUM(CASE WHEN cache_status = 'stale' THEN 1 ELSE 0 END) stale_responses
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'hit' THEN 1 ELSE 0 END) cache_hits,
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'miss' THEN 1 ELSE 0 END) cache_misses,
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'stale' THEN 1 ELSE 0 END) stale_responses
                 FROM api_requests WHERE day >= ? AND occurred_at >= ? AND occurred_at <= ?
                 GROUP BY substr(occurred_at, 1, 13) ORDER BY hour""",
                 (hourly_start[:10], hourly_start, now_text)).fetchall()
             cache_hourly = db.execute("""SELECT substr(occurred_at, 1, 13) || ':00:00+09:00' hour,
-                SUM(CASE WHEN cache_status IS NOT NULL THEN 1 ELSE 0 END) cache_observed,
-                SUM(CASE WHEN cache_status = 'hit' THEN 1 ELSE 0 END) cache_hits,
-                SUM(CASE WHEN cache_status = 'miss' THEN 1 ELSE 0 END) cache_misses,
-                SUM(CASE WHEN cache_status = 'stale' THEN 1 ELSE 0 END) stale_responses
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status IS NOT NULL THEN 1 ELSE 0 END) cache_observed,
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'hit' THEN 1 ELSE 0 END) cache_hits,
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'miss' THEN 1 ELSE 0 END) cache_misses,
+                SUM(CASE WHEN route = '/api/v1/timetable' AND cache_status = 'stale' THEN 1 ELSE 0 END) stale_responses
                 FROM api_requests WHERE day >= ? AND occurred_at >= ? AND occurred_at <= ?
                 GROUP BY substr(occurred_at, 1, 13) ORDER BY hour""", (start, period_start, now_text)).fetchall()
         count = api[0] or 0

@@ -165,17 +165,16 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       charts.replaceChildren(...createAnalyticsCharts({ ...data, periodDays: data.periodDays ?? requestedDays }, doc));
       metrics.replaceChildren();
       const cache = data.cacheStatuses;
-      const cacheTotal = cache && ['hit', 'miss', 'stale'].every((key) => typeof cache[key] === 'number')
-        ? cache.hit + cache.miss + cache.stale : undefined;
+      const cacheTotal = cache ? (cache.hit ?? 0) + (cache.miss ?? 0) + (cache.stale ?? 0) : undefined;
       const cacheObserved = data.cacheObserved ?? cacheTotal;
       const cacheWasObserved = cacheObserved !== undefined && cacheObserved > 0;
-      const cacheCount = (key: string) => cache?.[key] == null || cacheObserved === undefined ? '미제공' : cacheWasObserved ? cache[key] : '미관측';
+      const cacheCount = (key: string) => !cache || cacheObserved === undefined ? '미제공' : cacheWasObserved ? (cache[key] ?? 0) : '미관측';
       const cards: [string, string | number][] = [
         ['방문 브라우저', data.visitors], ['세션', data.sessions], ['페이지 조회', data.pageViews],
         ['API 요청', data.apiRequests], ['API 오류율', `${(data.apiErrorRate * 100).toFixed(2)}%`],
         ['평균 처리 시간', `${data.apiAverageMs} ms`], ['이 프로세스의 누락 이벤트', data.droppedApiEvents],
-        ['캐시 관측 응답', cacheObserved === undefined ? '미제공' : cacheObserved === 0 ? '미관측' : cacheObserved],
-        ['기록된 캐시 적중률', cache?.hit == null || cacheObserved === undefined ? '미제공' : cacheWasObserved ? `${(cache.hit / cacheObserved * 100).toFixed(1)}%` : '미관측'],
+        ['시간표 캐시 관측 응답', cacheObserved === undefined ? '미제공' : cacheObserved === 0 ? '미관측' : cacheObserved],
+        ['시간표 캐시 적중률', !cache || cacheObserved === undefined ? '미제공' : cacheWasObserved ? `${((cache.hit ?? 0) / cacheObserved * 100).toFixed(1)}%` : '미관측'],
         ['캐시 적중', cacheCount('hit')], ['캐시 미스', cacheCount('miss')], ['이전 캐시 반환', cacheCount('stale')],
         ['데이터 조회 실패', data.failureKinds ? data.failureKinds.upstream_unavailable ?? 0 : '미제공'], ['과부하 차단', data.failureKinds ? data.failureKinds.service_overloaded ?? 0 : '미제공'],
       ];
@@ -217,7 +216,7 @@ export function mountAdmin(root: HTMLElement | Document, getToken?: () => string
       paginatedRows('#cache-hourly', [...(cacheHourly ?? [])].sort((a, b) => b.hour.localeCompare(a.hour)).map((h) => {
         const outcome = (value: number | null | undefined) => value == null ? '미제공' : h.cache_observed === 0 ? '미관측' : value;
         return [h.hour.slice(0, 16).replace('T', ' '), h.cache_observed == null ? '미제공' : h.cache_observed === 0 ? '미관측' : h.cache_observed, outcome(h.cache_hits), outcome(h.cache_misses), outcome(h.stale_responses)];
-      }), '시간별 캐시 응답');
+      }), '시간별 시간표 캐시 응답');
       cacheHourlyTable.hidden = !cacheHourly?.length;
       cacheHourlyState.textContent = !cacheHourly ? '현재 서버에서는 선택 기간별 시간대 캐시 지표를 제공하지 않습니다.' : cacheHourly.length ? '' : '선택 기간에 기록된 API 요청이 없습니다.';
       results.hidden = false;

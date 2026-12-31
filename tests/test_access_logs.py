@@ -238,6 +238,19 @@ class AccessLogsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.query({"origin_class": "unrecognized"})
 
+    def test_cache_filter_and_csv_include_legacy_case_variants(self):
+        store = self.memory_store()
+        for status in ("hit", "HIT", "miss"):
+            store.record({"method": "GET", "route": "/api/v1/timetable", "status": 200, "cache_status": status})
+        with closing(store._connect()) as db:
+            db.execute("UPDATE access_logs SET cache_status = 'HIT' WHERE id = (SELECT MIN(id) FROM access_logs)")
+            db.commit()
+        for value in ("hit", "HIT", "HiT"):
+            self.assertEqual(len(store.query({"cache_status": value})["items"]), 2)
+            rows = list(csv.DictReader(io.StringIO(store.export_csv({"cache_status": value}))))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["cache_status"] for row in rows}, {"hit", "HIT"})
+
     def test_cursor_pagination_and_max_limit_capping(self):
         store = self.memory_store()
         for i in range(120):

@@ -233,3 +233,14 @@ test('weekday overrides use version 2 and validate against the full day without 
   assert.throws(() => parseSettingsBackup(JSON.stringify({ ...original, weekdayLessonTimes: null }), schoolId));
   assert.throws(() => createSettingsBackup(schoolId, display, times, undefined, { 2: { 1: { start: '09:30', end: '10:10' } } }));
 });
+
+test('empty weekday overrides and source history survive a school backup', () => {
+  const preference = { enabled: true, applied: { 1: '09:00' }, previous: { 1: { start: '08:30', end: '09:20' } } };
+  const text = createSettingsBackup(schoolId, display, times, undefined, {}, preference);
+  assert.equal(JSON.parse(text).version, 2);
+  const restored = parseSettingsBackup(text, schoolId);
+  assert.equal(JSON.stringify(restored.weekdayLessonTimes), '{}');
+  assert.equal(restored.sourceLessonPreference.previous[1].start, '08:30');
+  assert.equal(restored.sourceLessonPreference.applied[1], '09:00');
+  assert.equal(parseSettingsBackup(createSettingsBackup(schoolId, display, times), schoolId).sourceLessonPreference, undefined);
+});

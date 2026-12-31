@@ -314,6 +314,31 @@ class ScheduledWorkerTests(unittest.TestCase):
             self.history.observe("2:Example School", self.week, [{**lesson, "subject": "Science"}], self.now - timedelta(minutes=20))
         self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), self.now, enabled=True), 0)
         self.assertEqual(self.webhooks.deliveries(sub["id"], sub["token"]), [])
+        tomorrow = self.now + timedelta(days=1)
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), tomorrow, enabled=True), 1)
+        delivery = self.webhooks.claim(now=tomorrow.timestamp())
+        self.assertIn("Science", json.loads(delivery["body"])["content"])
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.fail("summary must not fetch"), tomorrow, enabled=True), 0)
+
+    def test_preparation_delivery_expires_after_midnight_including_retry(self):
+        sub = self.subscribe("subject_prep", subject="체육")
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        delivery = self.webhooks.claim(now=self.now.timestamp())
+        self.webhooks.finish(delivery['id'], delivery['leaseToken'],
+                             {'delivered': False, 'retryable': True, 'status': None, 'retryAfter': None}, now=self.now.timestamp())
+        tomorrow = datetime.combine(self.day + timedelta(days=1), time.min, KST)
+        self.assertIsNone(self.webhooks.claim(now=tomorrow.timestamp()))
+        self.assertEqual(self.webhooks.deliveries(sub['id'], sub['token'])[0]['state'], 'canceled')
+
+    def test_per_subject_preparation_expires_before_first_claim(self):
+        sub = self.webhooks.create('2:Example School', 2, 3, 'https://discord.com/api/webhooks/123/secret')
+        options = [{'subject': '체육', 'time': '07:30', 'message': None}]
+        self.schedules.set_schedule(sub['id'], sub['token'], 'subject_prep', '07:30', '체육',
+                                    subjects=['체육'], subject_options=options)
+        self.assertEqual(run_once(self.schedules, Cache(), lambda *_: self.timetable(), self.now, enabled=True), 1)
+        tomorrow = datetime.combine(self.day + timedelta(days=1), time.min, KST)
+        self.assertIsNone(self.webhooks.claim(now=tomorrow.timestamp()))
+        self.assertEqual(self.webhooks.deliveries(sub['id'], sub['token'])[0]['state'], 'canceled')
 
     def test_empty_summary_is_recorded_without_creating_a_delivery(self):
         sub = self.subscribe("daily_summary")

@@ -21,7 +21,7 @@ async function createApp() {
   const component = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
   const script = component.match(/<script lang="ts">([\s\S]*?)<\/script>/)[1]
     .replace(/^\s*import .*;\s*$/gm, '');
-  const harness = `${script}\ntimetableView = 'today'; return { chooseSchool, chooseNeis, refreshCalendar, changeWeek, currentWeek, state: () => ({ week, tableLoading, mealLoading, timetable, meals, hasMeals, mealsStale, tableState, mealState }) };`;
+  const harness = `${script}\ntimetableView = 'today'; return { chooseSchool, chooseNeis, refreshCalendar, retryAfterOnline, changeWeek, currentWeek, state: () => ({ week, tableLoading, mealLoading, timetable, meals, hasMeals, mealsStale, tableState, mealState }) };`;
   const javascript = ts.transpile(`(function () { ${harness} })()`, { target: ts.ScriptTarget.ES2022 });
   let now = 1_000;
   const calls = { timetable: [], meals: [] };
@@ -42,6 +42,28 @@ async function createApp() {
   const app = runInNewContext(javascript, context);
   return { app, calls, setNow: (value) => { now = value; }, setVisibility: (value) => { context.document.visibilityState = value; } };
 }
+
+test('connection recovery retries failed visible data and limits repeated retries', async () => {
+  const { app, calls, setNow } = await createApp();
+  app.chooseSchool({ id: 'school', name: '학교', region: '서울' });
+  app.chooseNeis({ id: 'neis', name: '학교', region: '서울', address: '' });
+  calls.timetable[0].reject(new Error('offline'));
+  calls.meals[0].reject(new Error('offline'));
+  await new Promise(setImmediate);
+  app.retryAfterOnline();
+  assert.equal(calls.timetable.length, 2);
+  assert.equal(calls.meals.length, 2);
+  calls.timetable[1].reject(new Error('offline'));
+  calls.meals[1].reject(new Error('offline'));
+  await new Promise(setImmediate);
+  app.retryAfterOnline();
+  assert.equal(calls.timetable.length, 2);
+  assert.equal(calls.meals.length, 2);
+  setNow(31_000);
+  app.retryAfterOnline();
+  assert.equal(calls.timetable.length, 3);
+  assert.equal(calls.meals.length, 3);
+});
 
 test('refreshes each visible dataset at 30 minutes and coalesces repeated visibility checks', async () => {
   const { app, calls, setNow, setVisibility } = await createApp();

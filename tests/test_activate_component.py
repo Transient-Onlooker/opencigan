@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import signal
@@ -8,9 +9,36 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from datetime import datetime
+from urllib.error import HTTPError
 
 from deploy import activate_component as activation
 from deploy.activate_component import _activate, main, recover_interrupted, retry_pin
+
+
+class ActivationProbeTests(unittest.TestCase):
+    @patch("deploy.activate_component.urlopen")
+    def test_requires_requested_week_and_explicit_freshness(self, request):
+        params = {"school": "1:A", "week": "2026-12-07"}
+        valid = {"schoolId": "1:A", "weekStart": params["week"], "records": [], "stale": False}
+        for data in ({**valid, "weekStart": "2026-12-14"}, {k: v for k, v in valid.items() if k != "stale"}):
+            request.return_value = io.BytesIO(json.dumps(data).encode())
+            with self.assertRaises(ValueError):
+                activation.probe(8000, "/api/v1/timetable", params)
+
+    @patch("deploy.activate_component.datetime")
+    @patch("deploy.activate_component.probe")
+    def test_only_missing_current_week_can_fall_forward(self, probe, clock):
+        clock.now.return_value = datetime(2026, 12, 10)
+        def missing(code):
+            return HTTPError("test", 503, "", {}, io.BytesIO(json.dumps({"code": code}).encode()))
+        probe.side_effect = [missing("week_unavailable"), None]
+        self.assertEqual(activation.recovery_probe("1:A", "2026-12-07", "test"), "2026-12-14")
+        self.assertEqual(probe.call_args.args[2]["week"], "2026-12-14")
+        for week, code in (("2026-12-07", "upstream_unavailable"), ("2026-12-14", "week_unavailable")):
+            probe.side_effect = [missing(code)]
+            with self.assertRaises(HTTPError):
+                activation.recovery_probe("1:A", week, "test")
 
 
 @unittest.skipIf(os.name == "nt", "requires Linux symlink semantics")

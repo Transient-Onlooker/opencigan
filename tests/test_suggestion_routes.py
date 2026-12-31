@@ -37,6 +37,15 @@ class SuggestionRoutesTests(unittest.TestCase):
             status, _, _ = self._call("GET", path, query_string="cursor=9223372036854775808", token=token)
             self.assertEqual(status, 400)
 
+    def test_submission_retry_with_client_credentials(self):
+        payload = {"title": "retry", "description": "content", "id": "a" * 24, "token": "b" * 43}
+        for _ in range(2):
+            status, _, body = self._call("POST", "/api/v1/suggestions", payload=payload)
+            self.assertEqual(status, 201)
+            self.assertEqual(json.loads(body), {"id": payload["id"], "token": payload["token"]})
+        status, _, _ = self._call("POST", "/api/v1/suggestions", payload={**payload, "token": "c" * 43})
+        self.assertEqual(status, 400)
+
     def _call(
         self,
         method,

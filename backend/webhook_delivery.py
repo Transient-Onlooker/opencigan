@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs, quote, urlsplit
@@ -134,17 +135,29 @@ def _send_generic(url, body, headers):
         target = quote(parts.path or '/', safe="/%:@!$&'()*+,;=-._~")
         if parts.query:
             target += '?' + quote(parts.query, safe="/%?:@!$&'()*+,;=-._~")
-        connection = _PinnedHTTPSConnection(host, addresses[0])
-        watchdog = threading.Timer(_GENERIC_TIMEOUT_SECONDS, connection.abort)
-        watchdog.daemon = True
-        watchdog.start()
-        try:
-            connection.request('POST', target, body=body, headers={**headers, 'Host': host})
-            response = connection.getresponse()
-            return response.status, response.getheader('Retry-After', '')
-        finally:
-            watchdog.cancel()
-            connection.close()
+        deadline = time.monotonic() + _GENERIC_TIMEOUT_SECONDS
+        for address in addresses:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            connection = _PinnedHTTPSConnection(host, address)
+            watchdog = threading.Timer(remaining, connection.abort)
+            watchdog.daemon = True
+            watchdog.start()
+            try:
+                try:
+                    connection.connect()
+                except (OSError, http.client.HTTPException, ssl.SSLError):
+                    continue
+                if time.monotonic() >= deadline:
+                    break
+                connection.request('POST', target, body=body, headers={**headers, 'Host': host})
+                response = connection.getresponse()
+                return response.status, response.getheader('Retry-After', '')
+            finally:
+                watchdog.cancel()
+                connection.close()
+        return None, ''
     except (ValueError, OSError, http.client.HTTPException, ssl.SSLError):
         return None, ''
 
