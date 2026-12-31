@@ -333,7 +333,7 @@ export function createAnalyticsCharts(summary: AnalyticsChartSummary, doc: Docum
         : cacheSeries.map(() => null),
       missingLabel: row.cache_observed === 0 ? '미관측' : '미제공',
     }));
-    charts.push(makeChart(doc, '시간별 캐시 응답', '선택한 기간의 시간대별 캐시 응답입니다. 분모는 같은 시간대의 캐시 상태 기록 건수이며, 분모가 0이면 미관측으로 표시합니다.', cacheData, cacheSeries, true));
+    charts.push(makeChart(doc, '시간별 시간표 캐시 응답', '선택한 기간의 시간대별 시간표 캐시 응답입니다. 분모는 같은 시간대의 시간표 캐시 상태 기록 건수이며, 분모가 0이면 미관측으로 표시합니다.', cacheData, cacheSeries, true));
   } else if (summary.apiHourly) {
     charts.push(makeChart(doc, '시간별 캐시 응답 (최근 24시간)', '이전 서버의 최근 24시간 자료입니다. 관측 분모는 제공되지 않습니다.', toData(summary.apiHourly, 'hour', cacheSeries, kstHour), cacheSeries, true));
   }

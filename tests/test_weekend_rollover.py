@@ -88,6 +88,14 @@ class WeekendTests(unittest.TestCase):
         self.assertIn(b'DTSTART;VALUE=DATE:20261221', body)
         self.assertEqual([call.kwargs['week_num'] for call in self.source.call_args_list], [0, 1])
 
+    def test_cached_week_does_not_bypass_midnight_rollover(self):
+        monday = datetime(2026, 12, 14)
+        self.clock.now.side_effect = chain([datetime(2026, 12, 13, 23, 59, 59)], repeat(monday))
+        with patch('backend.app._cached_timetable', return_value=(
+                dict(schoolId='1:Example', weekStart='2026-12-14', records=[], stale=False), 'hit')) as cached:
+            self.assertEqual(self.request('weeks=1')[0], 200)
+        cached.assert_called_once_with('1:Example', '2026-12-14', self.cache, refresh_origin='calendar')
+
     def test_calendar_does_not_retry_range_error_without_week_change(self):
         from backend.timetable import TimetableWeekRangeError
         with patch('backend.app._cached_timetable', side_effect=TimetableWeekRangeError()) as cached:

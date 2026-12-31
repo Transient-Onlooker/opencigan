@@ -105,6 +105,29 @@ class WebhookDeliveryTests(unittest.TestCase):
                 self.assertFalse(result['delivered'])
             self.assertEqual(connect.call_count, 0)
 
+    def test_generic_tries_next_validated_address_after_connect_failure(self):
+        addresses = [(socket.AF_INET6, socket.SOCK_STREAM, 6, ('2606:4700:4700::1111', 443, 0, 0)),
+                     (socket.AF_INET, socket.SOCK_STREAM, 6, ('8.8.8.8', 443))]
+        first, second = Mock(), Mock()
+        first.connect.side_effect = OSError('unreachable')
+        second.getresponse.return_value = Mock(status=204, getheader=Mock(return_value=''))
+        with patch('backend.webhook_delivery._public_addresses', return_value=addresses), \
+             patch('backend.webhook_delivery._PinnedHTTPSConnection', side_effect=[first, second]) as pinned:
+            result = send_webhook('https://example.com/hook', b'{}', b'x' * 32, 'event')
+        self.assertTrue(result['delivered'])
+        self.assertEqual(pinned.call_count, 2)
+        first.request.assert_not_called()
+        first.close.assert_called_once()
+        second.request.assert_called_once()
+
+    def test_generic_does_not_retry_an_address_after_request_failure(self):
+        connection = Mock()
+        connection.request.side_effect = OSError('connection lost')
+        with patch('backend.webhook_delivery._public_addresses', return_value=[1, 2]), \
+             patch('backend.webhook_delivery._PinnedHTTPSConnection', return_value=connection) as pinned:
+            self.assertFalse(send_webhook('https://example.com/hook', b'{}', b'x' * 32, 'event')['delivered'])
+        pinned.assert_called_once()
+
     def test_real_dns_subprocess_rejects_localhost(self):
         with self.assertRaises(ValueError):
             _public_addresses('localhost')

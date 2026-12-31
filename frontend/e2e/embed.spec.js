@@ -167,6 +167,7 @@ test('builder generates a dimensioned iframe and URL for the selected school gra
   await page.locator('#grade-select').selectOption('2');
   await page.locator('#class-select').selectOption('3');
   await page.locator('#week-select').selectOption('next');
+  await expect(page.locator('#class-select')).toHaveValue('3');
   await page.locator('#theme-select').selectOption('dark');
   await page.locator('#width-input').fill('640');
   await page.locator('#height-input').fill('480');

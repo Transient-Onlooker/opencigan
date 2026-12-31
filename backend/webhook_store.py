@@ -410,6 +410,14 @@ class WebhookStore:
             try:
                 db.execute("DELETE FROM webhook_deliveries WHERE state IN ('delivered', 'failed', 'canceled') AND next_at<?", (now - DELIVERY_RETENTION_SECONDS,))
                 db.execute("UPDATE webhook_deliveries SET state='failed', next_at=?, lease_token=NULL, lease_until=NULL WHERE state='leased' AND lease_until<=? AND attempts>=?", (now, now, MAX_DELIVERY_ATTEMPTS))
+                today = datetime.fromtimestamp(now, timezone(timedelta(hours=9))).date().isoformat()
+                for table, mode_filter in (("scheduled_occurrences", " AND o.mode='subject_prep'"),
+                                           ("scheduled_subject_occurrences", "")):
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                        db.execute(f"""UPDATE webhook_deliveries SET state='canceled', next_at=?, lease_token=NULL, lease_until=NULL
+                            WHERE state IN ('pending', 'leased') AND EXISTS (
+                                SELECT 1 FROM {table} o WHERE o.subscription_id=webhook_deliveries.subscription_id
+                                AND o.event_id=webhook_deliveries.event_id AND o.scheduled_date<?{mode_filter})""", (now, today))
                 while True:
                     row = db.execute("""SELECT d.id, d.event_id, d.body, d.attempts, s.destination, s.signing_secret, s.filters_json
                         FROM webhook_deliveries d JOIN webhook_subscriptions s ON s.id=d.subscription_id

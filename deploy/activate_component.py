@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -51,7 +51,8 @@ def probe(port, path, params, token=None):
     headers = {"Authorization": "Bearer " + token} if token else {}
     with urlopen(Request(url, headers=headers), timeout=30) as response:
         result = json.load(response)
-    if result.get("schoolId") != params["school"] or not isinstance(result.get("records"), list) or result.get("stale"):
+    if (result.get("schoolId") != params["school"] or result.get("weekStart") != params["week"]
+            or not isinstance(result.get("records"), list) or result.get("stale") is not False):
         raise ValueError("Invalid timetable response")
     if token and not all("originalSubject" in row and "originalTeacher" in row for row in result["records"]):
         raise ValueError("Missing original timetable fields")
@@ -92,6 +93,21 @@ def installed_sha(root, home):
     if metadata.get("url") != "https://github.com/Transient-Onlooker/pycomcigan.git" or not isinstance(sha, str) or not HEX40.fullmatch(sha):
         raise ValueError("Existing component provenance is unknown")
     return sha
+
+
+def recovery_probe(school, week, token):
+    try:
+        probe(8001, "/internal/v1/timetable", {"school": school, "week": week}, token)
+    except HTTPError as error:
+        today = datetime.now(timezone(timedelta(hours=9))).date()
+        current = today - timedelta(days=today.weekday())
+        with error:
+            if (error.code != 503 or date.fromisoformat(week) != current
+                    or json.load(error).get("code") != "week_unavailable"):
+                raise
+        week = (current + timedelta(days=7)).isoformat()
+        probe(8001, "/internal/v1/timetable", {"school": school, "week": week}, token)
+    return week
 
 
 def recover_interrupted(root, school, week):
@@ -163,7 +179,7 @@ def recover_interrupted(root, school, week):
         tokens = [line.split("=", 1)[1] for line in lines if line.startswith("OPENCIGAN_INTERNAL_TOKEN=")]
         if len(tokens) != 1 or not tokens[0]:
             raise ValueError("Internal token configuration invalid")
-        probe(8001, "/internal/v1/timetable", {"school": school, "week": week}, tokens[0])
+        week = recovery_probe(school, week, tokens[0])
         systemctl("restart", "opensigan.service")
         wait_ready(8000, "/api/v1/status", 200)
         probe(8000, "/api/v1/timetable", {"school": school, "week": week})

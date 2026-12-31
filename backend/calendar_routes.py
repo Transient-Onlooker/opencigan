@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from backend.comcigan_proxy import comcigan_budget
-from backend.timetable import TimetableWeekRangeError, WeekRolledOver
+from backend.timetable import TimetableWeekRangeError, WeekRolledOver, validate_timetable_week
 
 
 def timetable_calendar(query, current_cache, request_headers, headers, query_param, timetable_filters, cached_timetable, render_ics):
@@ -68,6 +68,7 @@ def timetable_calendar(query, current_cache, request_headers, headers, query_par
                 break
             week = (monday + timedelta(days=offset * 7)).isoformat()
             try:
+                validate_timetable_week(week)
                 timetable, cache_status = cached_timetable(school, week, current_cache)
             except TimetableWeekRangeError:
                 # The first lookup can be validated just after KST midnight.

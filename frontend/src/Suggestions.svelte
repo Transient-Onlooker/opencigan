@@ -165,21 +165,42 @@
     } finally { if (active) searchBusy = false; }
   }
 
+  let pendingSubmission: SavedCredential | undefined;
+
   async function submit() {
     if (submitBusy) return;
     if (!title.trim() || !description.trim()) { status = copy('제목과 내용을 입력해 주세요.', 'Enter a title and description.'); return; }
     submitBusy = true; status = '';
     const draft = { title, description, context };
-    const signal = requestSignal();
+    const payload = { title: title.trim(), description: description.trim(), context: context.trim() || null };
     try {
+      let credential: SavedCredential | undefined;
+      if (globalThis.crypto?.subtle) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload)));
+        if (!active) return;
+        const draftKey = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        credential = savedCredentials.find(entry => entry.pendingDraft === draftKey);
+        if (!credential && pendingSubmission?.pendingDraft === draftKey) credential = pendingSubmission;
+        if (!credential) {
+          const random = (size: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(size))))
+            .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          credential = { id: random(18), token: random(32), pendingDraft: draftKey };
+          pendingSubmission = storeCredential(credential) ? undefined : credential;
+        }
+      }
+      const signal = requestSignal();
       const response = await fetch(`${base}/api/v1/suggestions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim(), description: description.trim(), context: context.trim() || null }),
+        body: JSON.stringify({ ...payload, id: credential?.id, token: credential?.token }),
         signal, cache: 'no-store',
       });
       signal.throwIfAborted();
       if (!active) return;
       if (!response.ok) {
+        if (credential && response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+          pendingSubmission = undefined;
+          saveCredentials(entries => entries.filter(entry => entry.id !== credential?.id));
+        }
         status = response.status === 409 ? '비슷한 제안이 최근에 접수됐어요.'
           : response.status === 413 ? '제안의 전체 용량이 너무 커요. 내용을 줄여 다시 보내 주세요.'
           : response.status === 429 ? '요청이 많아요. 잠시 후 다시 시도해 주세요.'
@@ -192,6 +213,10 @@
       if (!isCredential(data)) {
         status = copy('접수는 되었지만 조회 정보가 올바르지 않아요. 서버 응답을 확인해 주세요.', 'Submitted, but the returned lookup details were invalid.');
         return;
+      }
+      pendingSubmission = undefined;
+      if (credential && (data.id !== credential.id || data.token !== credential.token)) {
+        saveCredentials(entries => entries.filter(entry => entry.id !== credential?.id));
       }
       authorId = data.id;
       authorToken = data.token;

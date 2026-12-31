@@ -297,7 +297,7 @@ class AccessLogStore:
             "datatype": opt_str("datatype", 32) or opt_str("data_type", 32),
             "status": status,
             "duration_ms": round(duration_ms, 2),
-            "cache_status": opt_str("cache_status", 16),
+            "cache_status": (opt_str("cache_status", 16) or "").lower() or None,
             "referrer_origin": referrer_origin,
             "origin_class": origin_class,
             "user_agent": opt_str("user_agent", 300),
@@ -435,8 +435,8 @@ class AccessLogStore:
             params.append(oc)
 
         if filters.get("cache_status"):
-            conditions.append("cache_status = ?")
-            params.append(str(filters["cache_status"]).strip().upper())
+            conditions.append("cache_status = ? COLLATE NOCASE")
+            params.append(str(filters["cache_status"]).strip().lower())
 
         where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         sql = f"SELECT * FROM access_logs {where_clause} ORDER BY substr(timestamp, 1, length(timestamp) - 6) DESC, id DESC LIMIT ?"

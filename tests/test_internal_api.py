@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.internal_api import application
+from backend.timetable import WeekRolledOver
 
 
 class InternalApiTests(unittest.TestCase):
@@ -28,6 +29,8 @@ class InternalApiTests(unittest.TestCase):
         fetch.assert_called_once_with("1:Example", "2026-11-23", include_original=True)
         fetch.side_effect = RuntimeError("private upstream detail")
         self.assertEqual(self.request()["body"]["code"], "upstream_unavailable")
+        fetch.side_effect = WeekRolledOver()
+        self.assertEqual(self.request()["body"]["code"], "week_unavailable")
 
     @patch.dict("os.environ", {"OPENCIGAN_INTERNAL_TOKEN": "secret"})
     @patch("backend.internal_api.fetch_timetable")

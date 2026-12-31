@@ -71,6 +71,23 @@ function response(status, data) {
   return { ok: status >= 200 && status < 300, status, async json() { return data; } };
 }
 
+test('merges into an ID outside the visible page', async () => {
+  const calls = [];
+  const mount = await loadModule(async (url, options) => {
+    calls.push({ url, options });
+    return response(200, { suggestions: [suggestion()], nextCursor: null });
+  });
+  const container = new Element('div', createDocument());
+  mount(container, 'token', '');
+  await settle();
+  const input = descendants(container, element => element.placeholder === '다른 페이지의 병합 대상 ID')[0];
+  input.value = 'z'.repeat(24);
+  buttonWithText(container, '병합').dispatch('click');
+  await settle();
+  const patch = calls.find(call => call.options.method === 'PATCH');
+  assert.equal(JSON.parse(patch.options.body).merged_into, 'z'.repeat(24));
+});
+
 async function settle() {
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));

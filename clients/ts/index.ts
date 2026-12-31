@@ -66,6 +66,11 @@ export interface SchoolSearchResponse {
   stale: boolean;
 }
 
+export interface NeisSchoolSearchResponse {
+  schools: { id: string; name: string; region: string | null; address: string | null }[];
+  stale: boolean;
+}
+
 export interface StatusResponse {
   status: string;
   scope: string;
@@ -218,9 +223,9 @@ export class OpensiganClient {
     return this.request<SchoolSearchResponse>(`/api/v1/schools?q=${encodeURIComponent(q)}`, options);
   }
 
-  async searchNeisSchools(query: string, options?: RequestOptions): Promise<SchoolSearchResponse> {
+  async searchNeisSchools(query: string, options?: RequestOptions): Promise<NeisSchoolSearchResponse> {
     const q = query.trim();
-    return this.request<SchoolSearchResponse>(`/api/v1/neis/schools?q=${encodeURIComponent(q)}`, options);
+    return this.request<NeisSchoolSearchResponse>(`/api/v1/neis/schools?q=${encodeURIComponent(q)}`, options);
   }
 
   async getTimetable(school: string, week: string, options?: TimetableFilterOptions): Promise<TimetableResponse> {

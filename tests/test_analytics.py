@@ -294,7 +294,12 @@ class AnalyticsTests(unittest.TestCase):
         store.record_api("/api/v1/meals", "GET", 200, 20, "miss")
         store.record_api("/api/v1/schools", "GET", 200, 5)
         routes = {row["route"]: row for row in store.summary()["routes"]}
-        self.assertEqual(store.summary()["cacheObserved"], 3)
+        summary = store.summary()
+        self.assertEqual(summary["cacheObserved"], 1)
+        self.assertEqual(summary["cacheStatuses"], {"hit": 1})
+        self.assertEqual(sum(row["cache_observed"] for row in summary["cacheHourly"]), 1)
+        self.assertEqual(sum(row["stale_responses"] for row in summary["cacheHourly"]), 0)
+        self.assertEqual(sum(row["stale_responses"] for row in summary["apiHourly"]), 0)
         self.assertEqual(routes["/api/v1/timetable"], {
             "route": "/api/v1/timetable", "requests": 4, "errors": 4, "avg_ms": 25.0,
             "data_failures": 1, "overload_errors": 1, "unclassified_server_errors": 1,

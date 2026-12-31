@@ -1,4 +1,4 @@
-export type SavedCredential = { id: string; token: string };
+export type SavedCredential = { id: string; token: string; pendingDraft?: string };
 export const credentialKey = 'opencigan:suggestion-author-credential';
 export const credentialLimit = 20;
 
@@ -15,7 +15,9 @@ export function readCredentials(storage: Storage): SavedCredential[] {
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return []; }
   const entries = (Array.isArray(data) ? data : [data]).filter(isCredential);
-  return [...new Map(entries.map(({ id, token }) => [id, { id, token }])).values()].slice(0, credentialLimit);
+  return [...new Map(entries.map(({ id, token, pendingDraft }) => [id, {
+    id, token, ...(typeof pendingDraft === 'string' && /^[a-f0-9]{64}$/.test(pendingDraft) ? { pendingDraft } : {}),
+  }])).values()].slice(0, credentialLimit);
 }
 
 export function writeCredentials(storage: Storage, entries: SavedCredential[]) {

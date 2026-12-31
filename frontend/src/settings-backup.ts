@@ -100,20 +100,21 @@ export function saveCloudSettingsBackup(storage: Storage, schoolId: string, disp
 
 type ClassroomScope = { grade: number; classroom: number };
 
-export function createSettingsBackup(schoolId: string, displaySettings: DisplaySettings, lessonTimes: LessonTimes, scope?: ClassroomScope, weekdayTimes?: WeekdayLessonTimes): string {
+export function createSettingsBackup(schoolId: string, displaySettings: DisplaySettings, lessonTimes: LessonTimes, scope?: ClassroomScope, weekdayTimes?: WeekdayLessonTimes, sourcePreference?: SourceLessonPreference): string {
   const overrides = weekdayTimes === undefined ? undefined : parseWeekdayLessonTimes(weekdayTimes, lessonTimes);
   if (overrides === null) throw new Error('요일별 교시 시각이 잘못되었거나 서로 겹쳐요.');
   return JSON.stringify({
     format: 'opencigan-settings',
-    version: !scope && overrides && Object.keys(overrides).length ? 2 : 1,
+    version: !scope && overrides !== undefined ? 2 : 1,
     schoolId,
     displaySettings: parseDisplaySettings(displaySettings),
     ...(scope ? { scope } : { lessonTimes: parseLessonTimes(lessonTimes) }),
-    ...(!scope && overrides && Object.keys(overrides).length ? { weekdayLessonTimes: overrides } : {}),
+    ...(!scope && overrides !== undefined ? { weekdayLessonTimes: overrides } : {}),
+    ...(!scope && sourcePreference ? { sourceLessonPreference: parseSourceLessonPreference(sourcePreference) } : {}),
   }, null, 2);
 }
 
-export function parseSettingsBackup(text: string, schoolId: string, scope?: ClassroomScope): { displaySettings: DisplaySettings; lessonTimes: LessonTimes; weekdayLessonTimes?: WeekdayLessonTimes; scoped?: true } {
+export function parseSettingsBackup(text: string, schoolId: string, scope?: ClassroomScope): { displaySettings: DisplaySettings; lessonTimes: LessonTimes; weekdayLessonTimes?: WeekdayLessonTimes; sourceLessonPreference?: SourceLessonPreference; scoped?: true } {
   if (new TextEncoder().encode(text).length > MAX_SETTINGS_BACKUP_BYTES) throw new Error('설정 파일은 64KB 이하여야 해요.');
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { throw new Error('올바른 JSON 설정 파일이 아니에요.'); }
@@ -142,7 +143,7 @@ export function parseSettingsBackup(text: string, schoolId: string, scope?: Clas
   if (backup.version === 2) {
     const weekdayLessonTimes = parseWeekdayLessonTimes(backup.weekdayLessonTimes, lessonTimes);
     if (!weekdayLessonTimes) throw new Error('요일별 교시 시각이 잘못되었거나 서로 겹쳐요.');
-    return { displaySettings: parseDisplaySettings(display), lessonTimes, weekdayLessonTimes };
+    return { displaySettings: parseDisplaySettings(display), lessonTimes, weekdayLessonTimes, ...(backup.sourceLessonPreference === undefined ? {} : { sourceLessonPreference: parseSourceLessonPreference(backup.sourceLessonPreference) }) };
   }
   return { displaySettings: parseDisplaySettings(display), lessonTimes };
 }

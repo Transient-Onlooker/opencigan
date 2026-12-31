@@ -11,7 +11,7 @@ from deploy.fork_manifest import load_release, verify_candidate, verify_package
 
 
 def run(command, **kwargs):
-    subprocess.run(command, check=True, **kwargs)
+    subprocess.run(command, check=True, timeout=300, **kwargs)
 
 
 def prepare(tag, sha, components, release, school, week):
@@ -30,7 +30,7 @@ def prepare(tag, sha, components, release, school, week):
         source, package = root / "source", root / "package"
         run(["git", "clone", "--quiet", "--no-checkout", "https://github.com/Transient-Onlooker/pycomcigan.git", str(source)])
         run(["git", "-C", str(source), "checkout", "--quiet", "--detach", sha])
-        actual_sha = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        actual_sha = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True, timeout=30).strip()
         if actual_sha != sha:
             raise ValueError("Source SHA mismatch")
         verify_package(source / "pycomcigan", manifest)
@@ -62,7 +62,7 @@ def prepare(tag, sha, components, release, school, week):
         checked_week = subprocess.check_output(
             [str(python), "-c", probe, school, week, str(package), sha,
              str(Path(__file__).resolve().with_name("timetable_probe.py"))],
-            cwd=release, env=env, text=True,
+            cwd=release, env=env, text=True, timeout=90,
         ).strip()
         (package / "deploy-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         verify_candidate(package, manifest)

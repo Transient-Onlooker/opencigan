@@ -7,7 +7,7 @@ import signal
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from backend.cache import Cache
 from backend.scheduled_lessons import KST, preparation_periods, scheduled_time
@@ -28,8 +28,9 @@ def _lesson(value):
 
 
 def _history_summary(store, schedule, day, deadline, filters):
-    start = datetime.combine(day, time.min, KST).astimezone(timezone.utc)
-    end = min(start + timedelta(days=1), deadline.astimezone(timezone.utc))
+    start = (scheduled_time(day - timedelta(days=1), schedule['time_kst'], filters.get('quietHours'))
+             if 'time_kst' in schedule else deadline - timedelta(days=1)).astimezone(timezone.utc)
+    end = deadline.astimezone(timezone.utc)
     lines, count = [], 0
     with closing(store._connect()) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='changes'").fetchone():

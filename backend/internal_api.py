@@ -5,7 +5,7 @@ import logging
 import os
 from urllib.parse import parse_qs
 
-from backend.timetable import fetch_timetable
+from backend.timetable import TimetableWeekMismatchError, WeekRolledOver, fetch_timetable
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,8 @@ def application(environ, start_response):
             try:
                 payload = fetch_timetable(params["school"][0], params["week"][0], include_original=True)
                 status = "200 OK"
+            except (WeekRolledOver, TimetableWeekMismatchError):
+                status, payload = "503 Service Unavailable", {"code": "week_unavailable", "error": "Timetable unavailable"}
             except ValueError:
                 status, payload = "400 Bad Request", {"code": "invalid_request", "error": "Invalid query"}
             except Exception:
