@@ -35,10 +35,10 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await page.goto('/analytics.html');
   await page.getByLabel('관리자 토큰').fill('test-token');
   await page.getByRole('button', { name: '조회 / 새로고침' }).click();
-  await expect(page.locator('#metrics')).toContainText('기록된 캐시 적중률');
+  await expect(page.locator('#metrics')).toContainText('시간표 캐시 적중률');
   const cards = page.locator('#metrics > div');
   await expect(cards.filter({ hasText: '캐시 관측 응답' })).toContainText('4');
-  await expect(cards.filter({ hasText: '기록된 캐시 적중률' })).toContainText('25.0%');
+  await expect(cards.filter({ hasText: '시간표 캐시 적중률' })).toContainText('25.0%');
   await expect(cards.filter({ hasText: '캐시 미스' })).toContainText('2');
   await expect(cards.filter({ hasText: '이전 캐시 반환' })).toContainText('1');
   const table = page.getByRole('region', { name: '시간대별 API 상태 표' });
@@ -46,7 +46,7 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(table).toContainText('2026-11-18 11:00');
   await expect(table.locator('tbody tr').locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '1', '0']);
-  const cacheTable = page.getByRole('region', { name: '시간별 캐시 응답 표' });
+  const cacheTable = page.getByRole('region', { name: '시간별 시간표 캐시 응답 표' });
   const cacheRows = cacheTable.locator('tbody tr');
   await expect(cacheRows.nth(3).locator('td')).toHaveText(['2026-11-18 11:00', '2', '1', '0', '1']);
   await expect(cacheRows.nth(2).locator('td')).toHaveText(['2026-11-18 12:00', '미관측', '미관측', '미관측', '미관측']);
@@ -76,7 +76,7 @@ test('admin hourly diagnostics show data, support older servers, and clear on lo
   await expect(oldServerObservation.nth(5)).toHaveText('—');
   await expect(oldServerObservation.nth(6)).toHaveText('—');
   await expect(oldServerObservation.nth(9)).toHaveText('—');
-  const cacheChart = page.locator('#charts .admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 캐시 응답', exact: true }) });
+  const cacheChart = page.locator('#charts .admin-chart').filter({ has: page.getByRole('heading', { name: '시간별 시간표 캐시 응답', exact: true }) });
   const tooltip = cacheChart.getByRole('tooltip');
   for (const state of ['미관측', '미제공']) {
     await cacheChart.getByRole('button', { name: new RegExp(`적중 · ${state}`) }).first().focus();
